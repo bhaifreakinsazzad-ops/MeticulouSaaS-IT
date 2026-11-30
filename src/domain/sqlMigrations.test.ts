@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0009 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0010 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -20,7 +20,21 @@ test('All forward-only SQL migrations 0001 through 0009 exist in monotonic seque
     '0007_rls_privileges_and_storage_hardening.sql',
     '0008_atomic_idempotency_pricing_allocations.sql',
     '0009_rls_storage_and_receiver_hardening.sql',
+    '0010_security_invoker_views.sql',
   ]);
+});
+
+test('Migration 0010 configures security_invoker on public views to resolve Supabase linter 0010_security_definer_view', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0010_security_invoker_views.sql'), 'utf8');
+  const requiredTokens = [
+    'ALTER VIEW public.content_settings_public_view SET (security_invoker = true)',
+    'ALTER VIEW public.payment_methods_authorized_view SET (security_invoker = true)',
+    'ALTER VIEW public.rate_options_public_view SET (security_invoker = true)',
+    'CREATE POLICY rate_options_public_read ON public.rate_options',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL hardening definition in 0010: ${token}`);
+  }
 });
 
 test('Migration 0006 implements scoped idempotency, permanent reference lock, partial refunds, quote consent, renewal cycles, and monotonic rate versions', () => {

@@ -23,8 +23,8 @@ sql_paths = ["./seed.sql"]
 [studio]
 enabled = false
 
-[inbucket]
-enabled = false
+# [inbucket] – deprecated, removed per Supabase v2.0
+# enabled = false
 
 [storage]
 enabled = true
