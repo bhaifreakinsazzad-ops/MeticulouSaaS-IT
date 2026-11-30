@@ -2,14 +2,14 @@
 
 ## Candidate and database
 
-- [ ] Confirm the three mandatory GitHub Actions jobs pass for the release candidate and record its commit and preview.
+- [x] Candidate code `3dca0c2` passed all three CI jobs in run `46454337592`; preview `dpl_2uvb48zCsh83XFV9v7ZUHjv9coNT` is READY.
 - [x] Production project `qovpnxibcdwfqltvbsgq` has migration versions 0001 through 0015, the three active Edge Functions, and the private `msit-private` storage bucket. Verified 30 November 2026.
 - [ ] Verify the protected staging target and isolated test data before running transactional UAT. The existing production database is already initialized.
 - [ ] Verify recovery by restoring a backup into a separate environment.
 
 ## Phase 3: Single-Founder Identity & AAL2 MFA Bootstrap
 - [x] The confirmed founder account was authorized and activated in production on 30 November 2026. Hosted readback found exactly one active founder.
-- [ ] Open `/app/security` on the signed-in founder account, enroll an authenticator and verify its six-digit code and elevate session to `aal2` before opening `/admin`.
+- [x] The founder enrolled a TOTP authenticator through the release preview. Supabase confirms one verified factor. The founder should confirm a fresh AAL2 session in `/app/security` before operations.
 - [ ] Verify a regular customer receives `403 FORBIDDEN` on all `/admin` routes, RPCs, and draft queries.
 
 ## Phase 4: Commercial & Payment Receiver Activation (Founder Authority Only)

@@ -1,14 +1,14 @@
 # Release readiness | Project Renaissance
 
-Reviewed 30 November 2026. Development baseline is main at `490aaec`. The previously inspected production alias serves the same Git tree at `cf97928`.
+Reviewed 30 November 2026. Development baseline is main at `490aaec`. The current candidate code is `3dca0c2` in PR #29. Its three mandatory CI jobs passed in run `46454337592`. Vercel preview `dpl_2uvb48zCsh83XFV9v7ZUHjv9coNT` is READY. The production alias still serves `cf97928`.
 
 ## Hosted baseline
 
-The linked Supabase migration ledger matches source through 0015. The active functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, zero verified TOTP factors and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced. The candidate QR validator now differs from the hosted Edge Function and requires an authorized deployment before release.
+The linked Supabase migration ledger matches source through 0015. The hosted functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, one verified TOTP factor and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced. The candidate QR validator and private-file access function differ from hosted versions and require authorized deployments before release.
 
 ## Candidate verification
 
-The local production-mode build, typecheck, 45 tests, catalog dry-run and asset verification passed. Chromium checks exercised Finder selections, marketplace filtering, LaunchSite viewport switching, commerce entry points, signed-out workspace and founder guards, and a malformed service URL at 1440px and 390px. The phone run used Bangla, light theme and reduced motion. Check the candidate PR for authenticated integration and release CI.
+The local production-mode build, typecheck, 45 tests, catalog dry-run and asset verification passed. Candidate CI passed disposable migrations, RLS, concurrency, Edge Runtime, browser founder AAL1 to AAL2 acceptance, Mode C transactions and demo accessibility checks. Chromium checks exercised Finder selections, marketplace filtering, LaunchSite viewport switching, commerce entry points, signed-out workspace and founder guards, and a malformed service URL at 1440px and 390px. The phone run used Bangla, light theme and reduced motion. The candidate QR registry rejects corrupt PNG compressed pixels and rejects a replaced QR before signed delivery. JPEG and WEBP still receive structural checks, so authorized payment app destination confirmation remains required.
 
 ## Commercial release decision
 
