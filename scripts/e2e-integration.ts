@@ -1120,13 +1120,13 @@ async function runModeC(): Promise<void> {
     );
     const { data: verifiedUiPayment, error: verifiedUiPaymentErr } = await adminClient
       .from('payment_submissions')
-      .select('status, verified_amount_minor, reviewed_by')
+      .select('status, verified_amount_minor, review_actor_id')
       .eq('id', uiPaymentId)
       .single();
     assert.equal(verifiedUiPaymentErr, null);
     assert.equal(verifiedUiPayment!.status, 'VERIFIED');
     assert.equal(verifiedUiPayment!.verified_amount_minor, 200000);
-    assert.equal(verifiedUiPayment!.reviewed_by, founder.userId);
+    assert.equal(verifiedUiPayment!.review_actor_id, founder.userId);
     const { data: uiReceipts } = await adminClient.from('receipts').select('id').eq('order_id', uiOrderId);
     assert.equal(uiReceipts?.length, 1, 'Visible founder verification must issue exactly one receipt');
 
