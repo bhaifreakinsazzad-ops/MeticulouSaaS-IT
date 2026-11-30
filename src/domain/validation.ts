@@ -134,11 +134,6 @@ export const UPLOAD_RULES: Record<'PROOF' | 'ASSET' | 'DELIVERY' | 'PAYMENT_QR',
     ],
     allowedExtensions: ['.zip', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt'],
   },
-  PAYMENT_QR: {
-    maxBytes: 5 * 1024 * 1024, // 5 MB
-    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
-    allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
-  },
 };
 
 const BLOCKED_EXECUTABLE_EXTENSIONS = ['.svg', '.html', '.htm', '.js', '.mjs', '.cjs', '.exe', '.sh', '.bat', '.php'];
