@@ -8,7 +8,7 @@ import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, session, repo, locale, t, clearCart, isOnline, isDemoMode } = useApp();
+  const { cart, cartCalc, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
@@ -87,24 +87,28 @@ export const CheckoutPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     if (!activePolicyVersion) {
-      setErrorMsg('Active policy version could not be verified.');
+      const msg = 'Active policy version could not be verified.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const cleanBrief = briefSummary.trim() || (isDemoMode ? 'Demo checkout order snapshot.' : '');
     if (cleanBrief.length < 5) {
-      setErrorMsg(
+      const msg =
         locale === 'bn'
           ? 'অনুগ্রহ করে অন্তত ৫ অক্ষরের প্রজেক্ট সংক্ষিপ্ত বিবরণ লিখুন।'
-          : 'Please provide a project brief of at least 5 characters.',
-      );
+          : 'Please provide a project brief of at least 5 characters.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     if (!policyAccepted) {
-      setErrorMsg(
+      const msg =
         locale === 'bn'
           ? 'অর্ডার তৈরি করতে অনুগ্রহ করে নীতিমালা সম্মতিতে টিক দিন।'
-          : 'Policy acknowledgement is required before creating an order.',
-      );
+          : 'Policy acknowledgement is required before creating an order.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     setSubmitting(true);
@@ -117,9 +121,16 @@ export const CheckoutPage: React.FC = () => {
     });
     setSubmitting(false);
     if (res.error || !res.data) {
-      setErrorMsg(res.error?.message ?? 'Order creation failed.');
+      const msg = res.error?.message ?? 'Order creation failed.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
+    toast.success(
+      locale === 'bn'
+        ? `অর্ডার ${res.data.order_code} তৈরি হয়েছে।`
+        : `Order ${res.data.order_code} created.`,
+    );
     clearCart();
     navigate(`/checkout/${res.data.id}`);
   };

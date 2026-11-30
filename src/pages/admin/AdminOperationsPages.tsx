@@ -12,7 +12,7 @@ import { EmptyView, ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminPaymentsPage: React.FC = () => {
-  const { repo, session, locale, t, isDemoMode } = useApp();
+  const { repo, session, locale, t, isDemoMode, toast } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
@@ -49,24 +49,31 @@ export const AdminPaymentsPage: React.FC = () => {
     setFeedback(null);
     const note = (noteMap[paymentId] ?? '').trim();
     if (note.length < 5) {
-      setErrorMsg(
+      const msg =
         locale === 'bn'
           ? 'অনুমোদনের জন্য কমপক্ষে ৫ অক্ষরের লেজার যাচাই নোট লিখুন।'
-          : 'Enter an explicit ledger verification note (at least 5 characters).',
-      );
+          : 'Enter an explicit ledger verification note (at least 5 characters).';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const parsed = parseDecimalBDTToMinor(verifiedAmountMap[paymentId] ?? '');
     if (!parsed.ok) {
-      setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+      const msg = locale === 'bn' ? parsed.errorBn : parsed.error;
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const res = await repo.adminApprovePayment(paymentId, parsed.minor, note);
     if (res.error || !res.data) {
-      setErrorMsg(res.error?.message ?? 'Approval failed.');
+      const msg = res.error?.message ?? 'Approval failed.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
-    setFeedback(`Verified payment ${paymentId} (${formatBDTMinor(parsed.minor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`);
+    const okMsg = `Verified payment ${paymentId} (${formatBDTMinor(parsed.minor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
+    setFeedback(okMsg);
+    toast.success(okMsg);
     await load();
   };
 
@@ -75,19 +82,23 @@ export const AdminPaymentsPage: React.FC = () => {
     setFeedback(null);
     const reason = (noteMap[paymentId] ?? '').trim();
     if (reason.length < 5) {
-      setErrorMsg(
+      const msg =
         locale === 'bn'
           ? 'প্রত্যাখ্যানের জন্য কমপক্ষে ৫ অক্ষরের কারণ লিখুন।'
-          : 'Enter an explicit rejection reason (at least 5 characters).',
-      );
+          : 'Enter an explicit rejection reason (at least 5 characters).';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const res = await repo.adminRejectPayment(paymentId, reason);
     if (res.error) {
       setErrorMsg(res.error.message);
+      toast.error(res.error.message);
       return;
     }
-    setFeedback(`Rejected payment ${paymentId}.`);
+    const okMsg = `Rejected payment ${paymentId}.`;
+    setFeedback(okMsg);
+    toast.success(okMsg);
     await load();
   };
 
@@ -96,24 +107,30 @@ export const AdminPaymentsPage: React.FC = () => {
     setFeedback(null);
     const reason = (refundReasonMap[paymentId] ?? '').trim();
     if (reason.length < 5) {
-      setErrorMsg(
+      const msg =
         locale === 'bn'
           ? 'রিফান্ডের জন্য কমপক্ষে ৫ অক্ষরের কারণ লিখুন।'
-          : 'Enter an explicit refund reason (at least 5 characters).',
-      );
+          : 'Enter an explicit refund reason (at least 5 characters).';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const parsed = parseDecimalBDTToMinor(refundAmountMap[paymentId] ?? '');
     if (!parsed.ok) {
-      setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+      const msg = locale === 'bn' ? parsed.errorBn : parsed.error;
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const res = await repo.adminRefundPayment(paymentId, parsed.minor, reason);
     if (res.error) {
       setErrorMsg(res.error.message);
+      toast.error(res.error.message);
       return;
     }
-    setFeedback(`Recorded refund of ${formatBDTMinor(parsed.minor, locale)} for payment ${paymentId}.`);
+    const okMsg = `Recorded refund of ${formatBDTMinor(parsed.minor, locale)} for payment ${paymentId}.`;
+    setFeedback(okMsg);
+    toast.success(okMsg);
     await load();
   };
 

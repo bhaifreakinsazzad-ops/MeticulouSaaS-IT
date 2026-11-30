@@ -14,6 +14,20 @@ import type {
   UserSession,
 } from '../domain/types';
 import { DICTIONARIES, type Dictionary } from '../i18n/dictionary';
+import {
+  ToastContainer,
+  type ToastItem,
+  type ToastOptions,
+  type ToastType,
+} from '../components/ui/ToastContainer';
+
+export type { ToastItem, ToastOptions, ToastType };
+
+const MAX_ACTIVE_TOASTS = 5;
+const DEFAULT_TOAST_DURATION_MS: Record<ToastType, number> = {
+  success: 4500,
+  error: 6000,
+};
 
 const PREF_LOCALE_KEY = 'msit_pref_locale';
 const PREF_THEME_KEY = 'msit_pref_theme';
@@ -87,6 +101,14 @@ interface AppContextValue {
   clearCart: () => void;
   unreadNotifications: number;
   refreshNotificationsCount: () => Promise<void>;
+  toasts: ToastItem[];
+  showToast: (input: ToastOptions | string, type?: ToastType) => string;
+  toast: {
+    success: (message: string, options?: Omit<ToastOptions, 'message' | 'type'>) => string;
+    error: (message: string, options?: Omit<ToastOptions, 'message' | 'type'>) => string;
+  };
+  dismissToast: (id: string) => void;
+  clearToasts: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -129,9 +151,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pendingGuestMerge, setPendingGuestMerge] = useState<CartItemInput[] | null>(null);
   const [cartCalc, setCartCalc] = useState<CartCalculationResult | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const activeCartOwnerRef = useRef<string | null>(null);
   const calcSeqRef = useRef<number>(0);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const toastMetaRef = useRef<Map<string, { remainingMs: number; startedAt: number }>>(new Map());
+  const toastSeqRef = useRef<number>(0);
 
   // Dynamically load mockRepository ONLY when IS_DEMO_ENABLED is compile-time enabled
   useEffect(() => {
@@ -460,6 +486,129 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCartCalc(null);
   }, []);
 
+  const clearToastTimer = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+  }, []);
+
+  const dismissToast = useCallback(
+    (id: string) => {
+      clearToastTimer(id);
+      toastMetaRef.current.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    },
+    [clearToastTimer],
+  );
+
+  const scheduleToastRemoval = useCallback(
+    (id: string, durationMs: number) => {
+      clearToastTimer(id);
+      if (durationMs <= 0) return;
+      toastMetaRef.current.set(id, { remainingMs: durationMs, startedAt: Date.now() });
+      const timer = setTimeout(() => {
+        dismissToast(id);
+      }, durationMs);
+      toastTimersRef.current.set(id, timer);
+    },
+    [clearToastTimer, dismissToast],
+  );
+
+  const pauseToast = useCallback(
+    (id: string) => {
+      const meta = toastMetaRef.current.get(id);
+      if (!meta) return;
+      clearToastTimer(id);
+      const elapsed = Date.now() - meta.startedAt;
+      toastMetaRef.current.set(id, {
+        remainingMs: Math.max(800, meta.remainingMs - elapsed),
+        startedAt: Date.now(),
+      });
+    },
+    [clearToastTimer],
+  );
+
+  const resumeToast = useCallback(
+    (id: string) => {
+      const meta = toastMetaRef.current.get(id);
+      if (!meta || toastTimersRef.current.has(id)) return;
+      scheduleToastRemoval(id, meta.remainingMs);
+    },
+    [scheduleToastRemoval],
+  );
+
+  const clearToasts = useCallback(() => {
+    for (const timer of toastTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    toastTimersRef.current.clear();
+    toastMetaRef.current.clear();
+    setToasts([]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of toastTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      toastTimersRef.current.clear();
+      toastMetaRef.current.clear();
+    };
+  }, []);
+
+  const showToast = useCallback(
+    (input: ToastOptions | string, fallbackType: ToastType = 'success'): string => {
+      const normalized: ToastOptions =
+        typeof input === 'string' ? { message: input, type: fallbackType } : input;
+      const type: ToastType = normalized.type ?? fallbackType;
+      const message = normalized.message.trim();
+      const id = `toast-${++toastSeqRef.current}-${Date.now().toString(36)}`;
+      const durationMs =
+        typeof normalized.durationMs === 'number'
+          ? Math.max(0, normalized.durationMs)
+          : DEFAULT_TOAST_DURATION_MS[type];
+
+      const nextToast: ToastItem = {
+        id,
+        type,
+        title: normalized.title,
+        message: message || (type === 'error' ? 'An error occurred.' : 'Action completed.'),
+        durationMs,
+      };
+
+      setToasts((prev) => {
+        const next = [...prev, nextToast];
+        if (next.length > MAX_ACTIVE_TOASTS) {
+          const evicted = next.slice(0, next.length - MAX_ACTIVE_TOASTS);
+          for (const item of evicted) {
+            clearToastTimer(item.id);
+            toastMetaRef.current.delete(item.id);
+          }
+          return next.slice(next.length - MAX_ACTIVE_TOASTS);
+        }
+        return next;
+      });
+
+      if (durationMs > 0) {
+        scheduleToastRemoval(id, durationMs);
+      }
+      return id;
+    },
+    [clearToastTimer, scheduleToastRemoval],
+  );
+
+  const toastHelpers = React.useMemo(
+    () => ({
+      success: (message: string, options?: Omit<ToastOptions, 'message' | 'type'>) =>
+        showToast({ ...options, message, type: 'success' }),
+      error: (message: string, options?: Omit<ToastOptions, 'message' | 'type'>) =>
+        showToast({ ...options, message, type: 'error' }),
+    }),
+    [showToast],
+  );
+
   const value: AppContextValue = {
     repo,
     isDemoMode: IS_DEMO_ENABLED,
@@ -495,9 +644,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearCart,
     unreadNotifications,
     refreshNotificationsCount,
+    toasts,
+    showToast,
+    toast: toastHelpers,
+    dismissToast,
+    clearToasts,
   };
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
+        locale={locale}
+      />
+    </AppContext.Provider>
+  );
 };
 
 export function useApp() {

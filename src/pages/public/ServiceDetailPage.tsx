@@ -8,7 +8,7 @@ import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
 export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
-  const { catalog, demoRates, demoAddons, demoPlans, locale, t, repo, addToCart, isDemoMode } = useApp();
+  const { catalog, demoRates, demoAddons, demoPlans, locale, t, repo, addToCart, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
 
   const [loading, setLoading] = useState(true);
@@ -162,11 +162,12 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       is_demo_rate: Boolean(selectedRate.is_demo_synthetic),
       demo_label: selectedRate.is_demo_synthetic ? 'DEMO_SYNTHETIC' : undefined,
     });
-    setActionMessage(
+    const msg =
       locale === 'bn'
         ? `${selectedRate.id} কার্টে যোগ করা হয়েছে।`
-        : `Added ${selectedRate.id} to cart.`,
-    );
+        : `Added ${selectedRate.id} to cart.`;
+    setActionMessage(msg);
+    toast.success(msg);
   };
 
   const handleDirectQuoteRequest = async () => {
@@ -193,14 +194,16 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         navigate(`/login?redirect=${encodeURIComponent(`/services/${slug}`)}`);
       } else {
         setActionMessage(res.error.message);
+        toast.error(res.error.message);
       }
       return;
     }
-    setActionMessage(
+    const msg =
       locale === 'bn'
         ? `কোটেশন ${res.data?.quote_code} তৈরি হয়েছে।`
-        : `Quote request ${res.data?.quote_code} submitted.`,
-    );
+        : `Quote request ${res.data?.quote_code} submitted.`;
+    setActionMessage(msg);
+    toast.success(msg);
   };
 
   return (

@@ -10,7 +10,7 @@ import { ErrorView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const BusinessProfilePage: React.FC = () => {
-  const { repo, session, locale, t, isDemoMode } = useApp();
+  const { repo, session, locale, t, isDemoMode, toast } = useApp();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [profile, setProfile] = useState<BusinessProfileRecord | null>(null);
@@ -44,19 +44,22 @@ export const BusinessProfilePage: React.FC = () => {
     });
     setSaving(false);
     if (res.error || !res.data) {
-      setErrorMsg(res.error?.message ?? 'Save failed.');
+      const msg = res.error?.message ?? 'Save failed.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     setProfile(res.data);
-    setSavedNotice(
+    const notice =
       locale === 'bn'
         ? isDemoMode
           ? 'ব্যবসার প্রোফাইল সংরক্ষিত হয়েছে (ডেমো মেমোরি)।'
           : 'ব্যবসার প্রোফাইল সফলভাবে সংরক্ষিত হয়েছে।'
         : isDemoMode
           ? 'Business profile updated in demo session.'
-          : 'Business profile saved.',
-    );
+          : 'Business profile saved.';
+    setSavedNotice(notice);
+    toast.success(notice);
   };
 
   const handleLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -64,7 +67,9 @@ export const BusinessProfilePage: React.FC = () => {
     if (!f || !profile) return;
     const validation = validatePrivateUploadFile(f, 'ASSET');
     if (!validation.ok) {
-      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      const msg = locale === 'bn' ? validation.errorBn : validation.error;
+      setErrorMsg(msg);
+      toast.error(msg);
       e.target.value = '';
       return;
     }

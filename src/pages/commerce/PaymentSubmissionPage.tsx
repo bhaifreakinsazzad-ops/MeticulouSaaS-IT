@@ -9,7 +9,7 @@ import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }) => {
-  const { repo, session, locale, t, isOnline, isDemoMode } = useApp();
+  const { repo, session, locale, t, isOnline, isDemoMode, toast } = useApp();
   const [loading, setLoading] = useState(true);
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [methods, setMethods] = useState<PaymentMethodConfig[]>([]);
@@ -82,7 +82,9 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
     if (!validation.ok) {
       setProofFile(null);
       setProofFileName('');
-      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      const msg = locale === 'bn' ? validation.errorBn : validation.error;
+      setErrorMsg(msg);
+      toast.error(msg);
       e.target.value = '';
       return;
     }
@@ -96,7 +98,9 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
 
     const parsedAmount = parseDecimalBDTToMinor(amountMajor);
     if (!parsedAmount.ok) {
-      setErrorMsg(locale === 'bn' ? parsedAmount.errorBn : parsedAmount.error);
+      const msg = locale === 'bn' ? parsedAmount.errorBn : parsedAmount.error;
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
@@ -108,11 +112,12 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
       const uploadRes = await repo.uploadPaymentProof(order.id, proofFile);
       if (uploadRes.error || !uploadRes.data) {
         setSubmitting(false);
-        setErrorMsg(
+        const msg =
           locale === 'bn' && uploadRes.error?.messageBn
             ? uploadRes.error.messageBn
-            : uploadRes.error?.message ?? 'Proof file upload failed.',
-        );
+            : uploadRes.error?.message ?? 'Proof file upload failed.';
+        setErrorMsg(msg);
+        toast.error(msg);
         return;
       }
       proofObjectKey = uploadRes.data.object_key;
@@ -130,10 +135,20 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
     });
     setSubmitting(false);
     if (res.error || !res.data) {
-      setErrorMsg(locale === 'bn' && res.error?.messageBn ? res.error.messageBn : res.error?.message ?? 'Submission failed.');
+      const msg =
+        locale === 'bn' && res.error?.messageBn
+          ? res.error.messageBn
+          : res.error?.message ?? 'Submission failed.';
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     setSubmittedRecord(res.data);
+    toast.success(
+      locale === 'bn'
+        ? 'পেমেন্ট তথ্য পর্যালোচনার জন্য জমা দেওয়া হয়েছে।'
+        : 'Payment proof submitted for review.',
+    );
   };
 
   if (submittedRecord) {

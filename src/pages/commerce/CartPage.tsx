@@ -18,6 +18,7 @@ export const CartPage: React.FC = () => {
     removeFromCart,
     updateCartQty,
     refreshCartSnapshots,
+    toast,
   } = useApp();
   const { navigate } = useRouter();
 
@@ -73,7 +74,12 @@ export const CartPage: React.FC = () => {
         {cartCalc?.has_stale_prices && (
           <button
             type="button"
-            onClick={refreshCartSnapshots}
+            onClick={() => {
+              refreshCartSnapshots();
+              toast.success(
+                locale === 'bn' ? 'কার্টের মূল্য হালনাগাদ করা হয়েছে।' : 'Cart pricing snapshots refreshed.',
+              );
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6A66D] px-3.5 py-2 text-xs font-medium text-[#C6A66D]"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -87,7 +93,12 @@ export const CartPage: React.FC = () => {
           <span>{t.cart.staleWarning}</span>
           <button
             type="button"
-            onClick={refreshCartSnapshots}
+            onClick={() => {
+              refreshCartSnapshots();
+              toast.success(
+                locale === 'bn' ? 'কার্টের মূল্য হালনাগাদ করা হয়েছে।' : 'Cart pricing snapshots refreshed.',
+              );
+            }}
             className="rounded-lg bg-[#C6A66D] px-3 py-1.5 text-xs font-semibold text-[#101114]"
           >
             {t.cart.refreshPrices}
@@ -147,7 +158,14 @@ export const CartPage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => removeFromCart(item.item_id)}
+                    onClick={() => {
+                      removeFromCart(item.item_id);
+                      toast.success(
+                        locale === 'bn'
+                          ? `${item.rate_id} কার্ট থেকে সরানো হয়েছে।`
+                          : `Removed ${item.rate_id} from cart.`,
+                      );
+                    }}
                     aria-label={t.cart.remove}
                     className="rounded-lg border border-[var(--border-hairline)] p-2 text-rose-400 hover:border-rose-400"
                   >
