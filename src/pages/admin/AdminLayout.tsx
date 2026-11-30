@@ -87,14 +87,14 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   const navItems = [
     { to: '/admin', label: t.admin.overview, icon: Layers, exact: true },
     { to: '/admin/payments', label: t.admin.payments, icon: CheckSquare },
-    { to: '/admin/orders', label: t.admin.orders, icon: FolderKanban },
+    { to: '/admin/orders', label: locale === 'bn' ? 'অর্ডার, কোট ও সহায়তা' : 'Orders, Quotes & Support', icon: FolderKanban },
     { to: '/admin/deliveries', label: t.admin.deliveries, icon: FileCheck2 },
     { to: '/admin/subscriptions', label: t.admin.subscriptions, icon: Repeat },
     { to: '/admin/customers', label: t.admin.customers, icon: Users },
     { to: '/admin/catalog', label: t.admin.catalog, icon: Layers },
     { to: '/admin/prices', label: t.admin.prices, icon: BadgeDollarSign },
     { to: '/admin/plans', label: t.admin.plans, icon: Repeat },
-    { to: '/admin/content', label: t.admin.content, icon: Sliders },
+    { to: '/admin/content', label: locale === 'bn' ? 'কনটেন্ট ও নীতিমালা' : 'Content & Policy', icon: Sliders },
     { to: '/admin/settings', label: t.admin.settings, icon: Settings },
     { to: '/admin/audit', label: t.admin.audit, icon: Activity },
   ];

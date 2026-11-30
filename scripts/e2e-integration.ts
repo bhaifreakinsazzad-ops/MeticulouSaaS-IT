@@ -742,6 +742,54 @@ async function runModeC(): Promise<void> {
     await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
       10000, 'Verified account session');
 
+    // Browser founder acceptance uses the same disposable founder whose RPCs were checked above.
+    pw('goto', `${BASE_URL}/app/security`);
+    evalJson(`
+      const button = [...document.querySelectorAll('button')].find(el => /Sign Out|সাইন আউট/i.test(el.textContent || ''));
+      button?.click();
+      return Boolean(button);
+    `);
+    await waitFor(() => evalJson<boolean>('return !document.body.innerText.includes("Two-step verification is complete");'),
+      10000, 'Customer sign-out');
+    pw('goto', `${BASE_URL}/login`);
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("input[type=email]"));'),
+      10000, 'Founder login form');
+    evalJson(`
+      const setValue = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const email = document.querySelector('input[type=email]');
+      const password = document.querySelector('input[type=password]');
+      setValue(email, ${JSON.stringify(founderEmail)});
+      setValue(password, ${JSON.stringify(password)});
+      email.closest('form').requestSubmit();
+      return true;
+    `);
+    await waitFor(() => evalJson<boolean>('return window.location.pathname === "/admin";'),
+      10000, 'Founder login redirect');
+    assert.equal(evalJson<boolean>('return !document.body.innerText.includes("Gross Verified Receipts");'), true,
+      'Founder AAL1 browser must not expose admin queues');
+    pw('goto', `${BASE_URL}/app/security`);
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-form]"));'),
+      10000, 'Founder authenticator form');
+    evalJson('document.querySelector("[data-testid=authenticator-form]").requestSubmit(); return true;');
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("input[autocomplete=one-time-code]"));'),
+      10000, 'Founder existing factor');
+    evalJson(`
+      const input = document.querySelector('input[autocomplete=one-time-code]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(generateTotp(enrollData!.totp.secret))});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.closest('form').requestSubmit();
+      return true;
+    `);
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
+      10000, 'Founder browser AAL2');
+    pw('goto', `${BASE_URL}/admin`);
+    await waitFor(() => evalJson<boolean>('return document.body.innerText.includes("Gross Verified Receipts");'),
+      10000, 'Founder Command Center after AAL2');
+    console.log('[PASS] Founder browser login, AAL1 restriction, existing factor AAL2 and Command Center access.');
+
     const consoleErrorsRaw = pw('console', 'error');
     const errorLines = consoleErrorsRaw
       .split('\n')

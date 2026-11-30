@@ -19,6 +19,21 @@ function Authenticator() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  async function discardPendingFactor() {
+    const client = getSupabaseClient();
+    if (!client || !factorId || !setup) return;
+    setBusy(true);
+    const result = await client.auth.mfa.unenroll({ factorId });
+    setBusy(false);
+    if (result.error) {
+      setError(bn ? 'সেটআপ বাতিল করা যায়নি। আবার চেষ্টা করুন।' : 'Could not cancel setup. Please try again.');
+      return;
+    }
+    setFactorId('');
+    setSetup(null);
+    setCode('');
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy || isDemoMode || !session || session.mfa_verified) return;
@@ -44,6 +59,14 @@ function Authenticator() {
           })));
           setFactorId(existing[0].id);
         } else {
+          // A refreshed or interrupted enrollment has no recoverable setup secret.
+          // Remove only this account's unverified TOTP factors before starting again.
+          for (const pending of listed.data.all.filter(
+            factor => factor.factor_type === 'totp' && factor.status === 'unverified',
+          )) {
+            const removed = await client.auth.mfa.unenroll({ factorId: pending.id });
+            if (removed.error) throw removed.error;
+          }
           const result = await client.auth.mfa.enroll({ factorType: 'totp', issuer: 'MeticulouSaaS IT' });
           if (result.error) throw result.error;
           setSetup({ qr: result.data.totp.qr_code, key: result.data.totp.secret });
@@ -86,6 +109,9 @@ function Authenticator() {
           <button type="submit" disabled={busy} className="rounded-lg bg-[var(--accent-primary)] text-white px-4 py-2 disabled:opacity-60">
             {busy ? (bn ? 'অপেক্ষা করুন…' : 'Please wait…') : factorId ? (bn ? 'কোড যাচাই করুন' : 'Verify code') : (bn ? 'অথেন্টিকেটর খুলুন' : 'Open authenticator setup')}
           </button>
+          {setup && <button type="button" disabled={busy} onClick={discardPendingFactor} className="ml-3 rounded-lg border border-[var(--border-hairline)] px-4 py-2 disabled:opacity-60">
+            {bn ? 'সেটআপ বাতিল করুন' : 'Cancel setup'}
+          </button>}
         </form>}
     </section>
   );
