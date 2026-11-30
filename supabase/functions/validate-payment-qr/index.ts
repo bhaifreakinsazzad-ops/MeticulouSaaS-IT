@@ -1,7 +1,7 @@
 // Supabase Edge Function: validate-payment-qr
 // Server-side trusted QR image validator & immutable asset registrar.
 // Verifies Founder AAL2 + active founder_roles, downloads actual bytes from msit-private,
-// structurally validates PNG/JPEG/WEBP chunks & dimensions (rejecting header-only or malformed files),
+// performs bounded PNG decompression and dimension validation (rejecting header-only or malformed files),
 // computes SHA-256 digest, and registers the asset in public.validated_qr_assets.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
@@ -67,21 +67,13 @@ function parseJwtAal(token: string): string {
 }
 
 interface ValidatedImageMeta {
-  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  mimeType: 'image/png';
   width: number;
   height: number;
 }
 
 function readUint32BE(bytes: Uint8Array, offset: number): number {
   return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
-}
-
-function readUint16BE(bytes: Uint8Array, offset: number): number {
-  return (bytes[offset] << 8) | bytes[offset + 1];
-}
-
-function readUint32LE(bytes: Uint8Array, offset: number): number {
-  return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 }
 
 async function validatePng(bytes: Uint8Array): Promise<ValidatedImageMeta | null> {
@@ -159,102 +151,8 @@ async function validatePng(bytes: Uint8Array): Promise<ValidatedImageMeta | null
   return { mimeType: 'image/png', width, height };
 }
 
-function validateJpeg(bytes: Uint8Array): ValidatedImageMeta | null {
-  if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-  let offset = 2;
-  let width = 0;
-  let height = 0;
-  let hasSof = false;
-  let hasSos = false;
-  let hasEoi = false;
-
-  while (offset + 1 < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      offset += 1;
-      continue;
-    }
-    while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
-    if (offset >= bytes.length) break;
-    const marker = bytes[offset];
-    offset += 1;
-
-    if (marker === 0xd9) {
-      hasEoi = true;
-      break;
-    }
-    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
-      continue;
-    }
-    if (offset + 2 > bytes.length) return null;
-    const segLen = readUint16BE(bytes, offset);
-    if (segLen < 2 || offset + segLen > bytes.length) return null;
-
-    if (
-      marker === 0xc0 || marker === 0xc1 || marker === 0xc2 || marker === 0xc3 ||
-      marker === 0xc5 || marker === 0xc6 || marker === 0xc7 || marker === 0xc9 ||
-      marker === 0xca || marker === 0xcb || marker === 0xcd || marker === 0xce || marker === 0xcf
-    ) {
-      if (segLen < 7) return null;
-      height = readUint16BE(bytes, offset + 3);
-      width = readUint16BE(bytes, offset + 5);
-      hasSof = true;
-    }
-
-    if (marker === 0xda) {
-      hasSos = true;
-      // Scan entropy-coded segment for EOI (FF D9)
-      for (let i = offset + segLen; i + 1 < bytes.length; i++) {
-        if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
-          hasEoi = true;
-          break;
-        }
-      }
-      break;
-    }
-    offset += segLen;
-  }
-
-  if (!hasSof || !hasSos || !hasEoi) return null;
-  if (width <= 0 || height <= 0 || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) return null;
-  return { mimeType: 'image/jpeg', width, height };
-}
-
-function validateWebp(bytes: Uint8Array): ValidatedImageMeta | null {
-  if (bytes.length < 30) return null;
-  const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-  const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-  if (riff !== 'RIFF' || webp !== 'WEBP') return null;
-
-  const riffSize = readUint32LE(bytes, 4);
-  if (riffSize < 12 || riffSize + 8 > bytes.length) return null;
-
-  const chunkType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
-  const chunkSize = readUint32LE(bytes, 16);
-  if (chunkSize === 0 || 20 + chunkSize > bytes.length) return null;
-
-  let width = 0;
-  let height = 0;
-  if (chunkType === 'VP8 ' && chunkSize >= 10 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
-    width = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
-    height = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
-  } else if (chunkType === 'VP8L' && chunkSize >= 5 && bytes[20] === 0x2f) {
-    const bits = readUint32LE(bytes, 21);
-    width = (bits & 0x3fff) + 1;
-    height = ((bits >> 14) & 0x3fff) + 1;
-  } else if (chunkType === 'VP8X' && chunkSize >= 10) {
-    width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
-    height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
-  } else {
-    return null;
-  }
-
-  if (width <= 0 || height <= 0 || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) return null;
-  return { mimeType: 'image/webp', width, height };
-}
-
 async function validateImageBytes(bytes: Uint8Array): Promise<ValidatedImageMeta | null> {
-  if (bytes[0] === 0x89) return validatePng(bytes);
-  return validateJpeg(bytes) ?? validateWebp(bytes);
+  return validatePng(bytes);
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -346,7 +244,7 @@ Deno.serve(async (req: Request) => {
     objectKey.includes('..') ||
     objectKey.includes('\\') ||
     (!objectKey.startsWith(`payment-qr/${methodId}-`) && !objectKey.startsWith(`payment-qr/${methodId}/`)) ||
-    !/\.(png|jpg|jpeg|webp)$/i.test(objectKey)
+    !/\.png$/i.test(objectKey)
   ) {
     return new Response(JSON.stringify({ error: 'VALIDATION: Invalid payment QR object key.' }), {
       status: 400,
@@ -373,7 +271,7 @@ Deno.serve(async (req: Request) => {
   const meta = await validateImageBytes(bytes);
   if (!meta) {
     return new Response(
-      JSON.stringify({ error: 'VALIDATION: Uploaded file is not a complete valid PNG, JPEG, or WEBP image.' }),
+      JSON.stringify({ error: 'VALIDATION: Uploaded file is not a complete valid PNG image.' }),
       { status: 422, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     );
   }

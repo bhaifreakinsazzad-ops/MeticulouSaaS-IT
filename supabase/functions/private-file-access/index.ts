@@ -302,10 +302,15 @@ Deno.serve(async (req: Request) => {
     }
     const { data: validated } = await serviceClient
       .from('validated_qr_assets')
-      .select('method_id, sha256_hex, size_bytes')
+      .select('method_id, mime_type, sha256_hex, size_bytes')
       .eq('object_key', objectKey)
       .maybeSingle();
-    if (!validated || validated.method_id !== body.method_id) {
+    if (
+      !validated ||
+      validated.method_id !== body.method_id ||
+      validated.mime_type !== 'image/png' ||
+      !/\.png$/i.test(objectKey)
+    ) {
       return new Response(JSON.stringify({ error: 'NOT_FOUND: Validated payment QR is unavailable.' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

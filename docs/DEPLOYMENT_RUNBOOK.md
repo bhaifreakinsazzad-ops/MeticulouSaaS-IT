@@ -87,7 +87,7 @@ git push origin feat/ag03-complete-mvp-release
 3. Enroll TOTP Authenticator MFA and verify code to elevate JWT to `aal2`.
 4. Only after founder approval:
    - Configure authorized receiver accounts for the approved 5 rails (`bKash`, `Nagad`, `upay`, `Rocket`, `Pathao Pay Bangla QR`) & confirm commercial terms in `/admin/settings`.
-   - Upload payment QR images (`image/png`, `image/jpeg`, `image/webp` max 5MB).
+   - Upload receiver QR images as PNG only (max 5 MB); candidate backend performs bounded pixel decoding before registration.
    - Review draft prices via `adminListCatalogDrafts()` and approve selected rates in `/admin/prices`.
 
 ## 7. Frontend Build, Hygiene Scan, Vercel Pro Hosting & Mode C E2E

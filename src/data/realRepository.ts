@@ -797,6 +797,25 @@ export class RealRepository implements IRepository {
     });
   }
 
+  async requestPaymentProofUrl(paymentId: string) {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<{ url: string; fileName: string; isSampleOnly: boolean }>();
+    const { data, error } = await client.functions.invoke('private-file-access', {
+      body: { purpose: 'PROOF', payment_id: paymentId },
+    });
+    if (error || !data?.url) {
+      return mapSupabaseError<{ url: string; fileName: string; isSampleOnly: boolean }>(
+        error,
+        'Failed to sign private payment proof URL.',
+      );
+    }
+    return ok({
+      url: String(data.url),
+      fileName: String(data.fileName ?? 'payment-proof'),
+      isSampleOnly: false,
+    });
+  }
+
   async listSubscriptions() {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<SubscriptionRecord[]>();
@@ -1239,7 +1258,7 @@ export class RealRepository implements IRepository {
       return fail(
         'VALIDATION',
         valErr?.message || 'Trusted backend QR validation rejected this image.',
-        'সার্ভার-স্তরের QR ইমেজ যাচাই ব্যর্থ হয়েছে। বৈধ PNG, JPG বা WEBP ছবি দিন।',
+        'সার্ভার-স্তরের QR ইমেজ যাচাই ব্যর্থ হয়েছে। একটি বৈধ PNG ছবি দিন।',
       );
     }
 

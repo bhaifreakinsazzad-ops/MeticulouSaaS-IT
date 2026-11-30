@@ -220,7 +220,7 @@ export const CheckoutPage: React.FC = () => {
         </div>
       )}
 
-      <form onSubmit={handleCreateOrder} className="space-y-6">
+      <form onSubmit={handleCreateOrder} data-testid="checkout-form" className="space-y-6">
         <div className="atelier-card rounded-xl p-6 space-y-3">
           <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
             {locale === 'bn' ? 'অর্ডার স্ন্যাপশট' : 'Order Snapshot'}
@@ -295,6 +295,7 @@ export const CheckoutPage: React.FC = () => {
 
         <button
           type="submit"
+          data-testid="checkout-submit"
           disabled={submitting || !isOnline || !cartCalc?.can_instant_checkout || showStaleRecovery}
           className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-6 py-3.5 text-sm font-medium text-white disabled:opacity-50"
         >

@@ -59,6 +59,7 @@ export const SubscriptionsPage: React.FC = () => {
             {subs.map((sub) => (
               <div
                 key={sub.id}
+                data-testid={`customer-subscription-${sub.id}`}
                 className="atelier-card rounded-xl p-6 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,6 +124,7 @@ export const SubscriptionsPage: React.FC = () => {
                     <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                       <input
                         type="checkbox"
+                        data-testid={`renewal-consent-${sub.id}`}
                         checked={Boolean(renewalConsent[sub.id])}
                         onChange={(e) => setRenewalConsent((prev) => ({ ...prev, [sub.id]: e.target.checked }))}
                         className="mt-0.5 accent-[var(--accent-primary)]"
@@ -135,6 +137,7 @@ export const SubscriptionsPage: React.FC = () => {
                     </label>
                     <button
                       type="button"
+                      data-testid={`request-renewal-${sub.id}`}
                       disabled={!renewalConsent[sub.id]}
                       onClick={async () => {
                         setErrorMsg(null);
@@ -358,6 +361,7 @@ export const SupportPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.support}</h1>
         <form
           onSubmit={handleCreate}
+          data-testid="support-create-form"
           className="atelier-card rounded-xl p-6 space-y-3 text-sm"
         >
           <input
@@ -391,6 +395,7 @@ export const SupportPage: React.FC = () => {
             {threads.map((th) => (
               <div
                 key={th.id}
+                data-testid={`support-thread-${th.id}`}
                 className="atelier-card rounded-xl p-5 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">

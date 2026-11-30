@@ -525,6 +525,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               <div className="space-y-2.5 pt-1">
                 <button
                   type="button"
+                  data-testid="service-add-to-cart"
                   disabled={incompatibleBlocked}
                   onClick={handleAddToCart}
                   className="w-full rounded-lg bg-[var(--accent-primary)] px-4 py-3 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 transition-colors"
@@ -578,6 +579,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           </div>
           <button
             type="button"
+            data-testid="service-add-to-cart-mobile"
             disabled={incompatibleBlocked}
             onClick={handleAddToCart}
             className="rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-50"

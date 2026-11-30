@@ -1,5 +1,7 @@
 # UNI-04 Final Handover — MeticulouSaaS IT
 
+> Historical pre-deployment snapshot. As of 30 November 2026, hosted migrations 0001–0015 are synchronized and `catalog-import` v3, `private-file-access` v6 and `validate-payment-qr` v2 are active. The R17 PNG-only source change is a new candidate and has not been deployed.
+
 ## A. Engineering Closure
 - **Starting SHA (`main`):** `b35b149e75618f3fd91df6517ab05a791a0391c2`
 - **Branch:** `feat/uni04-final-release-assurance`

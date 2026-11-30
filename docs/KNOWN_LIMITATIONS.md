@@ -14,7 +14,7 @@ This document transparently lists every execution boundary, dependency advisory,
 2. **Vercel Commercial Plan Migration**  
    - The current preview deployment is running under the Hobby team `w9h-engineering`.
    - Vercel Terms of Service prohibit commercial SaaS monetization on Hobby personal accounts.
-   - **Remediation**: The project `meticulousaas` must be transferred or linked to the Founder's commercial Pro team `db-x-codex` prior to public commercial launch. Detailed transfer steps are provided in `docs/AG04_HOSTED_INFRASTRUCTURE_REPORT.md`.
+   - **Remediation**: Select a commercially eligible host. R17 recommends upgrading the existing `w9h-engineering` project to Vercel Pro when affordable; do not transfer to expired `db-x-codex` without verified billing, access, canary and rollback. See `docs/R17_COMMERCIAL_DECISION_PACKAGE.md`.
 
 3. **Founder Staging UAT & Operational Sign-Off**  
    - Mode C automated integration tests verify synthetic end-to-end flows.
@@ -36,7 +36,7 @@ This document transparently lists every execution boundary, dependency advisory,
 
 - **Zero Auto-Activated Prices**: All `145` canonical source rate records remain `active = false`, `price_minor = null` (`141 PRE_RELEASE`, `4 PILOT_GATE`) until explicit founder approval.
 - **Strictly Approved Payment Rails**: Exactly 5 approved manual payment rails (`bKash`, `Nagad`, `upay`, `Rocket`, and `Pathao Pay Bangla QR`). Any legacy reference or implication of a generic "Bank" rail is rejected.
-- **Dedicated Payment QR Validation**: QR uploads are strictly limited to `image/png`, `image/jpeg`, and `image/webp` (max 5MB). PDFs, SVGs, and executables are rejected at both domain and storage levels.
+- **Dedicated Payment QR Validation**: The R17 candidate restricts receiver QR publication to PNG (max 5 MB) with bounded backend decompression and immutable digest registration. Hosted v2 requires a separately authorized candidate deployment before this narrower behavior is live.
 - **Manual-First Operations**: No automated payment gateway webhooks, auto-charging card billing, SMS/email marketing blasts, or autonomous AI fulfillment exist in this MVP. Notifications remain in-app only.
 - **Future Multi-Model AI & BYOK**: Reserved for authorized future phases; zero unauthorized LLM/AI API expenditure is active.
 

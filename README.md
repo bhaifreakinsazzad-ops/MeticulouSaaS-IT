@@ -29,7 +29,7 @@ npx vite preview --port 4173 --host 127.0.0.1
 - Official emblem (`MSIT-LOGO-001`): `public/brand/MeticulousSaaS__Infinity_Globe_Emblem_86578265.png` (`SHA-256: 865782657a4a444ad90a9827aed36daa0103a721308123c8c5bee47ea1db0862`).
 - All **145 canonical source rate rows** (`67` core + `54` add-ons + `14` solutions + `10` plans across `9` families; `141` `PRE_RELEASE`, `4` `PILOT_GATE`) remain `active: false` and `price_minor: null` until explicit founder approval.
 - Approved 5 manual payment rails (`bKash`, `Nagad`, `upay`, `Rocket`, and `Pathao Pay Bangla QR`) remain disabled until configured by the founder under AAL2 MFA with explicit commercial terms confirmation and valid receiver formatting.
-- Payment QR uploads enforce image-only `PAYMENT_QR` validation (PNG, JPEG, WEBP; max 5MB).
+- Payment receiver QR uploads accept PNG only (max 5 MB), followed by bounded server-side pixel decoding and immutable digest registration.
 - Draft rates are preserved and editable exclusively via `adminListCatalogDrafts()` under Founder AAL2 RLS.
 
 ## AG-04 Handover & Operations Documentation Suite

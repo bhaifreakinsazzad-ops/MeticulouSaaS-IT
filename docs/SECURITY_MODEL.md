@@ -35,7 +35,7 @@
 
 ## 6. Private File Storage, Dedicated QR Validation & Edge Function Hardening (`0007`, `0009`, AG-04)
 - Private bucket `msit-private` (`public = false`) blocks `.svg`, `.html`, `.htm`, `.js`, `.mjs`, `.exe`, `.sh`, `.php` uploads.
-- **Dedicated Payment QR Validation (`PAYMENT_QR`)**: Restricts uploads strictly to `image/png`, `image/jpeg`, and `image/webp` (max 5MB). PDFs, SVGs, HTML, and executables are blocked. Object keys use collision-resistant UUIDs (`payment-qr/${methodId}-${Date.now()}-${uuid}.${ext}`) with `upsert: false` and isolated method binding.
+- **Dedicated Payment QR Validation (`PAYMENT_QR`)**: Receiver QR publication accepts PNG only (max 5 MB), then performs bounded server-side decompression, dimension checks, SHA-256 registration and replacement detection. PDFs, JPEG, WEBP, SVG, HTML and executables fail closed. General payment proofs retain their separate permitted formats. Object keys use collision-resistant UUIDs with `upsert: false` and method binding.
 - `storage_owner_delete_own_orphan` checks `position('..' IN name) = 0` AND `NOT msit_is_storage_object_referenced(name)`, blocking customers from deleting submitted payment proofs, published deliveries, or payment QRs while permitting genuine orphan cleanup.
 - `msit_storage_object_exists` verifies object existence in `storage.objects` before accepting payment proofs, delivery files, or QR keys.
 - `private-file-access` returns **120-second** signed URLs with `Cache-Control: no-store` and logs every access to `audit_events`.

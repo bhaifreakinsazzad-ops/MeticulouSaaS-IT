@@ -186,6 +186,7 @@ export const PlansPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
+                  data-testid={`add-plan-${plan.id}`}
                   onClick={() => {
                     addToCart({
                       item_id: `ci-plan-${Date.now().toString(36)}`,
@@ -492,7 +493,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
+    const check = validatePrivateUploadFile(file, 'ASSET');
     if (check.ok === false || !file.type.startsWith('image/')) {
       setLogoError(
         check.ok === false

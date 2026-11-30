@@ -39,8 +39,10 @@ test('Migration 0015 and validate-payment-qr Edge Function enforce trusted backe
   const fn = fs.readFileSync(path.join(FUNCTIONS_DIR, 'validate-payment-qr/index.ts'), 'utf8');
   assert.ok(fn.includes("callerAal !== 'aal2'"));
   assert.ok(fn.includes('validatePng'));
-  assert.ok(fn.includes('validateJpeg'));
-  assert.ok(fn.includes('validateWebp'));
+  assert.equal(fn.includes('validateJpeg'), false);
+  assert.equal(fn.includes('validateWebp'), false);
+  assert.ok(fn.includes('DecompressionStream'));
+  assert.ok(fn.includes('!/\\.png$/i.test(objectKey)'));
   assert.ok(fn.includes("from('validated_qr_assets').insert"));
 });
 
@@ -242,6 +244,7 @@ test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist
   assert.ok(catalogFn.includes("msg.includes('VALIDATION:')"), 'catalog-import must map VALIDATION errors to HTTP 400');
   assert.ok(fileFn.includes('Cache-Control'), 'private-file-access must set Cache-Control: no-store');
   assert.ok(fileFn.includes('PAYMENT_QR'), 'private-file-access must support authorized PAYMENT_QR access');
+  assert.ok(fileFn.includes("validated.mime_type !== 'image/png'"), 'private-file-access must reject legacy non-PNG QR assets');
 });
 
 function makeSyntheticJwt(payload: Record<string, unknown>): string {

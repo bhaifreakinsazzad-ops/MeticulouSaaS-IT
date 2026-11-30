@@ -376,6 +376,42 @@ async function main(): Promise<void> {
     });
     assert.equal(corruptResponse.status, 422, 'Corrupt PNG pixel stream must be rejected');
 
+    // JPEG/WEBP containers are intentionally not trusted: the Edge runtime does not provide
+    // bounded full-pixel decoders for them. Renaming either payload to PNG must fail closed.
+    const disguisedJpegKey = `payment-qr/bkash-${runId}-disguised-jpeg.png`;
+    uploadedKeys.push(disguisedJpegKey);
+    const malformedJpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+      0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
+      0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0xff, 0xd9,
+    ]);
+    await adminClient.storage.from('msit-private').upload(disguisedJpegKey, malformedJpeg, {
+      contentType: 'image/png',
+    });
+    const jpegResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: disguisedJpegKey },
+    });
+    assert.equal(jpegResponse.status, 422, 'Disguised/malformed JPEG payload must be rejected');
+
+    const disguisedWebpKey = `payment-qr/bkash-${runId}-disguised-webp.png`;
+    uploadedKeys.push(disguisedWebpKey);
+    const malformedWebp = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x56, 0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    await adminClient.storage.from('msit-private').upload(disguisedWebpKey, malformedWebp, {
+      contentType: 'image/png',
+    });
+    const webpResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: disguisedWebpKey },
+    });
+    assert.equal(webpResponse.status, 422, 'Disguised/malformed WEBP payload must be rejected');
+
     // 4) Wrong method association -> 400
     const qrWrongMethod = await callEdge('validate-payment-qr', {
       origin: ALLOWED_ORIGIN,

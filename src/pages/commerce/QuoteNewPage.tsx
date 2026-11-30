@@ -373,6 +373,7 @@ export const QuoteNewPage: React.FC = () => {
                 return (
                   <div
                     key={qt.id}
+                    data-testid={`customer-quote-${qt.id}`}
                     className="atelier-card rounded-xl p-5 space-y-3"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -418,6 +419,7 @@ export const QuoteNewPage: React.FC = () => {
                         <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[var(--text-primary)]">
                           <input
                             type="checkbox"
+                            data-testid={`quote-consent-${qt.id}`}
                             checked={Boolean(consentMap[qt.id])}
                             onChange={(e) => setConsentMap({ ...consentMap, [qt.id]: e.target.checked })}
                             className="mt-0.5 h-4 w-4 accent-[var(--accent-primary)]"
@@ -426,6 +428,7 @@ export const QuoteNewPage: React.FC = () => {
                         </label>
                         <button
                           type="button"
+                          data-testid={`accept-quote-${qt.id}`}
                           disabled={!isOnline || !consentMap[qt.id]}
                           onClick={() => handleAcceptOffer(qt)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"

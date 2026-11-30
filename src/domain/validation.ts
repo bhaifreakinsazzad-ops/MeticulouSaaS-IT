@@ -112,9 +112,9 @@ export const UPLOAD_RULES: Record<'PROOF' | 'ASSET' | 'DELIVERY' | 'PAYMENT_QR',
     allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.pdf'],
   },
   PAYMENT_QR: {
-    maxBytes: 5 * 1024 * 1024, // 5 MB image-only
-    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
-    allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+    maxBytes: 5 * 1024 * 1024, // 5 MB; server performs bounded PNG pixel decoding
+    allowedMimeTypes: ['image/png'],
+    allowedExtensions: ['.png'],
   },
   ASSET: {
     maxBytes: 10 * 1024 * 1024, // 10 MB
@@ -191,7 +191,7 @@ export function validatePrivateUploadFile(
 export function validateQrImageMagicBytes(
   bytes: Uint8Array,
   declaredMime?: string,
-): { ok: true; detectedMime: 'image/png' | 'image/jpeg' | 'image/webp' } | { ok: false; error: string; errorBn: string } {
+): { ok: true; detectedMime: 'image/png' } | { ok: false; error: string; errorBn: string } {
   const maxBytes = UPLOAD_RULES.PAYMENT_QR.maxBytes;
   if (!bytes || bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
     return {
@@ -201,7 +201,7 @@ export function validateQrImageMagicBytes(
     };
   }
 
-  let detectedMime: 'image/png' | 'image/jpeg' | 'image/webp' | null = null;
+  let detectedMime: 'image/png' | null = null;
   // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     bytes.length >= 8 &&
@@ -215,29 +215,13 @@ export function validateQrImageMagicBytes(
     bytes[7] === 0x0a
   ) {
     detectedMime = 'image/png';
-  } else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    // JPEG: FF D8 FF
-    detectedMime = 'image/jpeg';
-  } else if (
-    bytes.length >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    // WEBP: RIFF....WEBP
-    detectedMime = 'image/webp';
   }
 
   if (!detectedMime) {
     return {
       ok: false,
-      error: 'Invalid QR image binary header. Only genuine PNG, JPEG, or WEBP images are allowed.',
-      errorBn: 'অবৈধ কিউআর ইমেজ ফাইল। শুধুমাত্র প্রকৃত PNG, JPEG বা WEBP ছবি অনুমোদিত।',
+      error: 'Invalid QR image binary header. Only PNG receiver QR images are allowed.',
+      errorBn: 'অবৈধ কিউআর ইমেজ ফাইল। শুধুমাত্র PNG রিসিভার কিউআর ছবি অনুমোদিত।',
     };
   }
 

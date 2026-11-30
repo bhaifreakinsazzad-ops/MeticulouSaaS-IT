@@ -38,6 +38,27 @@ export const AdminPaymentsPage: React.FC = () => {
   const [mutating, setMutating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [proofFeedback, setProofFeedback] = useState<string | null>(null);
+  const [proofLink, setProofLink] = useState<{ url: string; fileName: string } | null>(null);
+
+  const inspectPaymentProof = async (paymentId: string) => {
+    setErrorMsg(null);
+    setProofFeedback(null);
+    setProofLink(null);
+    const res = await repo.requestPaymentProofUrl(paymentId);
+    if (res.error || !res.data) {
+      const msg = res.error?.message ?? 'Could not open the private payment proof.';
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+    setProofLink({ url: res.data.url, fileName: res.data.fileName });
+    setProofFeedback(
+      locale === 'bn'
+        ? `স্বল্পমেয়াদি ব্যক্তিগত প্রমাণ লিংক তৈরি হয়েছে: ${res.data.fileName}`
+        : `Short-lived private proof link issued: ${res.data.fileName}`,
+    );
+  };
 
   const load = async () => {
     setLoading(true);
@@ -221,6 +242,22 @@ export const AdminPaymentsPage: React.FC = () => {
             {feedback}
           </p>
         )}
+        {proofFeedback && (
+          <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-[var(--accent-gold)]">
+            <p data-testid="payment-proof-feedback">{proofFeedback}</p>
+            {proofLink && (
+              <a
+                data-testid="payment-proof-open"
+                href={proofLink.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-lg border border-[var(--border-gold)] px-3 py-1.5 text-[var(--text-primary)]"
+              >
+                {locale === 'bn' ? 'ব্যক্তিগত প্রমাণ খুলুন' : 'Open Private Proof'}
+              </a>
+            )}
+          </div>
+        )}
 
         {loading || !queues ? (
           <ConsoleSkeleton variant="list" rows={3} />
@@ -238,6 +275,7 @@ export const AdminPaymentsPage: React.FC = () => {
               return (
                 <div
                   key={pay.id}
+                  data-testid={`admin-payment-${pay.id}`}
                   className="atelier-card rounded-xl p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -279,9 +317,17 @@ export const AdminPaymentsPage: React.FC = () => {
                   )}
 
                   {pay.proof_file_name && (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Proof: {pay.proof_file_name} {pay.proof_object_key ? `(${pay.proof_object_key})` : ''}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-[var(--text-muted)]">Proof: {pay.proof_file_name}</p>
+                      <button
+                        type="button"
+                        data-testid={`inspect-payment-proof-${pay.id}`}
+                        onClick={() => inspectPaymentProof(pay.id)}
+                        className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
+                      >
+                        {locale === 'bn' ? 'ব্যক্তিগত প্রমাণ দেখুন' : 'Inspect Private Proof'}
+                      </button>
+                    </div>
                   )}
 
                   {canReview ? (
@@ -290,6 +336,7 @@ export const AdminPaymentsPage: React.FC = () => {
                         <input
                           type="text"
                           inputMode="decimal"
+                          data-testid={`verify-amount-${pay.id}`}
                           value={verifiedAmountMap[pay.id] ?? ''}
                           onChange={(e) => setVerifiedAmountMap({ ...verifiedAmountMap, [pay.id]: e.target.value })}
                           aria-label={`Verified BDT amount for ${pay.id}`}
@@ -298,6 +345,7 @@ export const AdminPaymentsPage: React.FC = () => {
                         />
                         <input
                           type="text"
+                          data-testid={`verify-note-${pay.id}`}
                           value={noteMap[pay.id] ?? ''}
                           onChange={(e) => setNoteMap({ ...noteMap, [pay.id]: e.target.value })}
                           placeholder="Mandatory ledger verification note or rejection reason..."
@@ -307,6 +355,7 @@ export const AdminPaymentsPage: React.FC = () => {
                       <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                         <input
                           type="checkbox"
+                          data-testid={`verify-confirm-${pay.id}`}
                           checked={Boolean(confirmVerifyMap[pay.id])}
                           onChange={(e) => setConfirmVerifyMap({ ...confirmVerifyMap, [pay.id]: e.target.checked })}
                           className="mt-0.5 accent-[var(--accent-primary)]"
@@ -320,6 +369,7 @@ export const AdminPaymentsPage: React.FC = () => {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
+                          data-testid={`verify-payment-${pay.id}`}
                           onClick={() => requestApprove(pay.id)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
                         >
@@ -359,6 +409,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             <input
                               type="text"
                               inputMode="decimal"
+                              data-testid={`refund-amount-${pay.id}`}
                               value={refundAmountMap[pay.id] ?? ''}
                               onChange={(e) => setRefundAmountMap({ ...refundAmountMap, [pay.id]: e.target.value })}
                               aria-label={`Refund amount BDT for ${pay.id}`}
@@ -367,6 +418,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             />
                             <input
                               type="text"
+                              data-testid={`refund-reference-${pay.id}`}
                               value={refundRefMap[pay.id] ?? ''}
                               onChange={(e) => setRefundRefMap({ ...refundRefMap, [pay.id]: e.target.value })}
                               placeholder="Optional refund TrxID..."
@@ -374,6 +426,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             />
                             <input
                               type="text"
+                              data-testid={`refund-reason-${pay.id}`}
                               value={refundReasonMap[pay.id] ?? ''}
                               onChange={(e) => setRefundReasonMap({ ...refundReasonMap, [pay.id]: e.target.value })}
                               placeholder="Refund reason (min 5 chars)..."
@@ -387,6 +440,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             >
                               <input
                                 type="checkbox"
+                                data-testid={`refund-confirm-${pay.id}`}
                                 checked={Boolean(confirmRefundMap[pay.id])}
                                 onChange={(e) =>
                                   setConfirmRefundMap({ ...confirmRefundMap, [pay.id]: e.target.checked })
@@ -399,6 +453,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             </label>
                             <button
                               type="button"
+                              data-testid={`refund-payment-${pay.id}`}
                               onClick={() => requestRefund(pay.id)}
                               style={{
                                 borderColor: 'var(--semantic-amber-border)',
@@ -516,6 +571,7 @@ export const AdminOrdersPage: React.FC = () => {
                 return (
                   <div
                     key={ord.id}
+                    data-testid={`admin-order-${ord.id}`}
                     className="atelier-card rounded-xl p-5 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -543,6 +599,7 @@ export const AdminOrdersPage: React.FC = () => {
                           <button
                             key={st}
                             type="button"
+                            data-testid={`transition-order-${ord.id}-${st}`}
                             onClick={() => handleTransition(ord.id, st)}
                             className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
                           >
@@ -564,6 +621,7 @@ export const AdminOrdersPage: React.FC = () => {
               {queues.quotes.map((qt) => (
                 <div
                   key={qt.id}
+                  data-testid={`admin-quote-${qt.id}`}
                   className="atelier-card rounded-xl p-5 space-y-3"
                 >
                   <div className="flex justify-between items-center text-xs">
@@ -597,6 +655,7 @@ export const AdminOrdersPage: React.FC = () => {
                       <span className="text-[11px] text-[var(--text-muted)]">days</span>
                       <button
                         type="button"
+                        data-testid={`send-quote-offer-${qt.id}`}
                         onClick={async () => {
                           setErrorMsg(null);
                           const parsed = parseDecimalBDTToMinor(offerMajor[qt.id] ?? '5000.00');
@@ -636,6 +695,7 @@ export const AdminOrdersPage: React.FC = () => {
                 {queues.support_threads.map((th) => (
                   <div
                     key={th.id}
+                    data-testid={`admin-support-${th.id}`}
                     className="atelier-card rounded-xl p-5 space-y-3"
                   >
                     <div className="flex justify-between items-center text-xs">
@@ -652,6 +712,7 @@ export const AdminOrdersPage: React.FC = () => {
                     <div className="flex gap-2">
                       <input
                         type="text"
+                        data-testid={`admin-support-reply-${th.id}`}
                         value={supportReplyMap[th.id] ?? ''}
                         onChange={(e) => setSupportReplyMap({ ...supportReplyMap, [th.id]: e.target.value })}
                         placeholder="Founder reply..."
@@ -659,6 +720,7 @@ export const AdminOrdersPage: React.FC = () => {
                       />
                       <button
                         type="button"
+                        data-testid={`admin-support-send-${th.id}`}
                         onClick={async () => {
                           const txt = (supportReplyMap[th.id] ?? '').trim();
                           if (!txt) return;
@@ -855,11 +917,13 @@ export const AdminDeliveriesPage: React.FC = () => {
         ) : (
           <form
             onSubmit={handleRequestPublish}
+            data-testid="delivery-publish-form"
             className="atelier-card rounded-xl p-6 space-y-4 text-sm"
           >
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Target Order</label>
               <select
+                data-testid="delivery-order-select"
                 value={selectedOrderId}
                 onChange={(e) => setSelectedOrderId(e.target.value)}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
@@ -876,6 +940,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                 <label className="block text-xs text-[var(--text-secondary)] mb-1">Version Label</label>
                 <input
                   type="text"
+                  data-testid="delivery-version-input"
                   required
                   value={versionLabel}
                   onChange={(e) => setVersionLabel(e.target.value)}
@@ -888,6 +953,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                 </label>
                 <input
                   type="file"
+                  data-testid="delivery-file-input"
                   accept=".zip,.pdf,.png,.jpg,.jpeg,.webp,.txt"
                   onChange={handleFileChange}
                   className="w-full text-xs text-[var(--text-secondary)]"
@@ -906,6 +972,7 @@ export const AdminDeliveriesPage: React.FC = () => {
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Release Notes</label>
               <textarea
+                data-testid="delivery-notes-input"
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -921,6 +988,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                   <label key={item.key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                     <input
                       type="checkbox"
+                      data-testid={`delivery-qa-${item.key}`}
                       checked={qaChecks[item.key] === true}
                       onChange={(e) => setQaChecks((prev) => ({ ...prev, [item.key]: e.target.checked }))}
                       className="mt-0.5 accent-[var(--accent-primary)]"
@@ -933,6 +1001,7 @@ export const AdminDeliveriesPage: React.FC = () => {
             <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
+                data-testid="delivery-publish-confirm"
                 checked={confirmPublish}
                 onChange={(e) => setConfirmPublish(e.target.checked)}
                 className="mt-0.5 accent-[var(--accent-primary)]"
@@ -943,6 +1012,7 @@ export const AdminDeliveriesPage: React.FC = () => {
             </label>
             <button
               type="submit"
+              data-testid="delivery-publish-submit"
               disabled={uploading || !confirmPublish || !allQaItemsConfirmed(qaChecks)}
               className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
@@ -1031,6 +1101,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
               return (
                 <div
                   key={sub.id}
+                  data-testid={`admin-subscription-${sub.id}`}
                   className="atelier-card rounded-xl p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1076,6 +1147,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                       <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                         <input
                           type="checkbox"
+                          data-testid={`activate-subscription-consent-${sub.id}`}
                           checked={Boolean(confirmSubMap[sub.id])}
                           onChange={(e) => setConfirmSubMap({ ...confirmSubMap, [sub.id]: e.target.checked })}
                           className="accent-[var(--accent-primary)]"
@@ -1084,6 +1156,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                       </label>
                       <button
                         type="button"
+                        data-testid={`activate-subscription-${sub.id}`}
                         disabled={!confirmSubMap[sub.id]}
                         onClick={async () => {
                           setErrorMsg(null);
@@ -1105,6 +1178,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                     <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
                       <input
                         type="text"
+                        data-testid={`reconcile-reason-${sub.id}`}
                         aria-label={`Entitlement reconciliation reason for ${sub.plan_id}`}
                         value={reconcileReason}
                         onChange={(e) => setReconcileReasonMap({ ...reconcileReasonMap, [sub.id]: e.target.value })}
@@ -1114,6 +1188,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                       {sub.entitlement_status === 'UNDERFUNDED_REVIEW' && (
                         <button
                           type="button"
+                          data-testid={`reconcile-approve-${sub.id}`}
                           disabled={reconcileReason.trim().length < 5}
                           onClick={() =>
                             setPendingReconcile({

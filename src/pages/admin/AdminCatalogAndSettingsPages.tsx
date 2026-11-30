@@ -857,7 +857,7 @@ export const AdminSettingsPage: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-[var(--text-secondary)]">
-                      Private Receiver QR Image (PNG / JPEG / WEBP, max 5 MB)
+                      Private Receiver QR Image (PNG only, max 5 MB)
                     </label>
                     <button
                       type="button"
@@ -873,7 +873,7 @@ export const AdminSettingsPage: React.FC = () => {
                       <span>{uploadingQr ? 'Uploading...' : qrObjectKey ? 'Replace QR Image' : 'Upload QR Image'}</span>
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/png,.png"
                         className="hidden"
                         disabled={uploadingQr || saving}
                         onChange={handleQrUpload}

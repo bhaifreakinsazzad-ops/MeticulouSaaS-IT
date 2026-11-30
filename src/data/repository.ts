@@ -151,6 +151,9 @@ export interface IRepository {
     orderId: string,
     deliveryId: string,
   ): Promise<ResultEnvelope<{ url: string; fileName: string; isSampleOnly: boolean }>>;
+  requestPaymentProofUrl(
+    paymentId: string,
+  ): Promise<ResultEnvelope<{ url: string; fileName: string; isSampleOnly: boolean }>>;
   listSubscriptions(): Promise<ResultEnvelope<SubscriptionRecord[]>>;
   requestSubscriptionRenewal(
     subscriptionId: string,

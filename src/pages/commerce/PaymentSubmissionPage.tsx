@@ -291,6 +291,7 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={handleSubmitPayment}
+          data-testid="payment-submission-form"
           className="lg:col-span-7 atelier-card rounded-xl p-6 space-y-5"
         >
           <div>
@@ -440,6 +441,7 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
 
           <button
             type="submit"
+            data-testid="payment-submit"
             disabled={submitting || !isOnline || instructions.length === 0 || order.balance_due_minor <= 0}
             className="w-full rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-3 text-sm font-medium text-white disabled:opacity-50"
           >

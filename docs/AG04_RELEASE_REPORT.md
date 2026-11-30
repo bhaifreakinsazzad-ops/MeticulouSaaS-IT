@@ -1,5 +1,7 @@
 # AG04 Release Report — MeticulouSaaS IT
 
+> Historical AG-04 snapshot. Superseded for current launch decisions by `RELEASE_READINESS.md` and `R17_COMMERCIAL_DECISION_PACKAGE.md`. Do not follow the old `db-x-codex` transfer instruction: that team's billing is expired and a prior transfer disabled both domains.
+
 **Work Order:** AG-04  
 **Directive:** Official CIO Master Execution Directive V8.0  
 **Project:** MeticulouSaaS IT — SI-Powered Digital Solutions Platform & SaaS Agency  

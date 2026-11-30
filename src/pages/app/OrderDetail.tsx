@@ -294,6 +294,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   .map((del) => (
                     <div
                       key={del.id}
+                      data-testid={`customer-delivery-${del.id}`}
                       className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -306,6 +307,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         </div>
                         <button
                           type="button"
+                          data-testid={`download-delivery-${del.id}`}
                           onClick={() => handleDownload(del.id)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] whitespace-nowrap shrink-0"
                         >
@@ -332,6 +334,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
                           <input
                             type="text"
+                            data-testid={`delivery-feedback-${del.id}`}
                             value={feedbackText}
                             onChange={(e) => setFeedbackText(e.target.value)}
                             placeholder={
@@ -344,6 +347,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
+                              data-testid={`approve-delivery-${del.id}`}
                               onClick={() => setConfirmApproveDeliveryId(del.id)}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white"
                             >
@@ -352,6 +356,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                             </button>
                             <button
                               type="button"
+                              data-testid={`revise-delivery-${del.id}`}
                               onClick={() => handleFeedback(del.id, 'REVISION_REQUESTED')}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
                             >

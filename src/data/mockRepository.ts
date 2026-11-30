@@ -1206,6 +1206,26 @@ export class MockRepository implements IRepository {
     });
   }
 
+  async requestPaymentProofUrl(paymentId: string) {
+    const user = this.requireAuth();
+    if (!user) {
+      return err<{ url: string; fileName: string; isSampleOnly: boolean }>('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+    }
+    const payment = this.payments.find((p) => p.id === paymentId);
+    if (!payment?.proof_object_key) {
+      return err<{ url: string; fileName: string; isSampleOnly: boolean }>('NOT_FOUND', 'Payment proof not found.', 'পেমেন্ট প্রমাণ পাওয়া যায়নি।');
+    }
+    if (user.role !== 'FOUNDER_ADMIN' && payment.owner_id !== user.user_id) {
+      return err<{ url: string; fileName: string; isSampleOnly: boolean }>('FORBIDDEN', 'Payment proof access denied.', 'পেমেন্ট প্রমাণ দেখার অনুমতি নেই।');
+    }
+    const manifest = `MeticulouSaaS IT — Synthetic Payment Proof\nPayment: ${payment.id}\nFile: ${payment.proof_file_name ?? 'payment-proof'}\n\n[DEMO ONLY]`;
+    return ok({
+      url: `data:text/plain;charset=utf-8,${encodeURIComponent(manifest)}`,
+      fileName: payment.proof_file_name ?? 'payment-proof.txt',
+      isSampleOnly: true,
+    });
+  }
+
   async listSubscriptions(): Promise<ResultEnvelope<SubscriptionRecord[]>> {
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');

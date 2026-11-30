@@ -1,31 +1,34 @@
 # Founder launch and staging signoff
 
-## Candidate and database
+**COMMERCIAL HOLD remains active.** Technical preparation does not authorize merge, production promotion, prices, receivers or public policy.
 
-- [x] Candidate code `3dca0c2` passed all three CI jobs in run `46454337592`; preview `dpl_2uvb48zCsh83XFV9v7ZUHjv9coNT` is READY.
-- [x] Production project `qovpnxibcdwfqltvbsgq` has migration versions 0001 through 0015, the three active Edge Functions, and the private `msit-private` storage bucket. Verified 30 November 2026.
-- [ ] Verify the protected staging target and isolated test data before running transactional UAT. The existing production database is already initialized.
-- [ ] Verify recovery by restoring a backup into a separate environment.
+## Candidate and infrastructure
 
-## Phase 3: Single-Founder Identity & AAL2 MFA Bootstrap
-- [x] The confirmed founder account was authorized and activated in production on 30 November 2026. Hosted readback found exactly one active founder.
-- [x] The founder enrolled a TOTP authenticator through the release preview. Supabase confirms one verified factor. The founder should confirm a fresh AAL2 session in `/app/security` before operations.
-- [ ] Verify a regular customer receives `403 FORBIDDEN` on all `/admin` routes, RPCs, and draft queries.
+- [ ] R17 candidate passes all three mandatory CI jobs at its final SHA and the PR evidence is reconciled.
+- [x] Production Supabase has migrations 0001–0015, three active Edge Functions and private `msit-private` Storage (read-only verification, 30 November 2026).
+- [x] Exactly one confirmed founder role and one verified TOTP factor were previously read back.
+- [ ] Select and provision protected hosted staging with a disposable/separate backend. Current public preview is not protected staging.
+- [x] Synthetic encrypted public-schema/private-file restore rehearsal is wired into disposable CI.
+- [ ] Approve an encrypted hosted backup destination and complete a representative hosted restore, including Auth/Storage gaps.
 
-## Phase 4: Commercial & Payment Receiver Activation (Founder Authority Only)
-- [ ] In `/admin/settings`, configure only founder-approved receiver accounts from the supported rails (`bKash`, `Nagad`, `upay`, `Rocket`, `Pathao Pay Bangla QR`).
-- [ ] Upload payment QR images (`image/png`, `image/jpeg`, `image/webp` max 5MB).
-- [ ] Review and check **Founder Commercial Terms Gate** before enabling any payment rail.
-- [ ] In `/admin/prices`, review draft prices via `adminListCatalogDrafts()`, set approved BDT minor poisha prices, and transition only selected services from `PRE_RELEASE`/`PILOT_GATE` to `APPROVED` + `active = true`.
-- [ ] Confirm the universal policy version, manual payment verification, bounded revisions, refund terms and renewal interval before publication.
+## Hosting
 
-## Phase 5: Vercel Pro Hosting & Domain Verification
-- [ ] Restore active billing on the existing Pro team `db-x-codex` or approve another eligible hosting plan. The attempted transfer returned both domains as `402 DEPLOYMENT_DISABLED` because Pro billing was `expired`; the existing project was returned to `w9h-engineering` and both domains recovered.
-- [ ] Verify environment variables: `VITE_DEMO_MODE=false`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-- [ ] Verify preview build passes `verify:assets` (0 secret leaks, 0 private docs, valid emblem SHA-256).
-- [ ] Confirm both public HTTPS domains resolve to the authorized release.
+- [ ] Choose Option A, B or C in `R17_COMMERCIAL_DECISION_PACKAGE.md`. Recommendation: upgrade current `w9h-engineering` scope to Vercel Pro when USD 20/month plus tax/usage is authorized.
+- [ ] Do not transfer to `db-x-codex` unless billing, owner/access, canary and rollback are independently verified.
+- [ ] Verify production env names, Auth callbacks, exact Edge CORS origins, both domains and rollback after any authorized change.
 
-## Phase 6: Founder Operational UAT Walkthrough (20-Step Runbook)
-- [ ] Complete the 20-step Founder UAT walkthrough documented in `docs/AG04_RELEASE_REPORT.md` (Guest exploration -> Cart -> Checkout -> Order payment instructions -> Proof upload -> Founder AAL2 verification -> 1 Receipt & Ledger entry -> Deliverable upload -> Signed download -> Bounded revision request -> Subscription cycle 2 renewal -> Partial refund underfunding reconciliation -> Support thread).
-- [ ] Confirm mobile responsiveness on physical Android and iOS devices.
-- [x] Founder decision on 30 November 2026: keep the existing Vercel project on `w9h-engineering` and pause commercial launch on `HOLD`. No candidate production promotion or transfer to the expired Pro team is authorized.
+## Guided founder UAT
+
+- [ ] Complete all 20 operations in `FOUNDER_UAT_RUNBOOK.md` on protected staging using synthetic data and no real money.
+- [ ] Record actual founder pass/fail; do not substitute CI for founder participation.
+- [ ] Confirm physical Android and iOS/PWA experience.
+
+## Commercial approval
+
+- [ ] Review all 145 disabled rows in `COMMERCIAL_APPROVAL_WORKSHEET.csv`; approve only selected public prices, tax, delivery and revision terms.
+- [ ] Confirm a selective pilot scope. Historical LaunchSite BDT 1,499 and BDT 99/month hosting figures remain unapproved candidates.
+- [ ] Verify exact bKash/Nagad/upay/Rocket/Pathao Pay account ownership and provider eligibility; upload PNG receiver QR only where applicable.
+- [ ] Approve subscription interval, renewal timing, grace, cancellation and underfunded-entitlement handling. No automatic debit.
+- [ ] Obtain legal/privacy/tax review of `COMMERCIAL_POLICY_DRAFT.md`, then explicitly approve a version before publication.
+- [ ] Provide separate explicit authorization for payment-rail activation, selected rate activation, PR merge and production promotion.
+- [ ] Explicitly lift the commercial HOLD only after every release gate is satisfied.

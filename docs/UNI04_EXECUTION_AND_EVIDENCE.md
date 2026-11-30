@@ -1,5 +1,7 @@
 # UNI-04 Execution & Verification Evidence — MeticulouSaaS IT
 
+> Historical UNI-04 evidence. Hosted deployment status is reconciled in `RELEASE_READINESS.md`; R17 replaces structural JPEG/WEBP trust with PNG-only bounded decoding in candidate source.
+
 ## 1. Mode C CI Failure Recovery (Sprint 01)
 - **Previous Failing CI Run:** `46425018675` (job `141869800630` on `main` @ `b35b149`).
 - **Root Cause:** `AppLink` in `src/router.tsx` only destructured `{ to, className, children, ariaLabel, onClick }` and dropped `...rest` HTML attributes, stripping `data-testid="solution-finder-quote-cta"` from the rendered `<a>` element on `HomePage`. Consequently, `scripts/e2e-integration.ts` (`runModeC()`) timed out after 8000ms waiting for `[data-testid="solution-finder-quote-cta"]`.

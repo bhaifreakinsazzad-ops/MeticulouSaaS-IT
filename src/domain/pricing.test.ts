@@ -495,6 +495,9 @@ test('decimal BDT parser, redirect sanitizer, and private upload validator rejec
   assert.equal(validatePrivateUploadFile({ name: 'payload.html', size: 1024, type: 'text/html' }, 'ASSET').ok, false);
   assert.equal(validatePrivateUploadFile({ name: 'toolarge.png', size: 50 * 1024 * 1024, type: 'image/png' }, 'PROOF').ok, false);
   assert.equal(validatePrivateUploadFile({ name: 'receipt.png', size: 2048, type: 'image/png' }, 'PROOF').ok, true);
+  assert.equal(validatePrivateUploadFile({ name: 'receiver.png', size: 2048, type: 'image/png' }, 'PAYMENT_QR').ok, true);
+  assert.equal(validatePrivateUploadFile({ name: 'receiver.jpg', size: 2048, type: 'image/jpeg' }, 'PAYMENT_QR').ok, false);
+  assert.equal(validatePrivateUploadFile({ name: 'receiver.webp', size: 2048, type: 'image/webp' }, 'PAYMENT_QR').ok, false);
   assert.equal(validatePrivateUploadFile({ name: 'bundle.zip', size: 4096, type: 'application/zip' }, 'DELIVERY').ok, true);
 });
 
@@ -677,14 +680,14 @@ test('C7 boundary caps enforce MAX_ADDONS_PER_ITEM and MAX_TOTAL_LINES', () => {
   assert.ok(totalLineRes.errors.some((e) => e.code === 'VALIDATION' && e.message.includes(`${MAX_TOTAL_LINES}`)));
 });
 
-test('UNI-03: validateQrImageMagicBytes accepts genuine PNG/JPEG/WEBP and rejects empty, malformed, or mismatched MIME', () => {
+test('R17: validateQrImageMagicBytes accepts PNG and rejects JPEG/WEBP, empty, malformed, or mismatched MIME', () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
   const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
   const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
 
   assert.deepEqual(validateQrImageMagicBytes(png, 'image/png'), { ok: true, detectedMime: 'image/png' });
-  assert.deepEqual(validateQrImageMagicBytes(jpg, 'image/jpeg'), { ok: true, detectedMime: 'image/jpeg' });
-  assert.deepEqual(validateQrImageMagicBytes(webp, 'image/webp'), { ok: true, detectedMime: 'image/webp' });
+  assert.equal(validateQrImageMagicBytes(jpg, 'image/jpeg').ok, false);
+  assert.equal(validateQrImageMagicBytes(webp, 'image/webp').ok, false);
   assert.equal(validateQrImageMagicBytes(new Uint8Array(0), 'image/png').ok, false);
   assert.equal(validateQrImageMagicBytes(new Uint8Array([1, 2, 3, 4]), 'image/png').ok, false);
   assert.equal(validateQrImageMagicBytes(png, 'image/jpeg').ok, false);
