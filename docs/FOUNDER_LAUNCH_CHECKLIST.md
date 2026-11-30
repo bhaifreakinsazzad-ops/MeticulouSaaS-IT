@@ -14,7 +14,7 @@
   INSERT INTO public.founder_roles (user_id, active) VALUES ('<FOUNDER_UUID>', true)
   ON CONFLICT (user_id) DO UPDATE SET active = true;
   ```
-- [ ] Enroll TOTP Authenticator MFA on the founder account and elevate session to `aal2` before opening `/admin`.
+- [ ] Open `/app/security` on the signed-in founder account, enroll an authenticator and verify its six-digit code and elevate session to `aal2` before opening `/admin`.
 - [ ] Verify a regular customer receives `403 FORBIDDEN` on all `/admin` routes, RPCs, and draft queries.
 
 ## Phase 4: Commercial & Payment Receiver Activation (Founder Authority Only)

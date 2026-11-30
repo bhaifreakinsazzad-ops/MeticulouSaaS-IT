@@ -52,6 +52,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         />
         <div className="flex flex-wrap gap-3">
+          {session && !isDemoMode && !session.mfa_verified && <AppLink to="/app/security" className="underline">{locale === 'bn' ? 'দুই ধাপে যাচাই করুন' : 'Verify with authenticator'}</AppLink>}
           {isDemoMode && (
             <button
               type="button"
@@ -70,6 +71,15 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             {t.nav.signIn}
           </AppLink>
         </div>
+      </div>
+    );
+  }
+
+  if (!isDemoMode && !session.mfa_verified) {
+    return (
+      <div className="mx-auto max-w-xl py-12 px-4 space-y-4">
+        <h1 className="font-display text-2xl">{locale === 'bn' ? 'ফাউন্ডার পরিচয় যাচাই' : 'Founder verification'}</h1>
+        <AppLink to="/app/security" className="underline">{locale === 'bn' ? 'অথেন্টিকেটর দিয়ে যাচাই করুন' : 'Verify with authenticator'}</AppLink>
       </div>
     );
   }

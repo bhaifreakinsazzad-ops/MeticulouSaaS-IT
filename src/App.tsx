@@ -51,6 +51,7 @@ const LoginPage = React.lazy(() =>
 );
 
 // Lazy-loaded Customer Workspace Pages (Route code splitting)
+const AccountSecurityPage = React.lazy(() => import('./pages/app/AccountSecurityPage').then(m => ({ default: m.AccountSecurityPage })));
 const WorkspaceOverview = React.lazy(() =>
   import('./pages/app/WorkspaceOverview').then((m) => ({ default: m.WorkspaceOverview })),
 );
@@ -242,6 +243,8 @@ const RouteView: React.FC = () => {
         <LoginPage mode="callback" />
       ) : clean === '/app' ? (
         <WorkspaceOverview />
+      ) : clean === '/app/security' ? (
+        <AccountSecurityPage />
       ) : clean === '/app/business' ? (
         <BusinessProfilePage />
       ) : clean === '/app/products' ? (

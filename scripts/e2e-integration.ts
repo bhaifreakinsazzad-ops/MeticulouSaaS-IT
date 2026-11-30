@@ -719,6 +719,29 @@ async function runModeC(): Promise<void> {
       `Customer A must not read founder_roles (err=${founderRoleQueryErr?.message ?? 'none'})`,
     );
 
+    // Complete enrollment through the same account screen available to the founder.
+    // Use only the disposable account. Keep its one-time setup material out of logs and screenshots.
+    pw('goto', `${BASE_URL}/app/security`);
+    await waitFor(() => evalJson<boolean>(`
+      const form = document.querySelector('[data-testid="authenticator-form"]');
+      if (!form) return false;
+      form.requestSubmit();
+      return true;
+    `), 10000, 'Authenticator enrollment form');
+    const setupKey = await waitFor(() => evalJson<string | null>(
+      'return document.querySelector("[data-testid=authenticator-form] code")?.textContent || null;'
+    ), 10000, 'Disposable authenticator enrollment');
+    const otp = generateTotp(setupKey);
+    evalJson(`
+      const input = document.querySelector('input[autocomplete="one-time-code"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(otp)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    `);
+    evalJson('document.querySelector("[data-testid=authenticator-form]").requestSubmit(); return true;');
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
+      10000, 'Verified account session');
+
     const consoleErrorsRaw = pw('console', 'error');
     const errorLines = consoleErrorsRaw
       .split('\n')

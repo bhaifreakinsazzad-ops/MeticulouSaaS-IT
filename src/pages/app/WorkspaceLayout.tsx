@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  ShieldCheck,
   Briefcase,
   CreditCard,
   FileText,
@@ -68,6 +69,7 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
     { to: '/app/business', label: t.workspace.business, icon: Briefcase },
     { to: '/app/products', label: t.workspace.products, icon: Package },
     { to: '/app/assets', label: t.workspace.assets, icon: FolderArchive },
+    { to: '/app/security', label: locale === 'bn' ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account security', icon: ShieldCheck },
     { to: '/app/support', label: t.workspace.support, icon: LifeBuoy },
     {
       to: '/app/notifications',
