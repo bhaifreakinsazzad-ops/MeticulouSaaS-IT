@@ -787,7 +787,9 @@ async function runModeC(): Promise<void> {
       10000, 'Founder browser AAL2');
     pw('goto', `${BASE_URL}/admin`);
     try {
-      await waitFor(() => evalJson<boolean>('return document.body.innerText.includes("Gross Verified Receipts");'),
+      await waitFor(() => evalJson<boolean>(
+        'return document.body.innerText.includes("Gross Verified Receipts") || document.body.innerText.includes("মোট যাচাইকৃত প্রাপ্তি");',
+      ),
         10000, 'Founder Command Center after AAL2');
     } catch (error) {
       const state = evalJson<{ path: string; text: string }>(
