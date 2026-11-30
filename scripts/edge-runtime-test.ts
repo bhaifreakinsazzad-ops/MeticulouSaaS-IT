@@ -449,18 +449,20 @@ async function main(): Promise<void> {
     const assetKey = `owners/${custA.userId}/assets/${runId}-asset.png`;
     uploadedKeys.push(assetKey);
     await custA.client.storage.from('msit-private').upload(assetKey, TINY_PNG, { contentType: 'image/png', upsert: true });
-    const { data: assetRow } = await adminClient
+    const { data: assetRow, error: assetErr } = await adminClient
       .from('business_assets')
       .insert({
         owner_id: custA.userId,
         file_name: `${runId}-asset.png`,
         category: 'LOGO',
         mime_type: 'image/png',
-        size_bytes: TINY_PNG.length,
+        size_kb: 1,
         storage_object_key: assetKey,
       })
       .select('id')
       .single();
+    assert.equal(assetErr, null, `Failed to insert business_assets fixture: ${assetErr?.message}`);
+    assert.ok(assetRow?.id, 'business_assets row must be created');
 
     const assetOwner = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,
@@ -479,17 +481,21 @@ async function main(): Promise<void> {
     const delivKey = `deliveries/${orderAId}/${runId}-deliv.png`;
     uploadedKeys.push(delivKey);
     await adminClient.storage.from('msit-private').upload(delivKey, TINY_PNG, { contentType: 'image/png', upsert: true });
-    const { data: delivRow } = await adminClient
+    const { data: delivRow, error: delivErr } = await adminClient
       .from('delivery_versions')
       .insert({
         order_id: orderAId,
-        version_number: 1,
+        version_label: 'v1.0',
         file_name: `${runId}-deliv.png`,
+        file_size_label: '1 KB',
+        file_size_bytes: TINY_PNG.length,
         storage_object_key: delivKey,
         published: false,
       })
       .select('id')
       .single();
+    assert.equal(delivErr, null, `Failed to insert delivery_versions fixture: ${delivErr?.message}`);
+    assert.ok(delivRow?.id, 'delivery_versions row must be created');
 
     const delivOwnerUnpub = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,

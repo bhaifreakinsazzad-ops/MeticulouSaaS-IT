@@ -295,7 +295,9 @@ async function runModeC(): Promise<void> {
 
     const { data: d1, error: d1Err } = await founder.client.rpc('rpc_admin_publish_delivery', {
       p_order_id: orderId,
+      p_version_label: 'v1.0',
       p_file_name: `${runId}-v1.png`,
+      p_file_size_bytes: TINY_PNG.length,
       p_storage_object_key: deliv1Key,
       p_notes: 'Initial delivery v1',
       p_idempotency_key: `${runId}-deliv-1`,
@@ -304,15 +306,18 @@ async function runModeC(): Promise<void> {
     const deliv1Id = (d1 as { id: string }).id;
 
     const { error: revErr } = await custA.client.rpc('rpc_submit_delivery_feedback', {
+      p_order_id: orderId,
       p_delivery_id: deliv1Id,
-      p_action: 'REQUEST_REVISION',
+      p_decision: 'REVISION_REQUESTED',
       p_feedback: 'Please adjust header spacing',
     });
     assert.equal(revErr, null, `Customer revision request failed: ${revErr?.message}`);
 
     const { data: d2, error: d2Err } = await founder.client.rpc('rpc_admin_publish_delivery', {
       p_order_id: orderId,
+      p_version_label: 'v2.0',
       p_file_name: `${runId}-v2.png`,
+      p_file_size_bytes: TINY_PNG.length,
       p_storage_object_key: deliv2Key,
       p_notes: 'Corrected delivery v2',
       p_idempotency_key: `${runId}-deliv-2`,
@@ -321,8 +326,9 @@ async function runModeC(): Promise<void> {
     const deliv2Id = (d2 as { id: string }).id;
 
     const { error: appErr } = await custA.client.rpc('rpc_submit_delivery_feedback', {
+      p_order_id: orderId,
       p_delivery_id: deliv2Id,
-      p_action: 'APPROVE',
+      p_decision: 'APPROVED',
       p_feedback: 'Approved final delivery',
     });
     assert.equal(appErr, null, `Customer delivery approval failed: ${appErr?.message}`);
@@ -401,13 +407,13 @@ async function runModeC(): Promise<void> {
       p_brief_notes: 'Mode C quote request',
     });
     const quoteId = (qData as { id: string }).id;
-    await founder.client.rpc('rpc_admin_offer_quote', {
+    const { error: offerErr } = await founder.client.rpc('rpc_admin_offer_quote', {
       p_quote_id: quoteId,
-      p_offered_minor: 250000,
-      p_offer_scope_en: 'Mode C bounded quote offer',
-      p_offer_scope_bn: 'মোড সি কোট অফার',
-      p_expires_at_utc: new Date(Date.now() + 86_400_000).toISOString(),
+      p_offered_amount_minor: 250000,
+      p_offer_notes: 'Mode C bounded quote offer',
+      p_expiry_days: 14,
     });
+    assert.equal(offerErr, null, `Founder offer quote failed: ${offerErr?.message}`);
     const { error: qAccErr } = await custA.client.rpc('rpc_accept_quote', {
       p_quote_id: quoteId,
       p_policy_accepted: true,
