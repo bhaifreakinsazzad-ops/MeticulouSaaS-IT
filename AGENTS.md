@@ -8,7 +8,7 @@
 
 ## 2. Architecture & Stack
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Motion (`motion`), Anime.js (`animejs`), Three.js (`three`), `vite-plugin-pwa`. Do not migrate to Next.js.
-- **Backend:** Supabase PostgreSQL (migrations `0001`–`0009`+), Supabase Auth (PKCE + TOTP MFA `aal2`), Row Level Security (RLS), Private Storage (`msit-private`), PostgreSQL RPCs (`SECURITY DEFINER`), Supabase Edge Functions (`catalog-import`, `private-file-access`).
+- **Backend:** Supabase PostgreSQL (migrations `0001`–`0010`+), Supabase Auth (PKCE + TOTP MFA `aal2`), Row Level Security (RLS), Private Storage (`msit-private`), PostgreSQL RPCs (`SECURITY DEFINER`), Supabase Edge Functions (`catalog-import`, `private-file-access`).
 - **Package Manager:** `bun` with committed `bun.lock` (`bun install --frozen-lockfile` in CI; `npm install --legacy-peer-deps` on Windows if Bun is not installed).
 
 ## 3. Essential Development Commands
@@ -26,7 +26,7 @@
 - Never place `SUPABASE_SERVICE_ROLE_KEY`, database passwords, or private keys in `VITE_*` variables or `dist/`.
 - Never run `supabase db reset`, `rls_and_ledger_smoke.sql`, or `db-concurrency-test.ts` against staging/production databases.
 - Never auto-activate prices, enable payment rails, or deploy to production (`main` / `vercel --prod`) without explicit founder authorization.
-- All SQL migrations are strictly forward-only (`0010_*.sql`+); never edit applied migrations `0001`–`0009`.
+- All SQL migrations are strictly forward-only (`0011_*.sql`+); never edit applied migrations `0001`–`0010`.
 
 ## 5. Source Control & Deployment Gates
 - Work on feature branches (`feat/...`); never force-push or rewrite Git history without explicit approval.

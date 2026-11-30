@@ -5,7 +5,7 @@
   - Trigger/verify a Supabase Dashboard backup (or `pg_dump --schema=public --format=custom` to an encrypted local backup outside the repo).
   - Never run `supabase db reset` on staging or production.
 - **Forward-only Rollback Policy**:
-  - Migrations `0001`–`0009` are immutable. If a future migration `0010+` introduces a defect, author a new forward-only corrective migration (`0011_*.sql`) rather than editing applied history.
+  - Migrations `0001`–`0010` are immutable. If a future migration introduces a defect, author a new forward-only corrective migration (`0011_*.sql`) rather than editing applied history.
 
 ## 2. Frontend Deployment Rollback (Vercel)
 1. Open Vercel Dashboard -> `meticulousaas` -> **Deployments**.

@@ -4,7 +4,7 @@
 **Tagline:** *Every Digital Need. One Intelligent Solution.* · **Signature:** *Powered by Synthetic Intelligence*
 
 ## Overview
-Bilingual (`bn` primary + `en` toggle) Progressive Web Application implementing the MeticulouSaaS IT Neo-Renaissance Futurism design system, 7-department / 39-service marketplace, interactive configurator, LaunchSite local brand customizer, cart & manual payment workflows, tenant-isolated customer workspace, single-founder AAL2 admin command center, and hardened Supabase PostgreSQL (`0001–0009`) + Auth + RLS + Private Storage + Edge Functions backend.
+Bilingual (`bn` primary + `en` toggle) Progressive Web Application implementing the MeticulouSaaS IT Neo-Renaissance Futurism design system, 7-department / 39-service marketplace, interactive configurator, LaunchSite local brand customizer, cart & manual payment workflows, tenant-isolated customer workspace, single-founder AAL2 admin command center, and hardened Supabase PostgreSQL (`0001–0010`) + Auth + RLS + Private Storage + Edge Functions backend.
 
 ## Quick Start (Windows PowerShell / Linux / macOS)
 

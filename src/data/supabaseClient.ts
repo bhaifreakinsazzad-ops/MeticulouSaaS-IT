@@ -6,10 +6,12 @@ function readEnv(key: string): string {
     let val: string | undefined;
     switch (key) {
       case 'VITE_SUPABASE_URL':
-        val = import.meta.env?.VITE_SUPABASE_URL;
+        // Primary: VITE_SUPABASE_URL. Fallback: legacy VITE_PUBLIC_SUPABASE_URL (CIO Directive Section 6.1)
+        val = import.meta.env?.VITE_SUPABASE_URL ?? import.meta.env?.VITE_PUBLIC_SUPABASE_URL;
         break;
       case 'VITE_SUPABASE_ANON_KEY':
-        val = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+        // Primary: VITE_SUPABASE_ANON_KEY. Fallback: legacy VITE_PUBLIC_SUPABASE_ANON_KEY (CIO Directive Section 6.1)
+        val = import.meta.env?.VITE_SUPABASE_ANON_KEY ?? import.meta.env?.VITE_PUBLIC_SUPABASE_ANON_KEY;
         break;
       case 'VITE_ENABLE_GOOGLE_OAUTH':
         val = import.meta.env?.VITE_ENABLE_GOOGLE_OAUTH;
@@ -26,8 +28,16 @@ function readEnv(key: string): string {
   } catch {
     // ignore non-Vite test runtime
   }
-  if (typeof process !== 'undefined' && process.env && typeof process.env[key] === 'string') {
-    return process.env[key]!.trim();
+  if (typeof process !== 'undefined' && process.env) {
+    if (typeof process.env[key] === 'string' && process.env[key]!.trim()) {
+      return process.env[key]!.trim();
+    }
+    if (key === 'VITE_SUPABASE_URL' && typeof process.env.VITE_PUBLIC_SUPABASE_URL === 'string') {
+      return process.env.VITE_PUBLIC_SUPABASE_URL.trim();
+    }
+    if (key === 'VITE_SUPABASE_ANON_KEY' && typeof process.env.VITE_PUBLIC_SUPABASE_ANON_KEY === 'string') {
+      return process.env.VITE_PUBLIC_SUPABASE_ANON_KEY.trim();
+    }
   }
   return '';
 }

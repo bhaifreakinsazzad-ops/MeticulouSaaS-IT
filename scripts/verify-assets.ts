@@ -85,7 +85,12 @@ function walkDir(dir: string): string[] {
 function runCli(): void {
   const errors: string[] = [];
   const demoMode = process.env.VITE_DEMO_MODE === 'true';
-  const expectedAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  let expectedAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.VITE_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  if (!expectedAnonKey && fs.existsSync('.env.local')) {
+    const envContent = fs.readFileSync('.env.local', 'utf8');
+    const match = envContent.match(/^VITE_(?:PUBLIC_)?SUPABASE_ANON_KEY\s*=\s*([^\r\n#]+)/m);
+    if (match) expectedAnonKey = match[1].trim().replace(/^["']|["']$/g, '');
+  }
 
   if (!fs.existsSync(LOGO_PATH)) {
     errors.push(`Missing official emblem at ${LOGO_PATH}`);
