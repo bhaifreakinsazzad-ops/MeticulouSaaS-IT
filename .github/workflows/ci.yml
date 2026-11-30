@@ -88,6 +88,7 @@ jobs:
           UPGRADE_DB_URL="${DB_URL%/*}/msit_upgrade_check"
           psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS msit_upgrade_check;"
           psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE msit_upgrade_check TEMPLATE template0;"
+          psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\" WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; GRANT USAGE ON SCHEMA extensions TO postgres, anon, authenticated, service_role; ALTER DATABASE msit_upgrade_check SET search_path TO public, extensions;"
           # Mirror minimal auth & storage schemas from default Supabase template DB for realistic upgrade validation
           pg_dump "$DB_URL" --schema=auth --schema=storage --schema-only | psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 >/dev/null
           for f in \
