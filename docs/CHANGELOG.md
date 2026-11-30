@@ -1,5 +1,15 @@
 # Changelog — MeticulouSaaS IT
 
+## [UNI-02 — Security Closure, Finder/Quote Continuity, QA Context & Migration 0013] (2026-11-30)
+Built forward-only on `feat/uni02-mvp-launch-closure` (from `main` @ `0cee184`) under CIO Master Execution Directive V12.0.
+
+### Fixed & Hardened
+- **UNI2.1 Credential Audit & Scanner**: Verified historical `VITE_SUPABASE_SERVICE_ROLE_KEY` / `VITE_SUPABASE_JWT_SECRET` were `NOT_EXPOSED` in browser bundles; extended `scripts/verify-assets.ts` with explicit `VITE_SUPABASE_*` secret checks.
+- **UNI2.2 / UNI2.3 Solution Finder & Quote Continuity**: Fixed `/quotes/new` route, added `STRATEGY_INTEL` (all 7 departments covered), removed `|| plan.active` leak, rendered solutions/add-ons/plans, and wired discovery context into `QuoteNewPage.tsx` (supporting structured custom quotes without empty-cart block).
+- **UNI2.4 Delivery QA Context Binding**: Bound `AdminDeliveriesPage` QA checklist to `deliveryContextKey` + `pendingPublish` snapshot and re-validated inside submission handlers.
+- **UNI2.5 / UNI2.6 Migration `0013`**: Added `0013_uni02_trusted_qr_and_occ.sql` validating real `storage.objects` MIME/size metadata into `file_objects` and advancing `price_version` on `draft_bn` edits; removed `Math.random()` nonce fallback in `realRepository.ts`.
+- **UNI2.10 Mode C Browser UI E2E**: Expanded `scripts/e2e-integration.ts` to verify Finder -> Quote UI submission, `OrderDetail` brief/scope card, and PWA Cache Storage isolation.
+
 ## [UNI-01 — Baseline Recovery, Fail-Closed Governance, Migration 0012 & Unified Discovery] (2026-11-30)
 Built forward-only on `main` (`6921ec7`) and integration branch `feat/uni01-unified-mvp` under CIO Master Execution Directive V11.0.
 
