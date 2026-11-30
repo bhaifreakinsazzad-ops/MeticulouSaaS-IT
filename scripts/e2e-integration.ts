@@ -370,7 +370,7 @@ async function runModeC(): Promise<void> {
     });
     assert.equal(subVerErr, null, `Subscription initial payment verification failed: ${subVerErr?.message}`);
 
-    const { data: subRow } = await adminClient.from('subscriptions').select('id, current_period_end_utc').eq('linked_order_id', subOrderId).single();
+    const { data: subRow } = await adminClient.from('subscriptions').select('id, period_end_utc').eq('linked_order_id', subOrderId).single();
     assert.ok(subRow, 'Subscription record must exist for linked order');
 
     const { error: act1Err } = await founder.client.rpc('rpc_admin_activate_subscription', {
@@ -380,9 +380,9 @@ async function runModeC(): Promise<void> {
     assert.equal(act1Err, null, `Initial subscription activation failed: ${act1Err?.message}`);
 
     // Cycle 1: Capture initial period end
-    const { data: subAfterAct1 } = await adminClient.from('subscriptions').select('status, current_period_end_utc').eq('id', subRow!.id).single();
+    const { data: subAfterAct1 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
     assert.equal(subAfterAct1!.status, 'ACTIVE');
-    const periodEnd1 = new Date(subAfterAct1!.current_period_end_utc).getTime();
+    const periodEnd1 = new Date(subAfterAct1!.period_end_utc).getTime();
 
     // Customer requests renewal -> distinct renewal order created
     const { error: renErr } = await custA.client.rpc('rpc_request_subscription_renewal', {
@@ -429,9 +429,9 @@ async function runModeC(): Promise<void> {
     });
     assert.equal(act2Err, null, `Cycle 2 activation failed: ${act2Err?.message}`);
 
-    const { data: subAfterAct2 } = await adminClient.from('subscriptions').select('status, current_period_end_utc').eq('id', subRow!.id).single();
+    const { data: subAfterAct2 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
     assert.equal(subAfterAct2!.status, 'ACTIVE');
-    const periodEnd2 = new Date(subAfterAct2!.current_period_end_utc).getTime();
+    const periodEnd2 = new Date(subAfterAct2!.period_end_utc).getTime();
     assert.ok(periodEnd2 > periodEnd1, `Cycle 2 period end (${periodEnd2}) must exceed cycle 1 (${periodEnd1})`);
 
     // Duplicate activation without fresh payment is rejected
