@@ -447,6 +447,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                     type="number"
                     min={1}
                     max={10000}
+                    data-testid="service-quantity"
                     aria-label={t.serviceDetail.quantityLabel}
                     value={requestedQty}
                     onChange={(e) => setRequestedQty(Math.max(1, Math.min(10000, Number(e.target.value) || 1)))}

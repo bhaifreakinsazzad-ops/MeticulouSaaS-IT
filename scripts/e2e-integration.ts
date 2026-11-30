@@ -745,7 +745,7 @@ async function runModeC(): Promise<void> {
       `);
       return state.rateVisible && state.addReady ? state : null;
     }, 10000, 'Synthetic approved service in visible storefront');
-    browserFill('input[aria-label="Quantity"]', '2');
+    browserFill('[data-testid="service-quantity"]', '2');
     browserClick('[data-testid="service-add-to-cart"]');
     await waitFor(
       () => evalJson<boolean>('return document.body.innerText.includes("Cart") || document.body.innerText.includes("কার্ট");')
