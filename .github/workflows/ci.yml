@@ -38,10 +38,18 @@ jobs:
           VITE_DEMO_MODE: 'false'
         run: npm run build
 
-      - name: Verify emblem SHA-256, repository hygiene, asset isolation & bundle security
+      - name: Verify emblem SHA-256, repository hygiene, asset isolation & bundle security (fail-closed)
         env:
           VITE_DEMO_MODE: 'false'
         run: npm run verify:assets
+
+      - name: Configured non-demo build & bundle security verification
+        run: |
+          HDR="$(printf '{"alg":"HS256","typ":"JWT"}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+          PAY="$(printf '{"iss":"supabase","role":"anon","ref":"ci-synthetic"}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+          SYN_ANON="${HDR}.${PAY}.cisyntheticsig123456"
+          VITE_DEMO_MODE=false VITE_SUPABASE_URL="http://127.0.0.1:54321" VITE_SUPABASE_ANON_KEY="$SYN_ANON" npm run build
+          VITE_DEMO_MODE=false VITE_SUPABASE_ANON_KEY="$SYN_ANON" npm run verify:assets
 
   db-integration:
     name: Disposable PostgreSQL Fresh + Upgrade Migrations, Smoke, Concurrency & Edge Runtime
@@ -128,6 +136,38 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           EDGE_TEST_ORIGIN="http://localhost:3000" \
           npm run test:edge || { cat /tmp/edge_serve.log || true; exit 1; }
+
+      - name: Install Playwright CLI & Chromium for Mode C E2E
+        run: |
+          npm install -g @playwright/cli@0.1.22
+          npx playwright install --with-deps chromium
+
+      - name: Run Mode C real transactional browser & backend E2E
+        run: |
+          eval "$(supabase status -o env)"
+          VITE_DEMO_MODE=false VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$ANON_KEY" npm run build
+          npx vite preview --port 3000 --host 127.0.0.1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null "http://127.0.0.1:3000/"; then
+              break
+            fi
+            sleep 1
+          done
+          BASE_URL="http://127.0.0.1:3000" \
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_ANON_KEY="$ANON_KEY" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          npm run test:e2e:integration
+
+      - name: Upload Mode C E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mode-c-e2e-artifacts
+          path: .playwright-cli/mode-c/
+          if-no-files-found: ignore
 
   browser-e2e:
     name: Real Browser E2E, Performance, Accessibility, Responsive Layout & PWA Verification

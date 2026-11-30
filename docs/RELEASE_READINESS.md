@@ -1,24 +1,11 @@
-# Release Readiness Summary — MeticulouSaaS IT (Work Order C7)
+# Release Readiness Summary — MeticulouSaaS IT (Work Order AG-02)
 
-> **Current Release Classification:** **`HOLD — LIVE STAGING VALIDATION BLOCKED`**  
-> All C7 code, SQL (`0008` & `0009`), Edge Function, frontend performance, unit (`26/26`), static SQL, fail-closed build, asset hygiene, and headless Chromium Mode A (`13/13`) + Mode B (`16/16`) verification gates passed. However, live PostgreSQL (`0001–0009` fresh + `0001–0005 -> 0006–0009` upgrade + `rls_and_ledger_smoke.sql`), multi-connection concurrency, live Storage/Edge Runtime, Mode C real-backend browser E2E, and Git push could **not** execute inside this container because `psql`, `postgres`, `supabase`, `docker`, `deno`, and `.git` are absent. Per CIO Directive v4.0, classification MUST remain **`HOLD`** until CI and live Staging validate those real runtime gates.
+> **Current Release Classification:** **`HOLD — INTEGRATION TESTS FAILED`**  
+> Core verification (`typecheck`, `27/27` unit tests, 145-record catalog dry-run, Unconfigured Fail-Closed Build, Configured Non-Demo Build, `verify:assets`), Browser E2E (`browser-e2e`), and PostgreSQL Fresh + Upgrade + Seed + Smoke + Concurrency (`db-integration` Steps 1–12) all **PASS** in GitHub Actions run `46357863660`. Release remains **`HOLD`** until CI Job 2 Step 13 (`Serve & verify live Edge Functions`) + Mode C E2E pass and Founder Staging/Commercial authorizations are completed.
 
-## 1. Readiness Snapshot
-- **Code, Domain, Unit & Static SQL Verification (`C7-G02`–`C7-G19`)**: `UNIT_VERIFIED` / `STATIC_VERIFIED` (`26/26` tests pass; `index-*.js` reduced `-93.5%` raw / `-95.4%` gzip; `0` build warnings).
-- **Headless Chromium Browser Verification — Mode A Fail-Closed & Mode B Demo (`C7-G20`–`C7-G24`)**: `DEMO_VERIFIED` (`13/13` fail-closed + `16/16` interactive demo; `0px` overflow across `360/390/768/1440`; `0` console errors; lab FCP/DCL/Load & a11y landmarks recorded).
-- **Live PostgreSQL Fresh + Upgrade + Smoke + Concurrency (`C7-G25`–`C7-G27`)**: **`BLOCKED`** in container (fully wired in `.github/workflows/ci.yml` `db-integration` job).
-- **Live Supabase Storage, Edge Runtime & Mode C Real Integration E2E (`C7-G28`–`C7-G29`)**: **`BLOCKED`** in container (scripts & `supabase/config.toml` ready; fail-closed without Supabase credentials).
-- **Git Push & Founder Commercial Signoff (`C7-G01`, `C7-G30`)**: **`BLOCKED`** (`.git` absent; commercial prices and payment rails intentionally gated).
-
-## 2. Mandatory Actions to Clear `HOLD`
-1. Push Work Order C7 changes to GitHub (`feat/c7-live-integration-hardening`) and confirm green execution of `.github/workflows/ci.yml` (`verify`, `db-integration` fresh + upgrade + concurrency + Edge Runtime, and `browser-e2e`).
-2. Follow `docs/FOUNDER_SETUP_GUIDE.md` (Steps 1–14) to provision a free-tier Staging Supabase project, run `supabase db push` (`0001–0009`), seed, smoke, concurrency, Edge Functions, Founder AAL2 MFA, and Mode C (`npm run test:e2e:integration`).
-3. Only after Staging passes completely, complete Step 15 (explicit founder price approvals and payment receiver configuration with terms confirmation).
-
-## 3. Companion C7 Release Documents
-- `docs/ACCEPTANCE_TRACEABILITY.md` (`C6 CIO-001..016` / `RC01..30` -> `C7-001..014` / `C7-G01..G30`)
-- `docs/C7_SOURCE_AUDIT.md` (CI run `46338074968` root cause & `C7-001..C7-014` ledger)
-- `docs/C7_ACCEPTANCE_MATRIX.md` (`C7-G01..C7-G30` strict 10-status matrix)
-- `docs/C7_QA_EVIDENCE.md` (exact command outputs, before/after bundle sizes, lab Chromium timings)
-- `docs/FOUNDER_SETUP_GUIDE.md` (15-step staging setup) & `docs/FOUNDER_OPERATIONS_GUIDE.md` (daily operating manual)
-- `docs/KNOWN_LIMITATIONS.md` (blockers, `bun audit`, constitutional boundaries)
+## Companion AG-02 Documents
+- `docs/AG02_SOURCE_AUDIT.md` — Root causes & fixes (`PAYMENT_QR`, Edge CORS, `catalog-import` `callerClient`, `verify-assets` JWT scanner, Vercel/Git audit)
+- `docs/AG02_EXECUTION_TRACKER.md` — Workstream status & approval boundaries
+- `docs/AG02_TEST_EVIDENCE.md` — Local & CI (`46357863660`) test results
+- `docs/AG02_ACCEPTANCE_MATRIX.md` — `AG2-G01`..`AG2-G38` gate matrix
+- `docs/AG02_RELEASE_REPORT.md` — Release classification & remaining blockers

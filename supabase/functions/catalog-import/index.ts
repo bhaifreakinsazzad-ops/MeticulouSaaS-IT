@@ -4,17 +4,43 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
-function getCorsHeaders(req: Request): Record<string, string> {
-  const configuredOrigin = Deno.env.get('APP_URL') ?? '';
-  const reqOrigin = req.headers.get('Origin') ?? '';
-  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
-  const allowedOrigin = reqOrigin && (reqOrigin === configuredOrigin || isLocal) ? reqOrigin : configuredOrigin || 'http://localhost:3000';
-  return {
-    'Access-Control-Allow-Origin': allowedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+function buildAllowedOrigins(): Set<string> {
+  const rawList = [
+    Deno.env.get('ALLOWED_ORIGINS') ?? '',
+    Deno.env.get('APP_URL') ?? '',
+  ]
+    .join(',')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter((s) => s.length > 0 && s !== '*' && /^https?:\/\/[^/\s]+$/i.test(s));
+  return new Set(rawList);
+}
+
+function evaluateCors(req: Request): { allowed: boolean; headers: Record<string, string> } {
+  const baseHeaders: Record<string, string> = {
     'Vary': 'Origin',
     'Cache-Control': 'no-store',
   };
+  const reqOriginRaw = req.headers.get('Origin');
+  if (!reqOriginRaw) {
+    return { allowed: true, headers: baseHeaders };
+  }
+  const reqOrigin = reqOriginRaw.trim().replace(/\/+$/, '');
+  const allowlist = buildAllowedOrigins();
+  const allowLocal = Deno.env.get('ALLOW_LOCAL_ORIGINS') === 'true';
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
+  if (allowlist.has(reqOrigin) || (allowLocal && isLocal)) {
+    return {
+      allowed: true,
+      headers: {
+        ...baseHeaders,
+        'Access-Control-Allow-Origin': reqOrigin,
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+      },
+    };
+  }
+  return { allowed: false, headers: baseHeaders };
 }
 
 interface ImportPayload {
@@ -52,7 +78,14 @@ function parseJwtAal(token: string): string {
 }
 
 Deno.serve(async (req: Request) => {
-  const corsHeaders = getCorsHeaders(req);
+  const cors = evaluateCors(req);
+  const corsHeaders = cors.headers;
+  if (!cors.allowed) {
+    return new Response(JSON.stringify({ error: 'FORBIDDEN: Origin not allowed.' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -276,7 +309,8 @@ Deno.serve(async (req: Request) => {
     .join('');
 
   // Execute transactional database validation, diff staging, and (when dry_run=false) atomic apply
-  const { data: rpcData, error: rpcErr } = await serviceClient.rpc('rpc_admin_apply_catalog_import', {
+  // using callerClient so PostgreSQL msit_is_founder_aal2() verifies the caller's AAL2 JWT directly.
+  const { data: rpcData, error: rpcErr } = await callerClient.rpc('rpc_admin_apply_catalog_import', {
     p_payload: sanitizedPayload,
     p_source_name: sanitizeCell(body.source_name || 'edge-catalog-import'),
     p_checksum: checksum,
