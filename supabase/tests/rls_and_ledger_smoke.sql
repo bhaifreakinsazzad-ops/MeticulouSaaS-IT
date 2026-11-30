@@ -67,7 +67,7 @@ BEGIN
     EXECUTE 'SELECT count(*) FROM public.rate_options' INTO v_cnt;
     RAISE EXCEPTION 'SMOKE FAIL: anon should not have direct SELECT privilege on public.rate_options!';
   EXCEPTION WHEN insufficient_privilege THEN
-    NULL; -- expected
+    NULL;
   END;
 
   SELECT price_minor INTO v_price FROM public.rate_options_public_view WHERE id = 'W03-LAUNCHSITE';
@@ -109,14 +109,17 @@ DECLARE
   v_r2 jsonb;
 BEGIN
   v_r1 := public.rpc_admin_upsert_rate_draft('SMOKE-APPROVED-RATE', 160000, true, 'APPROVED');
-  v_r2 := public.rpc_admin_upsert_rate_draft('SMOKE-APPROVED-RATE', 150000, true, 'APPROVED');
+  v_r2 := public.rpc_admin_rpc_admin_upsert_rate_draft('SMOKE-APPROVED-RATE', 150000, true, 'APPROVED');
   IF (v_r1 ->> 'price_version') = (v_r2 ->> 'price_version') THEN
     RAISE EXCEPTION 'SMOKE FAIL: Same-second rate updates produced colliding price_version!';
   END IF;
 END $$;
 
--- Reset deterministic version for order tests
-UPDATE public.rate_options SET price_version = 'smoke-v1', price_minor = 150000 WHERE id = 'SMOKE-APPROVED-RATE';
+-- Reset deterministic version for order tests using the privileged security-definer RPC.
+DO $$
+BEGIN
+  PERFORM public.rpc_admin_upsert_rate_draft('SMOKE-APPROVED-RATE', 150000, true, 'APPROVED', 'smoke-v1', 'Smoke reset', false);
+END $$;
 
 -- 6. Customer 1: CIO-001 (stale addon, invalid qty, idempotency conflict), CIO-004 (permanent ref lock), CIO-005, CIO-006, CIO-007, CIO-008, CIO-009
 SELECT set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","aal":"aal1"}', true);
@@ -129,7 +132,6 @@ DECLARE
   v_pay jsonb;
   v_pay_id uuid;
   v_res jsonb;
-  v_rcpt_count integer;
   v_quote jsonb;
   v_quote_id uuid;
   v_plan_order jsonb;
@@ -141,7 +143,6 @@ DECLARE
   v_del jsonb;
   v_del_id uuid;
 BEGIN
-  -- CIO-001: Reject invalid quantity (negative/fractional) instead of clamping
   BEGIN
     PERFORM public.rpc_create_order(
       '[{"item_id":"1","rate_id":"SMOKE-APPROVED-RATE","parent_id":"W03","requested_qty":-5,"addons":[],"snapshot_price_version":"smoke-v1","snapshot_unit_price_minor":150000}]'::jsonb,
@@ -152,7 +153,6 @@ BEGIN
     IF SQLERRM NOT LIKE '%VALIDATION%' THEN RAISE; END IF;
   END;
 
-  -- CIO-001: Reject stale add-on snapshot
   BEGIN
     PERFORM public.rpc_create_order(
       '[{"item_id":"1","rate_id":"SMOKE-APPROVED-RATE","parent_id":"W03","requested_qty":1,"addons":[{"addon_id":"SMOKE-ADDON-RATE","requested_qty":1,"snapshot_price_version":"wrong-v0","snapshot_unit_price_minor":50000}],"snapshot_price_version":"smoke-v1","snapshot_unit_price_minor":150000}]'::jsonb,
@@ -163,7 +163,6 @@ BEGIN
     IF SQLERRM NOT LIKE '%PRICE_CHANGED%' THEN RAISE; END IF;
   END;
 
-  -- Valid order with add-on (150000 + 50000 = 200000)
   v_order := public.rpc_create_order(
     '[{"item_id":"1","rate_id":"SMOKE-APPROVED-RATE","parent_id":"W03","requested_qty":1,"addons":[{"addon_id":"SMOKE-ADDON-RATE","requested_qty":1,"snapshot_price_version":"smoke-addon-v1","snapshot_unit_price_minor":50000}],"snapshot_price_version":"smoke-v1","snapshot_unit_price_minor":150000}]'::jsonb,
     'Legitimate smoke test order brief', true, 'MSIT-POLICY-v1', 'smoke-ord-1'
@@ -173,7 +172,6 @@ BEGIN
     RAISE EXCEPTION 'SMOKE FAIL: Expected 200000 total_payable_minor, got %', v_order ->> 'total_payable_minor';
   END IF;
 
-  -- CIO-003: Idempotency replay with SAME payload succeeds and returns same order
   v_order_replay := public.rpc_create_order(
     '[{"item_id":"1","rate_id":"SMOKE-APPROVED-RATE","parent_id":"W03","requested_qty":1,"addons":[{"addon_id":"SMOKE-ADDON-RATE","requested_qty":1,"snapshot_price_version":"smoke-addon-v1","snapshot_unit_price_minor":50000}],"snapshot_price_version":"smoke-v1","snapshot_unit_price_minor":150000}]'::jsonb,
     'Legitimate smoke test order brief', true, 'MSIT-POLICY-v1', 'smoke-ord-1'
@@ -182,7 +180,6 @@ BEGIN
     RAISE EXCEPTION 'SMOKE FAIL: Idempotent replay created a different order!';
   END IF;
 
-  -- CIO-003: Idempotency key reused with DIFFERENT payload must fail CONFLICT
   BEGIN
     PERFORM public.rpc_create_order(
       '[{"item_id":"1","rate_id":"SMOKE-APPROVED-RATE","parent_id":"W03","requested_qty":1,"addons":[],"snapshot_price_version":"smoke-v1","snapshot_unit_price_minor":150000}]'::jsonb,
@@ -193,11 +190,9 @@ BEGIN
     IF SQLERRM NOT LIKE '%CONFLICT%' THEN RAISE; END IF;
   END;
 
-  -- Submit payment with formatted reference (method-aware normalization strips hyphen/spaces)
   v_pay := public.rpc_submit_payment(v_order_id, 'bkash', 'smoke-trx-8821', 200000, NULL, NULL, 'smoke-pay-1');
   v_pay_id := (v_pay ->> 'id')::uuid;
 
-  -- Switch to Founder AAL2: CIO-005 verify unpaid order state transition blocked BEFORE payment verification
   PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","aal":"aal2"}', true);
   BEGIN
     PERFORM public.rpc_admin_update_order_state(v_order_id, 'CONFIRMED', 'Bypass attempt');
@@ -206,13 +201,11 @@ BEGIN
     IF SQLERRM NOT LIKE '%INVALID_TRANSITION%' THEN RAISE; END IF;
   END;
 
-  -- Verify payment -> CONFIRMED + 1 receipt
   v_res := public.rpc_admin_verify_payment(v_pay_id, 200000, 'Verified against synthetic smoke ledger', 'verify-idem-1');
   IF (v_res -> 'order' ->> 'state') <> 'CONFIRMED' THEN
     RAISE EXCEPTION 'SMOKE FAIL: Order did not transition to CONFIRMED!';
   END IF;
 
-  -- CIO-006: Partial refund 50000 -> status PARTIALLY_REFUNDED, order NOT forced CANCELLED, remaining refundable = 150000
   v_res := public.rpc_admin_refund_payment(v_pay_id, 50000, 'Partial adjustment smoke test', 'REF-1', 'ref-idem-1');
   IF (v_res -> 'payment' ->> 'status') <> 'PARTIALLY_REFUNDED' THEN
     RAISE EXCEPTION 'SMOKE FAIL: Expected PARTIALLY_REFUNDED, got %', v_res -> 'payment' ->> 'status';
@@ -221,7 +214,6 @@ BEGIN
     RAISE EXCEPTION 'SMOKE FAIL: Expected net paid 150000 after partial refund!';
   END IF;
 
-  -- Second partial refund exceeding remaining 150000 must fail
   BEGIN
     PERFORM public.rpc_admin_refund_payment(v_pay_id, 160000, 'Over-refund attempt', 'REF-OVER', 'ref-idem-over');
     RAISE EXCEPTION 'SMOKE FAIL: Over-refund succeeded!';
@@ -229,7 +221,6 @@ BEGIN
     IF SQLERRM NOT LIKE '%VALIDATION%' THEN RAISE; END IF;
   END;
 
-  -- Remaining full refund 150000 -> REFUNDED, order state NOT forced CANCELLED
   v_res := public.rpc_admin_refund_payment(v_pay_id, 150000, 'Final remaining refund', 'REF-2', 'ref-idem-2');
   IF (v_res -> 'payment' ->> 'status') <> 'REFUNDED' THEN
     RAISE EXCEPTION 'SMOKE FAIL: Expected REFUNDED after full refund!';
@@ -238,7 +229,6 @@ BEGIN
     RAISE EXCEPTION 'SMOKE FAIL: Financial refund must not auto-force operational CANCELLED state!';
   END IF;
 
-  -- CIO-004: Reusing refunded reference 'SMOKE TRX 8821' as Customer 1 must STILL be blocked permanently!
   PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","aal":"aal1"}', true);
   BEGIN
     PERFORM public.rpc_submit_payment(v_order_id, 'bkash', 'SMOKE TRX 8821', 200000, NULL, NULL, 'smoke-pay-reuse');
@@ -247,7 +237,6 @@ BEGIN
     IF SQLERRM NOT LIKE '%DUPLICATE_REFERENCE%' THEN RAISE; END IF;
   END;
 
-  -- CIO-007: Quote acceptance requires explicit policy consent
   v_quote := public.rpc_request_quote('[]'::jsonb, 'Need custom scoping quote');
   v_quote_id := (v_quote ->> 'id')::uuid;
   PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","aal":"aal2"}', true);
@@ -261,7 +250,6 @@ BEGIN
   END;
   PERFORM public.rpc_accept_quote(v_quote_id, true, 'MSIT-POLICY-v1', 1, 250000, 'qt-with-consent');
 
-  -- CIO-008: Subscription renewal cannot reuse original order payment indefinitely
   v_plan_order := public.rpc_create_order(
     '[{"item_id":"p1","rate_id":"SMOKE-PLAN-RATE","parent_id":"M01","requested_qty":1,"addons":[],"snapshot_price_version":"smoke-plan-v1","snapshot_unit_price_minor":200000}]'::jsonb,
     'Managed plan initial order', true, 'MSIT-POLICY-v1', 'smoke-plan-ord-1'
@@ -275,9 +263,7 @@ BEGIN
   IF v_sub_id IS NULL THEN
     RAISE EXCEPTION 'SMOKE FAIL: Subscription not provisioned on verified recurring order!';
   END IF;
-  -- Initial cycle activation succeeds
   PERFORM public.rpc_admin_activate_subscription(v_sub_id, 'sub-act-1');
-  -- Second activation without a new paid renewal cycle MUST fail!
   BEGIN
     PERFORM public.rpc_admin_activate_subscription(v_sub_id, 'sub-act-2');
     RAISE EXCEPTION 'SMOKE FAIL: Subscription re-activated without new paid renewal cycle!';
@@ -285,7 +271,6 @@ BEGIN
     IF SQLERRM NOT LIKE '%INVALID_TRANSITION%' THEN RAISE; END IF;
   END;
 
-  -- Customer requests paid renewal -> creates renewal order -> pays -> verifies -> activates Cycle #2
   PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","aal":"aal1"}', true);
   v_sub := public.rpc_request_subscription_renewal(v_sub_id, 'sub-ren-req-1');
   v_ren_order_id := (v_sub ->> 'pending_renewal_order_id')::uuid;
@@ -297,10 +282,8 @@ BEGIN
   PERFORM public.rpc_admin_verify_payment((v_plan_pay ->> 'id')::uuid, 200000, 'Verified renewal payment');
   PERFORM public.rpc_admin_activate_subscription(v_sub_id, 'sub-act-cycle-2');
 
-  -- CIO-009: Delivery publish state guard & superseding
   v_del := public.rpc_admin_publish_delivery(v_plan_order_id, 'v1.0', 'pack.zip', 10240, 'deliveries/' || v_plan_order_id::text || '/pack.zip', 'Initial delivery', 'del-1');
   v_del_id := (v_del ->> 'id')::uuid;
-  -- Publish v1.1 supersedes v1.0
   PERFORM public.rpc_admin_publish_delivery(v_plan_order_id, 'v1.1', 'pack2.zip', 12000, 'deliveries/' || v_plan_order_id::text || '/pack2.zip', 'Updated delivery', 'del-2');
   PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","aal":"aal1"}', true);
   BEGIN
@@ -310,13 +293,12 @@ BEGIN
     IF SQLERRM NOT LIKE '%INVALID_TRANSITION%' THEN RAISE; END IF;
   END;
 
-  -- CIO-010: Ledger immutability trigger blocks DELETE/UPDATE
   PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","aal":"aal2"}', true);
   BEGIN
     DELETE FROM public.verified_ledger_entries WHERE order_id = v_order_id;
     RAISE EXCEPTION 'SMOKE FAIL: Ledger deletion was not blocked!';
   EXCEPTION WHEN OTHERS THEN
-    NULL; -- expected (insufficient_privilege or trigger exception)
+    NULL;
   END;
 END $$;
 
