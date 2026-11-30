@@ -19,11 +19,54 @@ const FORBIDDEN_FILENAMES = [
   'MeticulouSaaS_IT_Official_Master_Brand_Book',
 ];
 
-const FORBIDDEN_BUNDLE_PATTERNS = [
+const FORBIDDEN_STATIC_PATTERNS = [
   /SERVICE_ROLE_KEY/i,
-  /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]{20,}/, // hardcoded JWT
-  /(?:^|[^\d.])(?:\+?88)?01[3-9]\d{8}(?!\d)/, // BD mobile phone numbers accidentally leaked in public JS
+  /\bsb_secret_[A-Za-z0-9_-]{10,}/,
+  /(?:^|[^\d.])(?:\+?88)?01[3-9]\d{8}(?!\d)/,
 ];
+
+const JWT_RE = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
+
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length < 2) return null;
+    const norm = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = norm.padEnd(norm.length + ((4 - (norm.length % 4)) % 4), '=');
+    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function scanBundleContent(
+  content: string,
+  rel: string,
+  opts: { demoMode: boolean; expectedAnonKey?: string },
+): string[] {
+  const errs: string[] = [];
+  for (const pat of FORBIDDEN_STATIC_PATTERNS) {
+    if (pat.test(content)) {
+      errs.push(`Forbidden secret/wallet pattern (${pat}) detected in ${rel}`);
+    }
+  }
+  const jwts = content.match(JWT_RE) || [];
+  for (const jwt of jwts) {
+    const payload = decodeJwtPayload(jwt);
+    const isExpectedAnon =
+      Boolean(opts.expectedAnonKey) &&
+      jwt === opts.expectedAnonKey &&
+      payload?.role === 'anon' &&
+      !payload?.sub;
+    if (!isExpectedAnon) {
+      errs.push(`Forbidden or unrecognized JWT (role=${String(payload?.role ?? 'unknown')}) detected in ${rel}`);
+    }
+  }
+  if (!opts.demoMode && /(demo\.customer@example\.invalid|DemoPassword!123|DEMO_FOUNDER_ACCOUNT)/i.test(content)) {
+    errs.push(`Demo fixtures leaked into non-demo production bundle: ${rel}`);
+  }
+  return errs;
+}
 
 function walkDir(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -39,80 +82,77 @@ function walkDir(dir: string): string[] {
   return results;
 }
 
-const errors: string[] = [];
+function runCli(): void {
+  const errors: string[] = [];
+  const demoMode = process.env.VITE_DEMO_MODE === 'true';
+  const expectedAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
-// 1. Verify official emblem bytes match exact SHA-256
-if (!fs.existsSync(LOGO_PATH)) {
-  errors.push(`Missing official emblem at ${LOGO_PATH}`);
-} else {
-  const buf = fs.readFileSync(LOGO_PATH);
-  const hash = createHash('sha256').update(buf).digest('hex');
-  if (hash !== EXPECTED_LOGO_SHA256) {
-    errors.push(`Logo SHA-256 mismatch! Expected ${EXPECTED_LOGO_SHA256}, got ${hash}`);
+  if (!fs.existsSync(LOGO_PATH)) {
+    errors.push(`Missing official emblem at ${LOGO_PATH}`);
   } else {
-    console.log(`[OK] Official emblem SHA-256 verified: ${hash}`);
-  }
-}
-
-// 1b. Verify dev-dist build artifact directory is absent (CIO-014 hygiene gate)
-const devDistDir = path.resolve('dev-dist');
-if (fs.existsSync(devDistDir)) {
-  errors.push('Stale dev-dist/ directory detected in repository root. Remove dev-dist/ and keep it gitignored.');
-} else {
-  console.log('[OK] Repository root free of dev-dist/ build artifacts.');
-}
-
-// 2. Scan public/ for forbidden non-public files
-for (const file of walkDir(path.resolve('public'))) {
-  const rel = path.relative(process.cwd(), file);
-  const ext = path.extname(file).toLowerCase();
-  if (FORBIDDEN_EXTENSIONS_IN_PUBLIC_OR_DIST.includes(ext)) {
-    errors.push(`Forbidden file extension in public/: ${rel}`);
-  }
-  if (ext === '.json' && !file.endsWith('manifest.webmanifest')) {
-    errors.push(`Unexpected JSON in public/: ${rel}`);
-  }
-  for (const prefix of FORBIDDEN_FILENAMES) {
-    if (path.basename(file).includes(prefix)) {
-      errors.push(`Forbidden reference document in public/: ${rel}`);
+    const buf = fs.readFileSync(LOGO_PATH);
+    const hash = createHash('sha256').update(buf).digest('hex');
+    if (hash !== EXPECTED_LOGO_SHA256) {
+      errors.push(`Logo SHA-256 mismatch! Expected ${EXPECTED_LOGO_SHA256}, got ${hash}`);
+    } else {
+      console.log(`[OK] Official emblem SHA-256 verified: ${hash}`);
     }
   }
-}
 
-// 3. Scan dist/ if built
-const distDir = path.resolve('dist');
-if (fs.existsSync(distDir)) {
-  for (const file of walkDir(distDir)) {
+  const devDistDir = path.resolve('dev-dist');
+  if (fs.existsSync(devDistDir)) {
+    errors.push('Stale dev-dist/ directory detected in repository root. Remove dev-dist/ and keep it gitignored.');
+  } else {
+    console.log('[OK] Repository root free of dev-dist/ build artifacts.');
+  }
+
+  for (const file of walkDir(path.resolve('public'))) {
     const rel = path.relative(process.cwd(), file);
     const ext = path.extname(file).toLowerCase();
     if (FORBIDDEN_EXTENSIONS_IN_PUBLIC_OR_DIST.includes(ext)) {
-      errors.push(`Forbidden file extension in dist/: ${rel}`);
+      errors.push(`Forbidden file extension in public/: ${rel}`);
+    }
+    if (ext === '.json' && !file.endsWith('manifest.webmanifest')) {
+      errors.push(`Unexpected JSON in public/: ${rel}`);
     }
     for (const prefix of FORBIDDEN_FILENAMES) {
       if (path.basename(file).includes(prefix)) {
-        errors.push(`Forbidden reference document in dist/: ${rel}`);
-      }
-    }
-    if (ext === '.js' || ext === '.html') {
-      const content = fs.readFileSync(file, 'utf8');
-      for (const pat of FORBIDDEN_BUNDLE_PATTERNS) {
-        if (pat.test(content)) {
-          errors.push(`Forbidden secret/wallet pattern (${pat}) detected in ${rel}`);
-        }
-      }
-      if (process.env.VITE_DEMO_MODE !== 'true' && /(demo\.customer@example\.invalid|DemoPassword!123|DEMO_FOUNDER_ACCOUNT)/i.test(content)) {
-        errors.push(`Demo fixtures leaked into non-demo production bundle: ${rel}`);
+        errors.push(`Forbidden reference document in public/: ${rel}`);
       }
     }
   }
-  console.log('[OK] dist/ scanned for internal documents, secrets, sourcemaps, and demo isolation.');
-} else {
-  console.log('[INFO] dist/ not present yet; scanned public/ only.');
+
+  const distDir = path.resolve('dist');
+  if (fs.existsSync(distDir)) {
+    for (const file of walkDir(distDir)) {
+      const rel = path.relative(process.cwd(), file);
+      const ext = path.extname(file).toLowerCase();
+      if (FORBIDDEN_EXTENSIONS_IN_PUBLIC_OR_DIST.includes(ext)) {
+        errors.push(`Forbidden file extension in dist/: ${rel}`);
+      }
+      for (const prefix of FORBIDDEN_FILENAMES) {
+        if (path.basename(file).includes(prefix)) {
+          errors.push(`Forbidden reference document in dist/: ${rel}`);
+        }
+      }
+      if (ext === '.js' || ext === '.html') {
+        const content = fs.readFileSync(file, 'utf8');
+        errors.push(...scanBundleContent(content, rel, { demoMode, expectedAnonKey }));
+      }
+    }
+    console.log('[OK] dist/ scanned for internal documents, secrets, sourcemaps, and demo isolation.');
+  } else {
+    console.log('[INFO] dist/ not present yet; scanned public/ only.');
+  }
+
+  if (errors.length > 0) {
+    console.error('Asset & security verification FAILED:');
+    for (const err of errors) console.error(' -', err);
+    process.exit(1);
+  }
+  console.log('[PASS] verify-assets passed cleanly.');
 }
 
-if (errors.length > 0) {
-  console.error('Asset & security verification FAILED:');
-  for (const err of errors) console.error(' -', err);
-  process.exit(1);
+if (path.basename(process.argv[1] || '').includes('verify-assets')) {
+  runCli();
 }
-console.log('[PASS] verify-assets passed cleanly.');
