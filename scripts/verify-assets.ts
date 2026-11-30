@@ -21,6 +21,10 @@ const FORBIDDEN_FILENAMES = [
 
 const FORBIDDEN_STATIC_PATTERNS = [
   /SERVICE_ROLE_KEY/i,
+  /VITE_SUPABASE_SERVICE_ROLE_KEY/i,
+  /VITE_SUPABASE_JWT_SECRET/i,
+  /VITE_SUPABASE_SECRET_KEY/i,
+  /SUPABASE_JWT_SECRET/i,
   /\bsb_secret_[A-Za-z0-9_-]{10,}/,
   /(?:^|[^\d.])(?:\+?88)?01[3-9]\d{8}(?!\d)/,
 ];

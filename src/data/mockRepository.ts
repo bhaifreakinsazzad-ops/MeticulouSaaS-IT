@@ -679,7 +679,9 @@ export class MockRepository implements IRepository {
     }
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required to request a quote.', 'কোটেশন অনুরোধ করতে লগইন করুন।');
-    if (!items.length) return err('VALIDATION', 'Select at least one service.', 'কমপক্ষে একটি সেবা নির্বাচন করুন।');
+    if (!items.length && briefNotes.trim().length < 5) {
+      return err('VALIDATION', 'Select a service or provide at least 5 characters in your project brief.', 'কমপক্ষে একটি সেবা নির্বাচন করুন অথবা ৫ অক্ষরের প্রজেক্ট বিবরণ দিন।');
+    }
     if (briefNotes.trim().length < 5) {
       return err('VALIDATION', 'Please provide a brief project note (at least 5 characters).', 'প্রজেক্টের সংক্ষিপ্ত বিবরণ দিন (কমপক্ষে ৫ অক্ষর)।');
     }

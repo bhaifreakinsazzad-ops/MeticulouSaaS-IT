@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0012 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0013 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -23,7 +23,16 @@ test('All forward-only SQL migrations 0001 through 0012 exist in monotonic seque
     '0010_security_invoker_views.sql',
     '0011_public_catalog_security_boundary.sql',
     '0012_uni01_qr_binding_and_price_occ.sql',
+    '0013_uni02_trusted_qr_and_occ.sql',
   ]);
+});
+
+test('Migration 0013 validates real storage.objects QR metadata and advances price_version on draft_bn', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0013_uni02_trusted_qr_and_occ.sql'), 'utf8');
+  assert.ok(sql.includes("FROM storage.objects so"));
+  assert.ok(sql.includes("Stored Payment QR MIME type"));
+  assert.ok(sql.includes("exceeds 5 MB limit"));
+  assert.ok(sql.includes("v_rate.draft_bn IS DISTINCT FROM p_draft_bn"));
 });
 
 test('Migration 0012 enforces method-scoped QR binding and optimistic concurrency control on rate drafts', () => {

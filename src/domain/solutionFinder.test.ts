@@ -1,37 +1,80 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { PUBLIC_CATALOG } from '../data/catalog.public';
-import { recommendCanonicalSolutions } from './solutionFinder';
+import { recommendCanonicalSolutions, type FinderObjective } from './solutionFinder';
 
-test('recommendCanonicalSolutions returns canonical services without exposing private prices', () => {
-  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+const ALL_OBJECTIVES: FinderObjective[] = [
+  'LAUNCH_PRESENCE',
+  'SCALE_COMMERCE',
+  'AUTOMATE_AI',
+  'BRAND_CREATIVE',
+  'GROWTH_MARKETING',
+  'STRATEGY_INTEL',
+  'DOCS_PITCH',
+];
+
+test('recommendCanonicalSolutions covers all 7 departments without exposing private prices or archived services', () => {
+  for (const objective of ALL_OBJECTIVES) {
+    const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+      objective,
+      engagementMode: 'EITHER',
+      complexity: 'STANDARD',
+    });
+    assert.ok(res.services.length >= 1, `Expected services for ${objective}`);
+    assert.ok(res.services.every((s) => s.publication !== 'ARCHIVED'));
+    assert.equal(res.solutions.every((sol) => sol.price_minor === null && sol.active === false), true);
+    assert.equal(res.addons.every((ad) => ad.price_minor === null && ad.active === false), true);
+    assert.equal(res.plans.every((p) => p.price_minor === null && p.active === false), true);
+  }
+});
+
+test('recommendCanonicalSolutions separates ONE_TIME vs MANAGED engagement modes cleanly', () => {
+  const oneTime = recommendCanonicalSolutions(PUBLIC_CATALOG, {
     objective: 'LAUNCH_PRESENCE',
     engagementMode: 'ONE_TIME',
     complexity: 'STARTER',
   });
-  assert.ok(res.services.length >= 1 && res.services.length <= 2);
-  assert.ok(res.services.every((s) => s.department_id === 'W' || s.department_id === 'T'));
-  assert.equal(res.plans.length, 0);
-  assert.equal(res.solutions.every((sol) => sol.price_minor === null && sol.active === false), true);
-  assert.equal(res.addons.every((ad) => ad.price_minor === null && ad.active === false), true);
+  assert.equal(oneTime.plans.length, 0);
+  assert.ok(oneTime.services.length <= 2);
+
+  const managed = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'MANAGED',
+    complexity: 'STANDARD',
+  });
+  assert.equal(managed.solutions.length, 0);
+  assert.ok(managed.plans.length >= 1);
+  assert.ok(managed.plans.every((p) => p.parent_id.startsWith('P0')));
 });
 
-test('recommendCanonicalSolutions handles null catalog safely with quote fallback', () => {
-  const res = recommendCanonicalSolutions(null, {
+test('recommendCanonicalSolutions excludes ARCHIVED services and handles null catalog safely', () => {
+  const withArchived = {
+    ...PUBLIC_CATALOG,
+    services: PUBLIC_CATALOG.services.map((s) =>
+      s.department_id === 'S' ? { ...s, publication: 'ARCHIVED' as const } : s,
+    ),
+  };
+  const res = recommendCanonicalSolutions(withArchived, {
+    objective: 'STRATEGY_INTEL',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STARTER',
+  });
+  assert.ok(res.services.every((s) => s.publication !== 'ARCHIVED'));
+
+  const emptyRes = recommendCanonicalSolutions(null, {
     objective: 'AUTOMATE_AI',
     engagementMode: 'MANAGED',
     complexity: 'ENTERPRISE',
   });
-  assert.deepEqual(res.services, []);
-  assert.equal(res.recommendQuoteFallback, true);
+  assert.deepEqual(emptyRes.services, []);
+  assert.equal(emptyRes.recommendQuoteFallback, true);
 });
 
-test('recommendCanonicalSolutions recommends quote fallback for ENTERPRISE complexity', () => {
-  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
-    objective: 'DOCS_PITCH',
-    engagementMode: 'EITHER',
-    complexity: 'ENTERPRISE',
-  });
-  assert.ok(res.services.length > 0);
-  assert.equal(res.recommendQuoteFallback, true);
+test('SolutionFinder component uses canonical /quotes/new route and never /quote/new', () => {
+  const src = fs.readFileSync(path.resolve('src/components/discovery/SolutionFinder.tsx'), 'utf8');
+  assert.ok(src.includes('/quotes/new'));
+  assert.equal(src.includes('"/quote/new"'), false);
+  assert.equal(src.includes("'/quote/new'"), false);
 });

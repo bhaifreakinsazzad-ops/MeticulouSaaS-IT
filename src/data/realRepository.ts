@@ -1214,10 +1214,10 @@ export class RealRepository implements IRepository {
     const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return fail('VALIDATION', check.error, check.errorBn);
 
-    const nonce =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : Math.random().toString(36).slice(2);
+    if (typeof crypto === 'undefined' || typeof crypto.randomUUID !== 'function') {
+      return fail('VALIDATION', 'Cryptographic UUID generator is required for private QR uploads.');
+    }
+    const nonce = crypto.randomUUID();
     const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}-${check.safeFileName}`;
     const { error: upErr } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
       contentType: file.type || 'image/png',
