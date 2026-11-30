@@ -435,6 +435,23 @@ async function main(): Promise<void> {
     const qrFetch = await fetch(toHostReachableUrl(testCBody.url!));
     assert.equal(qrFetch.status, 200, `Test C signed QR URL download must return 200, got ${qrFetch.status}`);
 
+    const replacement = Buffer.from(TINY_PNG);
+    replacement[replacement.length - 1] ^= 1;
+    const { error: replacedError } = await adminClient.storage.from('msit-private').upload(
+      qrObjectKey, replacement, { contentType: 'image/png', upsert: true },
+    );
+    assert.equal(replacedError, null, 'Synthetic QR replacement must succeed for the regression');
+    const replacedQr = await callEdge('private-file-access', {
+      origin: ALLOWED_ORIGIN,
+      token: custA.jwt,
+      body: { purpose: 'PAYMENT_QR', order_id: orderAId, method_id: 'bkash' },
+    });
+    assert.equal(replacedQr.status, 409, 'Replaced QR bytes must not receive a signed URL');
+    const { error: restoreError } = await adminClient.storage.from('msit-private').upload(
+      qrObjectKey, TINY_PNG, { contentType: 'image/png', upsert: true },
+    );
+    assert.equal(restoreError, null, 'Synthetic QR must be restored for subsequent tests');
+
     // Test D: Unauthorized Customer B on Customer A's order -> 403
     const testD = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,

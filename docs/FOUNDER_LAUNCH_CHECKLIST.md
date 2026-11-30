@@ -8,12 +8,7 @@
 - [ ] Verify recovery by restoring a backup into a separate environment.
 
 ## Phase 3: Single-Founder Identity & AAL2 MFA Bootstrap
-- [ ] Register the single founder account via the app’s Supabase Auth flow (`/register` or `/login`).
-- [ ] Insert the founder user UUID into `public.founder_roles` (`active = true`):
-  ```sql
-  INSERT INTO public.founder_roles (user_id, active) VALUES ('<FOUNDER_UUID>', true)
-  ON CONFLICT (user_id) DO UPDATE SET active = true;
-  ```
+- [x] The confirmed founder account was authorized and activated in production on 30 November 2026. Hosted readback found exactly one active founder.
 - [ ] Open `/app/security` on the signed-in founder account, enroll an authenticator and verify its six-digit code and elevate session to `aal2` before opening `/admin`.
 - [ ] Verify a regular customer receives `403 FORBIDDEN` on all `/admin` routes, RPCs, and draft queries.
 

@@ -4,7 +4,7 @@ Reviewed 30 November 2026. Development baseline is main at `490aaec`. The previo
 
 ## Hosted baseline
 
-The linked Supabase migration ledger matches source through 0015. The active functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. Read-only checks found a private storage bucket, zero active founder roles, zero founders with verified TOTP and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced. This candidate requires a frontend deployment only.
+The linked Supabase migration ledger matches source through 0015. The active functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, zero verified TOTP factors and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced. The candidate QR validator now differs from the hosted Edge Function and requires an authorized deployment before release.
 
 ## Candidate verification
 
@@ -12,7 +12,7 @@ The local production-mode build, typecheck, 45 tests, catalog dry-run and asset 
 
 ## Commercial release decision
 
-Both production domains returned HTTP 200 in Chromium. The Vercel team currently uses Hobby and the branch preview opened without sign-in. Before promotion, confirm commercial hosting, protected staging, verified founder identity and MFA, UAT, restore readiness, approved receivers, prices, subscription terms and policy. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
+Both production domains returned HTTP 200 in Chromium. Supabase lists zero physical backups and PITR is disabled. The Vercel team currently uses Hobby and the branch preview opened without sign-in. Before promotion, confirm commercial hosting, protected staging, verified founder identity and MFA, UAT, restore readiness, approved receivers, prices, subscription terms and policy. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
 
 ## Companion UNI-02 & UNI-01 Documents
 - `docs/UNI02_FINAL_RELEASE_HANDOVER.md` — UNI-02 handover, consolidated founder approval requests, and release gates
