@@ -11,6 +11,8 @@ export const QuoteNewPage: React.FC = () => {
   const { cart, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefNotes, setBriefNotes] = useState('');
+  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>('ENGINEERING');
+  const [scopeFocus, setScopeFocus] = useState('');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
   const [consentMap, setConsentMap] = useState<Record<string, boolean>>({});
@@ -46,7 +48,11 @@ export const QuoteNewPage: React.FC = () => {
       return;
     }
     setSubmitting(true);
-    const res = await repo.requestQuote(cart, briefNotes || 'Scoped quote inquiry submitted from storefront.');
+    const structuredPrefix = scopeFocus.trim()
+      ? `[${scopeTrack}] ${scopeFocus.trim()} — `
+      : `[${scopeTrack}] `;
+    const finalBrief = `${structuredPrefix}${briefNotes.trim() || 'Scoped quote inquiry submitted from storefront.'}`;
+    const res = await repo.requestQuote(cart, finalBrief);
     setSubmitting(false);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
@@ -131,6 +137,49 @@ export const QuoteNewPage: React.FC = () => {
             <AppLink to="/services" className="text-[var(--semantic-blue)] hover:underline whitespace-nowrap">
               {t.cart.browseServices}
             </AppLink>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-[var(--text-secondary)] mb-1">
+                {locale === 'bn' ? 'প্রজেক্ট বিভাগ' : 'Project Scope Track'}
+              </label>
+              <select
+                value={scopeTrack}
+                onChange={(e) => setScopeTrack(e.target.value as 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION')}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
+              >
+                <option value="ENGINEERING">{locale === 'bn' ? 'সফটওয়্যার / ওয়েব / এআই ইঞ্জিনিয়ারিং' : 'Engineering & AI'}</option>
+                <option value="CREATIVE">{locale === 'bn' ? 'ব্র্যান্ডিং ও ক্রিয়েটিভ' : 'Branding & Creative'}</option>
+                <option value="GROWTH">{locale === 'bn' ? 'মার্কেটিং ও গ্রোথ' : 'Marketing & Growth'}</option>
+                <option value="DOCUMENTATION">{locale === 'bn' ? 'পিচ ডেক ও ডকুমেন্টেশন' : 'Docs & Presentations'}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[var(--text-secondary)] mb-1">
+                {scopeTrack === 'ENGINEERING'
+                  ? locale === 'bn'
+                    ? 'লক্ষ্য প্ল্যাটফর্ম / ইন্টিগ্রেশন'
+                    : 'Target Platform / Integrations'
+                  : scopeTrack === 'CREATIVE'
+                    ? locale === 'bn'
+                      ? 'ডেলিভারেবল ফরম্যাট / ব্র্যান্ড নির্দেশনা'
+                      : 'Deliverable Format / Brand Notes'
+                    : scopeTrack === 'GROWTH'
+                      ? locale === 'bn'
+                        ? 'ক্যাম্পেইন লক্ষ্য ও প্ল্যাটফর্ম'
+                        : 'Campaign Goal & Channels'
+                      : locale === 'bn'
+                        ? 'ডকুমেন্টের ধরন ও পৃষ্ঠা/স্লাইড সংখ্যা'
+                        : 'Document Purpose & Slide/Page Scope'}
+              </label>
+              <input
+                type="text"
+                value={scopeFocus}
+                onChange={(e) => setScopeFocus(e.target.value)}
+                placeholder={locale === 'bn' ? 'যেমন: ওয়েব অ্যাপ, বাংলা+ইংরেজি, ১৫ স্লাইড' : 'e.g. Web PWA, EN+BN, 15 slides'}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
+              />
+            </div>
           </div>
           <div>
             <label htmlFor="quote-brief" className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">

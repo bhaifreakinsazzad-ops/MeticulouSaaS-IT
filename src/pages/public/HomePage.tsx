@@ -9,6 +9,7 @@ import { OfficialLogoTile } from '../../components/brand/OfficialLogoTile';
 import { AnimeGeometryMark } from '../../components/motion/AnimeChoreography';
 import { BentoCardMotion, PageTransition } from '../../components/ui/MotionPrimitives';
 import { LoadingView, StatusLabel } from '../../components/ui/StateViews';
+import { SolutionFinder } from '../../components/discovery/SolutionFinder';
 
 const HeroOrbitalScene = React.lazy(() => import('../../components/motion/HeroOrbitalScene'));
 
@@ -238,6 +239,10 @@ export const HomePage: React.FC = () => {
               </AppLink>
             </BentoCardMotion>
           ))}
+        </div>
+
+        <div className="mt-12">
+          <SolutionFinder />
         </div>
       </section>
 

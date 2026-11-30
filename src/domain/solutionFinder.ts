@@ -1,0 +1,168 @@
+import type {
+  AddonDTO,
+  CatalogSummary,
+  ManagedPlanDTO,
+  ServiceFamilyDTO,
+  SolutionDTO,
+} from './types';
+
+export type FinderObjective =
+  | 'LAUNCH_PRESENCE'
+  | 'SCALE_COMMERCE'
+  | 'AUTOMATE_AI'
+  | 'BRAND_CREATIVE'
+  | 'GROWTH_MARKETING'
+  | 'DOCS_PITCH';
+
+export type FinderEngagementMode = 'ONE_TIME' | 'MANAGED' | 'EITHER';
+export type FinderComplexity = 'STARTER' | 'STANDARD' | 'ENTERPRISE';
+
+export interface SolutionFinderInput {
+  objective: FinderObjective;
+  engagementMode: FinderEngagementMode;
+  complexity: FinderComplexity;
+}
+
+export interface SolutionFinderResult {
+  services: ServiceFamilyDTO[];
+  solutions: SolutionDTO[];
+  addons: AddonDTO[];
+  plans: ManagedPlanDTO[];
+  rationale_en: string;
+  rationale_bn: string;
+  recommendQuoteFallback: boolean;
+}
+
+const OBJECTIVE_DEPT_MAP: Record<
+  FinderObjective,
+  {
+    primaryDepts: string[];
+    preferredServiceIds: string[];
+    rationale_en: string;
+    rationale_bn: string;
+  }
+> = {
+  LAUNCH_PRESENCE: {
+    primaryDepts: ['W', 'T'],
+    preferredServiceIds: ['W01', 'W02', 'W03', 'W04'],
+    rationale_en:
+      'Matched to Web & Digital Commerce families for rapid, mobile-first launch presence and structured lead capture.',
+    rationale_bn:
+      'দ্রুত মোবাইল-ফার্স্ট ওয়েব উপস্থিতি ও লিড ক্যাপচারের জন্য ওয়েব ও ডিজিটাল কমার্স সেবা নির্বাচন করা হয়েছে।',
+  },
+  SCALE_COMMERCE: {
+    primaryDepts: ['W', 'T'],
+    preferredServiceIds: ['W03', 'T01', 'T02', 'T03', 'T07'],
+    rationale_en:
+      'Matched to Digital Storefront and SaaS & Product Engineering families for scalable commerce, portals, and dashboards.',
+    rationale_bn:
+      'স্কেলেবল ডিজিটাল কমার্স, ক্লায়েন্ট পোর্টাল ও কাস্টম ড্যাশবোর্ডের জন্য কমার্স ও ইঞ্জিনিয়ারিং সেবা নির্বাচন করা হয়েছে।',
+  },
+  AUTOMATE_AI: {
+    primaryDepts: ['A', 'T'],
+    preferredServiceIds: ['A01', 'A02', 'A03', 'A04', 'A05'],
+    rationale_en:
+      'Matched to Artificial & Synthetic Intelligence families for workflow automation, assistants, and CRM pipelines.',
+    rationale_bn:
+      'ওয়ার্কফ্লো অটোমেশন, এআই অ্যাসিস্ট্যান্ট ও সিআরএম পাইপলাইনের জন্য সিন্থেটিক ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
+  },
+  BRAND_CREATIVE: {
+    primaryDepts: ['B', 'C'],
+    preferredServiceIds: ['B01', 'B02', 'B03', 'B04', 'B05'],
+    rationale_en:
+      'Matched to Branding & Creative Production families for cohesive visual identity, design systems, and campaign assets.',
+    rationale_bn:
+      'সমন্বিত ব্র্যান্ড আইডেন্টিটি, ডিজাইন সিস্টেম ও ক্যাম্পেইন অ্যাসেটের জন্য ব্র্যান্ডিং ও ক্রিয়েটিভ সেবা নির্বাচন করা হয়েছে।',
+  },
+  GROWTH_MARKETING: {
+    primaryDepts: ['M', 'S'],
+    preferredServiceIds: ['M01', 'M02', 'M03', 'S01', 'S03'],
+    rationale_en:
+      'Matched to Marketing, Sales & Growth and Business Strategy families for measurable acquisition and conversion.',
+    rationale_bn:
+      'পরিমাপযোগ্য গ্রোথ, মার্কেটিং ও কৌশলগত পরিকল্পনার জন্য গ্রোথ ও স্ট্র্যাটেজি সেবা নির্বাচন করা হয়েছে।',
+  },
+  DOCS_PITCH: {
+    primaryDepts: ['C', 'S'],
+    preferredServiceIds: ['C01', 'C02', 'C03', 'C04', 'S02'],
+    rationale_en:
+      'Matched to Business Communication & Documentation families for executive pitch decks, proposals, and company profiles.',
+    rationale_bn:
+      'পিচ ডেক, প্রপোজাল ও বিজনেস ডকুমেন্টেশনের জন্য কমিউনিকেশন ও ডকুমেন্টেশন সেবা নির্বাচন করা হয়েছে।',
+  },
+};
+
+/**
+ * Pure deterministic Solution Finder operating strictly on canonical public
+ * MSIT CatalogSummary. Never accesses private rates or unpublished records.
+ */
+export function recommendCanonicalSolutions(
+  catalog: CatalogSummary | null | undefined,
+  input: SolutionFinderInput,
+): SolutionFinderResult {
+  if (!catalog) {
+    return {
+      services: [],
+      solutions: [],
+      addons: [],
+      plans: [],
+      rationale_en: 'Catalog is loading. You may submit a custom quote request directly.',
+      rationale_bn: 'ক্যাটালগ লোড হচ্ছে। আপনি সরাসরি কাস্টম কোটেশন অনুরোধ পাঠাতে পারেন।',
+      recommendQuoteFallback: true,
+    };
+  }
+
+  const rule = OBJECTIVE_DEPT_MAP[input.objective];
+  const visibleServices = catalog.services.filter((s) => s.publication !== 'ARCHIVED');
+
+  const scored = visibleServices
+    .filter((s) => rule.primaryDepts.includes(s.department_id))
+    .sort((a, b) => {
+      const aPref = rule.preferredServiceIds.indexOf(a.id);
+      const bPref = rule.preferredServiceIds.indexOf(b.id);
+      const aRank = aPref >= 0 ? aPref : 99;
+      const bRank = bPref >= 0 ? bPref : 99;
+      if (aRank !== bRank) return aRank - bRank;
+      if (a.availability === 'ACTIVE' && b.availability !== 'ACTIVE') return -1;
+      if (b.availability === 'ACTIVE' && a.availability !== 'ACTIVE') return 1;
+      return a.id.localeCompare(b.id);
+    });
+
+  const maxServices = input.complexity === 'STARTER' ? 2 : input.complexity === 'STANDARD' ? 3 : 4;
+  const services = scored.slice(0, maxServices);
+  const serviceIds = new Set(services.map((s) => s.id));
+
+  const solutions = catalog.solutions
+    .filter((sol) =>
+      sol.component_rate_ids.some((rid) =>
+        services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
+      ),
+    )
+    .slice(0, 2);
+
+  const addons = catalog.addons
+    .filter((ad) => ad.compatible_parent_ids.some((id) => serviceIds.has(id)))
+    .slice(0, 3);
+
+  const plans =
+    input.engagementMode === 'ONE_TIME'
+      ? []
+      : catalog.managed_plan_tiers
+          .filter((p) => rule.primaryDepts.some((d) => p.parent_id.startsWith(d)) || p.active)
+          .slice(0, 2);
+
+  const recommendQuoteFallback =
+    services.length === 0 ||
+    input.complexity === 'ENTERPRISE' ||
+    services.every((s) => s.availability !== 'ACTIVE');
+
+  return {
+    services,
+    solutions,
+    addons,
+    plans,
+    rationale_en: rule.rationale_en,
+    rationale_bn: rule.rationale_bn,
+    recommendQuoteFallback,
+  };
+}

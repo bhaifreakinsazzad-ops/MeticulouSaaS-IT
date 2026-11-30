@@ -11,6 +11,12 @@ import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { EmptyView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { AdminLayout } from './AdminLayout';
+import {
+  allQaItemsConfirmed,
+  createInitialQaState,
+  FOUNDER_DELIVERY_QA_ITEMS,
+  type FounderQaCheckState,
+} from '../../domain/qaChecklist';
 
 type PendingPaymentDialog =
   | { kind: 'APPROVE'; paymentId: string; amountMinor: number; note: string }
@@ -688,6 +694,7 @@ export const AdminDeliveriesPage: React.FC = () => {
   const [deliveryFile, setDeliveryFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState('deliverable-package-v1.1.zip');
   const [notes, setNotes] = useState('Reviewed and ready for client inspection.');
+  const [qaChecks, setQaChecks] = useState<FounderQaCheckState>(() => createInitialQaState());
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -761,6 +768,7 @@ export const AdminDeliveriesPage: React.FC = () => {
     }
     setDeliveryFile(null);
     setConfirmPublish(false);
+    setQaChecks(createInitialQaState());
     const okMsg = `Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`;
     setMsg(okMsg);
     toast.success(okMsg);
@@ -840,6 +848,24 @@ export const AdminDeliveriesPage: React.FC = () => {
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[var(--text-primary)]"
               />
             </div>
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-[#C6A66D]">
+                {locale === 'bn' ? 'ফাউন্ডার ডেলিভারি QA চেকলিস্ট' : 'Founder Delivery QA Review Checklist'}
+              </p>
+              <div className="space-y-2">
+                {FOUNDER_DELIVERY_QA_ITEMS.map((item) => (
+                  <label key={item.key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={qaChecks[item.key] === true}
+                      onChange={(e) => setQaChecks((prev) => ({ ...prev, [item.key]: e.target.checked }))}
+                      className="mt-0.5 accent-[var(--accent-primary)]"
+                    />
+                    <span>{locale === 'bn' ? item.label_bn : item.label_en}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
             <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
@@ -853,7 +879,7 @@ export const AdminDeliveriesPage: React.FC = () => {
             </label>
             <button
               type="submit"
-              disabled={uploading || !confirmPublish}
+              disabled={uploading || !confirmPublish || !allQaItemsConfirmed(qaChecks)}
               className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {uploading ? 'Uploading & Publishing...' : 'Publish Delivery Version'}

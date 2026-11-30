@@ -172,7 +172,17 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               />
             </div>
 
-            <p className="text-sm text-[var(--text-secondary)]">{order.brief_summary}</p>
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                {locale === 'bn' ? 'প্রজেক্ট ব্রিফ ও স্কোপ' : 'Project Brief & Purchased Scope'}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)]">{order.brief_summary}</p>
+              <p className="text-xs font-tabular text-[var(--text-muted)]">
+                {locale === 'bn'
+                  ? `আইটেম: ${order.lines.length} · ডেলিভারি ভার্সন: ${order.deliveries.length}`
+                  : `Scoped Items: ${order.lines.length} · Deliverable Versions: ${order.deliveries.length}`}
+              </p>
+            </div>
 
             {/* Visual Milestone Stepper */}
             {order.state !== 'CANCELLED' && (

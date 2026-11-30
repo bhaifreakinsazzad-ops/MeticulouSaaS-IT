@@ -7,6 +7,7 @@ import type { SearchResultsDTO } from '../../data/repository';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { EmptyView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
+import { SolutionFinder } from '../../components/discovery/SolutionFinder';
 
 export const SolutionsPage: React.FC = () => {
   const { catalog, demoRates, isDemoMode, locale, t, addToCart } = useApp();
@@ -330,6 +331,8 @@ export const SearchPage: React.FC = () => {
           )}
         </form>
       </div>
+
+      <SolutionFinder />
 
       {loading ? (
         <LoadingView />
