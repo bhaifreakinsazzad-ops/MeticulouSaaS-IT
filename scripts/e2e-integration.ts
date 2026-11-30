@@ -512,14 +512,34 @@ async function runModeC(): Promise<void> {
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-home.png')}`);
 
     // Verify Solution Finder -> canonical /quotes/new continuity via scoped CTA click
-    const finderQuotePath = await waitFor(() => {
-      return evalJson<{ href: string | null }>(`
-        const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
-        if (!link) return null;
-        const href = link.getAttribute('href') || '';
-        return href.startsWith('/quotes/new') ? { href } : null;
+    let finderQuotePath: { href: string | null };
+    try {
+      finderQuotePath = await waitFor(() => {
+        return evalJson<{ href: string | null }>(`
+          const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
+          if (!link) return null;
+          const href = link.getAttribute('href') || '';
+          return href.startsWith('/quotes/new') ? { href } : null;
+        `);
+      }, 8000, 'Solution Finder /quotes/new CTA');
+    } catch (err) {
+      const diag = evalJson<Record<string, unknown>>(`
+        return {
+          url: window.location.href,
+          hasBrand: document.body.innerText.includes('MeticulouSaaS IT'),
+          hasSolutionFinder: Boolean(document.querySelector('[data-testid="solution-finder"]')),
+          hasQuoteCta: Boolean(document.querySelector('[data-testid="solution-finder-quote-cta"]')),
+          loadingVisible: document.body.innerText.includes('Loading'),
+          bodyPreview: document.body.innerText.slice(0, 600),
+        };
       `);
-    }, 8000, 'Solution Finder /quotes/new CTA');
+      try {
+        pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-finder-cta-failure.png')}`);
+      } catch {
+        // ignore screenshot failure
+      }
+      throw new Error(`${err instanceof Error ? err.message : String(err)}\nDiagnostics: ${JSON.stringify(diag)}`);
+    }
     assert.ok(finderQuotePath.href && finderQuotePath.href.startsWith('/quotes/new?objective='), `Unexpected finder quote href: ${finderQuotePath.href}`);
     evalJson(`
       const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
@@ -667,15 +687,37 @@ async function runModeC(): Promise<void> {
       );
       return state.done ? state : null;
     }, 8000, 'Async PWA Cache Storage audit');
+    assert.equal(cacheAudit.supported, true, 'PWA Cache Storage API must be supported in verification browser');
     assert.equal(cacheAudit.error, null, `PWA cache audit threw error: ${cacheAudit.error}`);
     assert.deepEqual(cacheAudit.leakedKeys, [], 'PWA Cache Storage must never cache private Supabase API or Storage URLs');
 
     pw('goto', `${BASE_URL}/admin`);
     const adminBlocked = await waitFor(() => {
-      const txt = evalJson<{ txt: string }>('return { txt: document.body.innerText };').txt;
-      return txt.length > 20 && !txt.includes('Gross Verified Receipts') ? true : null;
+      return evalJson<{ blocked: boolean; path: string }>(`
+        const txt = document.body.innerText;
+        const deniedText =
+          txt.includes('Founder Access Required') ||
+          txt.includes('Access Denied') ||
+          txt.includes('Sign in') ||
+          txt.includes('ফাউন্ডার') ||
+          txt.includes('লগইন');
+        const noFounderData =
+          !txt.includes('Gross Verified Receipts') &&
+          !txt.includes('Pending Payments') &&
+          !txt.includes('Catalog Governance');
+        return deniedText && noFounderData ? { blocked: true, path: window.location.pathname } : null;
+      `);
     }, 8000, 'Customer A blocked from /admin');
-    assert.ok(adminBlocked);
+    assert.equal(adminBlocked.blocked, true);
+
+    const { data: custAFounderRoles, error: founderRoleQueryErr } = await custA.client
+      .from('founder_roles')
+      .select('user_id, active');
+    assert.equal(
+      (custAFounderRoles ?? []).length,
+      0,
+      `Customer A must not read founder_roles (err=${founderRoleQueryErr?.message ?? 'none'})`,
+    );
 
     const consoleErrorsRaw = pw('console', 'error');
     const errorLines = consoleErrorsRaw

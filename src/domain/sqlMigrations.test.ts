@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0014 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0015 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -25,7 +25,23 @@ test('All forward-only SQL migrations 0001 through 0014 exist in monotonic seque
     '0012_uni01_qr_binding_and_price_occ.sql',
     '0013_uni02_trusted_qr_and_occ.sql',
     '0014_uni03_strict_qr_and_occ.sql',
+    '0015_uni04_trusted_qr_validation.sql',
   ]);
+});
+
+test('Migration 0015 and validate-payment-qr Edge Function enforce trusted backend QR asset registration', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0015_uni04_trusted_qr_validation.sql'), 'utf8');
+  assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS public.validated_qr_assets'));
+  assert.ok(sql.includes('REVOKE ALL ON public.validated_qr_assets FROM anon, authenticated;'));
+  assert.ok(sql.includes('has not passed trusted backend validation'));
+  assert.ok(sql.includes('v_qr_size <> v_validated.size_bytes'));
+
+  const fn = fs.readFileSync(path.join(FUNCTIONS_DIR, 'validate-payment-qr/index.ts'), 'utf8');
+  assert.ok(fn.includes("callerAal !== 'aal2'"));
+  assert.ok(fn.includes('validatePng'));
+  assert.ok(fn.includes('validateJpeg'));
+  assert.ok(fn.includes('validateWebp'));
+  assert.ok(fn.includes("from('validated_qr_assets').insert"));
 });
 
 test('Migration 0014 enforces fail-closed QR storage metadata and mandatory expected_price_version OCC', () => {
