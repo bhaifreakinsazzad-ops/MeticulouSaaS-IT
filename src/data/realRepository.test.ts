@@ -94,6 +94,7 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
     realRepository.adminRejectPayment('pay-1', 'Mismatch', 'rej-1'),
     realRepository.adminReconcileSubscriptionEntitlement('sub-1', 'APPROVE_EXCEPTION', 'Founder grace'),
     realRepository.adminUploadPaymentReceiverQr('bkash', new File(['dummy'], 'qr.png', { type: 'image/png' })),
+    realRepository.adminListCatalogDrafts(),
   ]);
 
   for (const res of checks) {

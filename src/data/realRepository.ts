@@ -1109,6 +1109,23 @@ export class RealRepository implements IRepository {
     return ok(data as RateOptionDTO);
   }
 
+  async adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<RateOptionDTO[]>();
+    const sess = await this.getSession();
+    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
+      return fail<RateOptionDTO[]>('FORBIDDEN', 'Founder admin privileges required.');
+    }
+    const { data, error } = await client
+      .from('rate_options')
+      .select('*')
+      .order('id');
+    if (error || !data) {
+      return mapSupabaseError<RateOptionDTO[]>(error, 'Failed to load catalog rate drafts.');
+    }
+    return ok(data as RateOptionDTO[]);
+  }
+
   async adminUpdateServiceDraft(input: AdminServiceDraftInput) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<ServiceFamilyDTO>();
@@ -1189,14 +1206,15 @@ export class RealRepository implements IRepository {
     if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
       return fail<{ object_key: string }>('FORBIDDEN', 'Founder admin privileges required.');
     }
-    const check = validatePrivateUploadFile(file, 'PROOF');
+    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return fail<{ object_key: string }>('VALIDATION', check.error, check.errorBn);
 
     const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase() || '.png';
-    const objectKey = `payment-qr/${methodId}-${Date.now()}${ext}`;
+    const nonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}${ext}`;
     const { error } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
       contentType: file.type || 'image/png',
-      upsert: true,
+      upsert: false,
     });
     if (error) return mapSupabaseError<{ object_key: string }>(error, 'Payment QR upload failed.');
     return ok({ object_key: objectKey });

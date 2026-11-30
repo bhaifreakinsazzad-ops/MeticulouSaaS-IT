@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, Check, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
@@ -218,6 +218,7 @@ export const AdminCatalogPage: React.FC = () => {
 export const AdminPricesPage: React.FC = () => {
   const { catalog, approvedRates, repo, locale, t, isDemoMode } = useApp();
   const [categoryTab, setCategoryTab] = useState<'core' | 'addons' | 'solutions' | 'plans'>('core');
+  const [draftRates, setDraftRates] = useState<RateOptionDTO[] | null>(null);
   const [editingRate, setEditingRate] = useState<RateOptionDTO | null>(null);
   const [priceMajor, setPriceMajor] = useState('');
   const [isNullPrice, setIsNullPrice] = useState(true);
@@ -227,6 +228,17 @@ export const AdminPricesPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fetchDraftRates = async () => {
+    const res = await repo.adminListCatalogDrafts();
+    if (res.data) {
+      setDraftRates(res.data);
+    }
+  };
+
+  useEffect(() => {
+    fetchDraftRates();
+  }, [repo]);
 
   const beginEditRate = (rate: RateOptionDTO) => {
     setEditingRate(rate);
@@ -275,17 +287,32 @@ export const AdminPricesPage: React.FC = () => {
       `Saved ${editingRate.id} (${res.data.source_release_status}, active=${String(res.data.active)}, version=${res.data.price_version}, price=${formatBDTMinor(res.data.price_minor, locale)}).`,
     );
     setEditingRate(null);
+    await fetchDraftRates();
   };
 
-  const visibleCanonicalRates: RateOptionDTO[] = catalog
-    ? categoryTab === 'core'
-      ? catalog.core_rate_options
-      : categoryTab === 'addons'
-        ? catalog.addons
-        : categoryTab === 'solutions'
-          ? catalog.solutions
-          : catalog.managed_plan_tiers
-    : [];
+  const draftRateMap = useMemo(() => {
+    const map = new Map<string, RateOptionDTO>();
+    if (draftRates) {
+      for (const r of draftRates) {
+        map.set(r.id, r);
+      }
+    }
+    return map;
+  }, [draftRates]);
+
+  const visibleCanonicalRates: RateOptionDTO[] = useMemo(() => {
+    if (!catalog) return [];
+    const baseRates =
+      categoryTab === 'core'
+        ? catalog.core_rate_options
+        : categoryTab === 'addons'
+          ? catalog.addons
+          : categoryTab === 'solutions'
+            ? catalog.solutions
+            : catalog.managed_plan_tiers;
+
+    return baseRates.map((r) => draftRateMap.get(r.id) ?? r);
+  }, [catalog, categoryTab, draftRateMap]);
 
   return (
     <AdminLayout>
@@ -573,16 +600,20 @@ export const AdminSettingsPage: React.FC = () => {
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editingMethod) return;
+    const targetMethodId = editingMethod.id;
     setUploadingQr(true);
     setErrorMsg(null);
-    const res = await repo.adminUploadPaymentReceiverQr(editingMethod.id, file);
+    const res = await repo.adminUploadPaymentReceiverQr(targetMethodId, file);
     setUploadingQr(false);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Failed to upload QR image.');
       return;
     }
-    setQrObjectKey(res.data.object_key);
-    setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
+    // Prevent race condition if user switched editing context while upload was in progress
+    if (editingMethod?.id === targetMethodId) {
+      setQrObjectKey(res.data.object_key);
+      setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
+    }
   };
 
   const load = async () => {

@@ -31,7 +31,7 @@
 | **AG3-G17** | Single Founder AAL2 TOTP Gate | `msit_is_founder_aal2()` | Required on all admin RPCs and tables | **PASSED** |
 | **AG3-G18** | Truthful Auth Capabilities | No false OAuth claims | RealRepository accurately reflects unset env variables | **PASSED** |
 | **AG3-G19** | Authoritative Price Recalculation | Client pricing never trusted | Server recalculates before order insertion | **PASSED** |
-| **AG3-G20** | Bangladesh Manual Payment Rails | bKash, Nagad, Rocket, Bank | Manual payment submission with provider formatting | **PASSED** |
+| **AG3-G20** | Bangladesh Manual Payment Rails | bKash, Nagad, upay, Rocket, Pathao Pay | Manual payment submission with provider formatting | **PASSED** |
 | **AG3-G21** | Private Receiver Management | Receiver accounts protected | Stored in `payment_method_secrets` | **PASSED** |
 | **AG3-G22** | Private QR Upload Capability | Direct QR upload to `payment-qr/` | Implemented via `adminUploadPaymentReceiverQr` (MVP-32) | **PASSED** |
 | **AG3-G23** | Payment Reference Deduplication | Prevents double submission | Advisory locks & unique reference hashes | **PASSED** |

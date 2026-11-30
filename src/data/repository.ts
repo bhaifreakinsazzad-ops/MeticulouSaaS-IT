@@ -201,6 +201,7 @@ export interface IRepository {
     reason: string,
   ): Promise<ResultEnvelope<SubscriptionRecord>>;
   adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>>;
+  adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>>;

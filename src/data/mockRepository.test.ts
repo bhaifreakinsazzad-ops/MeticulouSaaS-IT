@@ -433,6 +433,19 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   assert.equal(u2.error, null);
   assert.notEqual(u1.data!.price_version, u2.data!.price_version);
 
+  // Founder draft catalog listing & isolation (AG4-004)
+  const draftsRes = await repo.adminListCatalogDrafts();
+  assert.equal(draftsRes.error, null);
+  assert.ok(draftsRes.data!.length > 0);
+  const foundDraft = draftsRes.data!.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE');
+  assert.equal(foundDraft?.price_minor, 155000);
+
+  // Customer cannot list draft rates
+  await repo.demoSignIn('CUSTOMER');
+  const custDrafts = await repo.adminListCatalogDrafts();
+  assert.equal(custDrafts.error?.code, 'FORBIDDEN');
+  await repo.demoSignIn('FOUNDER_ADMIN');
+
   // Payment receiver configuration gate & provider format validation (CIO-012 / C7)
   const badReceiver = await repo.adminConfigurePaymentMethod({
     method_id: 'rocket',
@@ -477,6 +490,14 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   // Admin QR upload & format validation
   const badQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['bad'], 'exploit.svg', { type: 'image/svg+xml' }));
   assert.equal(badQrUpload.error?.code, 'VALIDATION');
+
+  const pdfQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' }));
+  assert.equal(pdfQrUpload.error?.code, 'VALIDATION');
+
+  await repo.demoSignIn('CUSTOMER');
+  const custQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['png'], 'cust-qr.png', { type: 'image/png' }));
+  assert.equal(custQrUpload.error?.code, 'FORBIDDEN');
+  await repo.demoSignIn('FOUNDER_ADMIN');
 
   const goodQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['valid png data'], 'bkash-qr.png', { type: 'image/png' }));
   assert.equal(goodQrUpload.error, null);

@@ -13,7 +13,7 @@
 
 ## 3. Essential Development Commands
 - `npm run typecheck` — Strict TypeScript check (`tsc --noEmit`).
-- `npm test` — Domain, pricing, catalog, repository, and static SQL migration unit tests (`26` tests).
+- `npm test` — Domain, pricing, catalog, repository, and static SQL migration unit tests (`29` tests).
 - `npm run import:catalog -- --dry-run` — Verifies canonical 145-record catalog integrity without DB writes.
 - `VITE_DEMO_MODE=false npm run build` (PowerShell: `$env:VITE_DEMO_MODE="false"; npm run build`) — Fail-closed production build.
 - `npm run verify:assets` — Verifies emblem SHA-256, absence of `dev-dist/`, and zero secret/demo leaks in `dist/`.

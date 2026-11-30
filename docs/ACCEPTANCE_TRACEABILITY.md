@@ -49,3 +49,21 @@
 - `RC22–RC27` -> `C7-G19` through `C7-G24` (Frontend bundle/route splitting, lab perf/a11y, responsive `360/390/768/1440`, bilingual/theme, PWA `NetworkOnly`, Mode A + Mode B browser E2E)
 - `RC28–RC29` -> `C7-G25` through `C7-G29` (Live PostgreSQL fresh + upgrade migration test, smoke SQL fix verification, multi-connection concurrency, live Edge Runtime, Mode C real integration E2E, live staging deployment)
 - `RC30` -> `C7-G30` (Founder commercial approvals, real receiver setup, and final launch authorization)
+
+---
+
+## 3. Work Order Evolution Lineage (`C7` -> `AG-01` -> `AG-02` -> `AG-03` -> `AG-04`)
+
+| Phase / Directive | Focus Area | Key Architectural & Implementation Milestones | Artifacts Produced / Hardened | Evidence Level |
+|---|---|---|---|---|
+| **C7 (Directive V4.0)** | Security & Idempotency Baseline | Migrations 0008–0009; atomic advisory locking; storage existence checks; partial refund `UNDERFUNDED_REVIEW` | `0008_*.sql`, `0009_*.sql`, `scripts/db-concurrency-test.ts`, `scripts/edge-runtime-test.ts` | `UNIT_VERIFIED`, `STATIC_VERIFIED` |
+| **AG-01 (Directive V5.0)** | Antigravity Platform Takeover | Local workstation bringup; Git branch reconciliation; repo hygiene; initial Mode C browser automation | `src/data/mockRepository.ts`, `src/data/realRepository.ts`, `scripts/e2e-integration.ts` | `UNIT_VERIFIED`, `STATIC_VERIFIED` |
+| **AG-02 (Directive V6.0)** | Staging Readiness & DB Fixes | Edge Runtime CORS/Vary header fix; Migration 0010 (`security_invoker = true` on views); CI pipeline hardening | `0010_view_security_invoker.sql`, `supabase/functions/catalog-import/index.ts`, `.github/workflows/ci.yml` | `CI_RUNNER`, `UNIT_VERIFIED` |
+| **AG-03 (Directive V7.0)** | Complete MVP Implementation | Migration 0011 (sealed `rate_options` with `published_rate_options` projection); 55 Essential MVP features verified; CI green | `0011_published_rate_options_projection.sql`, `docs/AG03_*`, `src/domain/types.ts` | `CI_RUNNER`, `UNIT_VERIFIED`, `BROWSER_UI` |
+| **AG-04 (Directive V8.0)** | Acceptance Traceability & Final Hardening | Verbatim MVP-01..55 & AG3-G01..35 restoration; image-only `PAYMENT_QR` validation; `adminListCatalogDrafts()`; Mode C cycle 2 +30d verification; Supabase/Vercel audit | `src/domain/validation.ts`, `src/data/repository.ts`, `docs/AG04_*`, `supabase/tests/rls_and_ledger_smoke.sql` | `UNIT_VERIFIED`, `STATIC_VERIFIED`, `CI_RUNNER` |
+
+---
+
+## 4. AG-04 Release Gate Alignment (`AG4-G01` to `AG4-G34`)
+
+All 34 AG-04 technical and operational gates are formally audited in `docs/AG04_ACCEPTANCE_MATRIX.md`. The traceability lineage ensures zero orphaned findings, zero lost security guarantees, and strict forward-only database migration integrity.

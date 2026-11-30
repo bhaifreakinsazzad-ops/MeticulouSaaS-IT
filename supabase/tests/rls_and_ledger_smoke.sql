@@ -92,9 +92,44 @@ BEGIN
   PERFORM set_config('msit.smoke_policy_ver', COALESCE(v_policy_ver, 'MSIT-POLICY-v1'), true);
 END $$;
 
--- 4. Founder AAL2: negative direct UPDATE test + receiver secret history + rate approval
+-- 3b. Multi-role raw rate privacy verification: Customer, Founder AAL1 vs Founder AAL2
 SET LOCAL ROLE authenticated;
+-- Customer (v_customer_id): must see 0 rows from raw rate_options
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000102","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_cnt integer;
+BEGIN
+  SELECT count(*) INTO v_cnt FROM public.rate_options;
+  IF v_cnt > 0 THEN
+    RAISE EXCEPTION 'Customer must not read any rows from sealed public.rate_options table (got %)', v_cnt;
+  END IF;
+END $$;
+
+-- Founder AAL1 (without AAL2 MFA): must see 0 rows from raw rate_options
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_cnt integer;
+BEGIN
+  SELECT count(*) INTO v_cnt FROM public.rate_options;
+  IF v_cnt > 0 THEN
+    RAISE EXCEPTION 'Founder without AAL2 MFA must not read rows from sealed public.rate_options (got %)', v_cnt;
+  END IF;
+END $$;
+
+-- 4. Founder AAL2: negative direct UPDATE test + receiver secret history + rate approval
 SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal2"}', true);
+
+DO $$
+DECLARE
+  v_cnt integer;
+BEGIN
+  SELECT count(*) INTO v_cnt FROM public.rate_options;
+  IF v_cnt < 1 THEN
+    RAISE EXCEPTION 'Founder with AAL2 MFA must be able to read rows from public.rate_options';
+  END IF;
+END $$;
 
 -- Sole direct UPDATE public.rate_options statement in smoke SQL: must fail with insufficient_privilege
 DO $$
