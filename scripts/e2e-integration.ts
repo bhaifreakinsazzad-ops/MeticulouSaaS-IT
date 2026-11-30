@@ -379,10 +379,13 @@ async function runModeC(): Promise<void> {
     });
     assert.equal(act1Err, null, `Initial subscription activation failed: ${act1Err?.message}`);
 
-    // Cycle 1: Capture initial period end
-    const { data: subAfterAct1 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
+    // Cycle 1: Capture initial period start/end and assert exact FIXED_30_DAYS duration
+    const FIXED_30_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+    const { data: subAfterAct1 } = await adminClient.from('subscriptions').select('status, period_start_utc, period_end_utc').eq('id', subRow!.id).single();
     assert.equal(subAfterAct1!.status, 'ACTIVE');
+    const periodStart1 = new Date(subAfterAct1!.period_start_utc).getTime();
     const periodEnd1 = new Date(subAfterAct1!.period_end_utc).getTime();
+    assert.equal(periodEnd1 - periodStart1, FIXED_30_DAYS_MS, `Cycle 1 duration must equal exact FIXED_30_DAYS (${FIXED_30_DAYS_MS}ms)`);
 
     // Customer requests renewal -> distinct renewal order created
     const { error: renErr } = await custA.client.rpc('rpc_request_subscription_renewal', {
@@ -429,10 +432,10 @@ async function runModeC(): Promise<void> {
     });
     assert.equal(act2Err, null, `Cycle 2 activation failed: ${act2Err?.message}`);
 
-    const { data: subAfterAct2 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
+    const { data: subAfterAct2 } = await adminClient.from('subscriptions').select('status, period_start_utc, period_end_utc').eq('id', subRow!.id).single();
     assert.equal(subAfterAct2!.status, 'ACTIVE');
     const periodEnd2 = new Date(subAfterAct2!.period_end_utc).getTime();
-    assert.ok(periodEnd2 > periodEnd1, `Cycle 2 period end (${periodEnd2}) must exceed cycle 1 (${periodEnd1})`);
+    assert.equal(periodEnd2 - periodEnd1, FIXED_30_DAYS_MS, `Cycle 2 period end (${periodEnd2}) must extend cycle 1 (${periodEnd1}) by exact FIXED_30_DAYS`);
 
     // Duplicate activation without fresh payment is rejected
     const { error: dupActErr } = await founder.client.rpc('rpc_admin_activate_subscription', {

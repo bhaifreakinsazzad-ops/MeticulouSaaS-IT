@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0011 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0012 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -22,7 +22,22 @@ test('All forward-only SQL migrations 0001 through 0011 exist in monotonic seque
     '0009_rls_storage_and_receiver_hardening.sql',
     '0010_security_invoker_views.sql',
     '0011_public_catalog_security_boundary.sql',
+    '0012_uni01_qr_binding_and_price_occ.sql',
   ]);
+});
+
+test('Migration 0012 enforces method-scoped QR binding and optimistic concurrency control on rate drafts', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0012_uni01_qr_binding_and_price_occ.sql'), 'utf8');
+  const requiredTokens = [
+    'FORBIDDEN: Payment QR object key must be scoped to payment method',
+    'FORBIDDEN: Payment QR object is already bound to another payment method.',
+    'p_expected_price_version text DEFAULT NULL',
+    'CONFLICT: Rate draft',
+    'REVOKE ALL ON FUNCTION public.rpc_admin_upsert_rate_draft(text, bigint, boolean, text, text, text, boolean, text) FROM PUBLIC, anon;',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL hardening definition in 0012: ${token}`);
+  }
 });
 
 test('Migration 0010 configures security_invoker on public views to resolve Supabase linter 0010_security_definer_view', () => {

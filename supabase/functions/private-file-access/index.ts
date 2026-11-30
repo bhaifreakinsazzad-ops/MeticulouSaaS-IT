@@ -291,8 +291,11 @@ Deno.serve(async (req: Request) => {
       });
     }
     objectKey = String(sec.qr_object_key);
-    if (!isSafeKey(objectKey, 'payment-qr/')) {
-      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid payment QR storage path.' }), {
+    const isMethodScopedQr =
+      isSafeKey(objectKey, `payment-qr/${body.method_id}-`) ||
+      isSafeKey(objectKey, `payment-qr/${body.method_id}/`);
+    if (!isMethodScopedQr) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid or cross-method payment QR storage path.' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
