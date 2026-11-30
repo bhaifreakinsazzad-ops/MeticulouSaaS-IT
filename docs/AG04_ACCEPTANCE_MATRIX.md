@@ -32,7 +32,7 @@
 | **AG4-G18** | Complete founder operational interfaces verified | IMPLEMENTED | **PASS** | UI / FRONTEND | Queues, state progression, QR upload, rate editor, support replies. |
 | **AG4-G19** | Bilingual responsive experience verified | IMPLEMENTED | **PASS** | UI / BROWSER | Bengali-first with English toggle; tested across 360px to 1440px viewports. |
 | **AG4-G20** | Deployed PWA and private cache isolation verified | IMPLEMENTED | **PASS** | PWA / BUILD | 41 precached shell assets; zero private tokens or signed URLs in cache. |
-| **AG4-G21** | Mandatory local and CI checks pass | IMPLEMENTED | **PASS** | CI_RUNNER | Run 46376276765 succeeded across all 3 jobs. Local `npm test` 29/29 pass. |
+| **AG4-G21** | Mandatory local and CI checks pass | IMPLEMENTED | **PASS** | CI_RUNNER | Run 46383091115 succeeded across all 3 jobs. Local `npm test` 29/29 pass. |
 | **AG4-G22** | Actual hosted Supabase project classified and authorized | PARTIALLY_IMPLEMENTED | **BLOCKED** | HOSTED_STAGING | CLI login requires founder access token (`qovpnxibcdwfqltvbsgq`). |
 | **AG4-G23** | Hosted database migration parity verified | PARTIALLY_IMPLEMENTED | **BLOCKED** | HOSTED_STAGING | Migrations ready for remote `supabase db push` upon founder authorization. |
 | **AG4-G24** | Hosted Auth, Edge Functions and Storage verified | PARTIALLY_IMPLEMENTED | **BLOCKED** | HOSTED_STAGING | Edge Functions ready for deploy; storage bucket `msit-private` configured. |
