@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
-import { ErrorView } from '../../components/ui/StateViews';
+import { LoadingView, ErrorView } from '../../components/ui/StateViews';
 
 export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, signOut, t, locale, unreadNotifications } = useApp();
+  const { sessionLoading, session, signOut, t, locale, unreadNotifications } = useApp();
   const { pathname, navigate } = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -35,6 +35,8 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
 
+  if (sessionLoading) return <LoadingView />;
+
   if (!session) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 space-y-4">
@@ -44,7 +46,7 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
           message={
             locale === 'bn'
               ? 'গ্রাহক ওয়ার্কস্পেস দেখতে অনুগ্রহ করে সাইন ইন করুন।'
-              : 'Sign in with a demo customer account to access the Customer Workspace.'
+              : 'Sign in to see your projects, orders and files.'
           }
         />
         <AppLink

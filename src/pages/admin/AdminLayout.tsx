@@ -17,10 +17,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
-import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
+import { LoadingView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
 
 export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, signInDemo, signOut, isDemoMode, locale, t } = useApp();
+  const { sessionLoading, session, signInDemo, signOut, isDemoMode, locale, t } = useApp();
   const { pathname, navigate } = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -36,6 +36,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
+
+  if (sessionLoading) return <LoadingView />;
 
   if (!session || session.role !== 'FOUNDER_ADMIN') {
     return (

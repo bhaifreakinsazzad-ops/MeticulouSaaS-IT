@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useResultMotion } from '../../components/motion/useResultMotion';
 import { ArrowRight, Filter, Search, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
@@ -31,6 +32,8 @@ export const ServicesPage: React.FC = () => {
     });
   }, [catalog, activeDept, availabilityFilter, filterText]);
 
+  const gridRef = useResultMotion<HTMLDivElement>(filteredServices.map(service => service.id).join('/'));
+
   if (!catalog) return <LoadingView />;
 
   const selectDept = (deptId: string) => {
@@ -55,7 +58,7 @@ export const ServicesPage: React.FC = () => {
           <p className="text-sm sm:text-base text-[var(--text-secondary)]">{t.marketplace.subtitle}</p>
         </div>
 
-        <div className="text-xs font-tabular text-[var(--text-muted)]">
+        <div role="status" className="text-xs font-tabular text-[var(--text-muted)]">
           {filteredServices.length} / {catalog.services.length} {locale === 'bn' ? 'প্রদর্শিত' : 'shown'}
         </div>
       </div>
@@ -176,7 +179,7 @@ export const ServicesPage: React.FC = () => {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredServices.map((svc) => {
             const rateCount = catalog.core_rate_options.filter((r) => r.parent_id === svc.id).length;
             const addonCount = catalog.addons.filter((a) => a.compatible_parent_ids.includes(svc.id)).length;

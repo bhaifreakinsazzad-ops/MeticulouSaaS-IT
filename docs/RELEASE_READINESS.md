@@ -1,9 +1,18 @@
-# Release Readiness Summary — MeticulouSaaS IT (Work Order UNI-02)
+# Release readiness | Project Renaissance
 
-> **Current Release Classification:** **`PRODUCTION DEPLOYED — COMMERCIAL ACTIVATION BLOCKED`**  
-> Production (`main` @ `0cee184`) is deployed (`dpl_EeaZU8cgCibeimrzwL7bBi6Mr222`) with `VITE_DEMO_MODE=false` and Supabase migrations `0001`–`0012` applied.  
-> UNI-02 stabilization on `feat/uni02-mvp-launch-closure` (`tsc --noEmit` 0 errors, `39/39` unit tests, 145-record catalog dry-run, fail-closed build, `verify:assets`) **PASSES** locally.  
-> Commercial launch remains gated until CI passes on `feat/uni02-mvp-launch-closure`, Migration `0013` is pushed to `qovpnxibcdwfqltvbsgq`, `meticulousaas` is transferred to Pro team `db-x-codex`, Founder UAT completes, and `feat/uni02-mvp-launch-closure` is merged to `main`.
+Reviewed 30 November 2026. Development baseline is main at `490aaec`. The previously inspected production alias serves the same Git tree at `cf97928`.
+
+## Hosted baseline
+
+The linked Supabase migration ledger matches source through 0015. The active functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. The public catalog review found 145 rate records, zero active and zero publicly priced. This candidate requires a frontend deployment only.
+
+## Candidate verification
+
+The local production-mode build, typecheck, 45 tests, catalog dry-run and asset verification passed. Chromium checks exercised Finder selections, marketplace filtering, LaunchSite viewport switching, commerce entry points, signed-out workspace and founder guards, and a malformed service URL at 1440px and 390px. The phone run used Bangla, light theme and reduced motion. Check the candidate PR for authenticated integration and release CI.
+
+## Commercial release decision
+
+Confirm protected staging, public visitor access on both production domains, commercial hosting eligibility, founder MFA and UAT, restore readiness, approved receivers, prices, subscription terms and policy before promotion. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
 
 ## Companion UNI-02 & UNI-01 Documents
 - `docs/UNI02_FINAL_RELEASE_HANDOVER.md` — UNI-02 handover, consolidated founder approval requests, and release gates

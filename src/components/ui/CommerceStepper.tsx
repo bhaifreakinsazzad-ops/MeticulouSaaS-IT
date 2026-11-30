@@ -1,4 +1,5 @@
 import React from 'react';
+import { useResultMotion } from '../motion/useResultMotion';
 import { Check } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink } from '../../router';
@@ -11,6 +12,7 @@ export interface CommerceStepperProps {
 export const CommerceStepper: React.FC<CommerceStepperProps> = ({ currentStep, orderId }) => {
   const { locale } = useApp();
 
+  const stepsRef = useResultMotion<HTMLOListElement>(String(currentStep));
   const steps: Array<{
     step: 1 | 2 | 3;
     num: string;
@@ -42,13 +44,13 @@ export const CommerceStepper: React.FC<CommerceStepperProps> = ({ currentStep, o
       aria-label={locale === 'bn' ? 'বাণিজ্যিক ধাপসমূহ' : 'Commerce Checkout Progress'}
       className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 sm:p-4"
     >
-      <ol className="grid grid-cols-3 gap-2 sm:gap-4">
+      <ol ref={stepsRef} className="grid grid-cols-3 gap-2 sm:gap-4">
         {steps.map((item) => {
           const isCompleted = item.step < currentStep;
           const isCurrent = item.step === currentStep;
           const content = (
             <div
-              className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
+              className={`flex h-full flex-col sm:flex-row items-start sm:items-center gap-1.5 sm:gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
                 isCurrent
                   ? 'border-[var(--border-gold-strong)] bg-[var(--surface-subtle)]'
                   : isCompleted
@@ -79,7 +81,7 @@ export const CommerceStepper: React.FC<CommerceStepperProps> = ({ currentStep, o
                 {isCompleted ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : item.num}
               </span>
               <span
-                className={`text-xs font-medium leading-tight truncate ${
+                className={`text-xs font-medium leading-snug break-words ${
                   isCurrent
                     ? 'text-[var(--text-primary)] font-semibold'
                     : isCompleted
