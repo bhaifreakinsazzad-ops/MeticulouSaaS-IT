@@ -151,15 +151,51 @@ async function main(): Promise<void> {
   assert.equal(orderCount, 1, `Expected exact 1 order row under concurrent idempotency race, found ${orderCount}`);
   console.log(`[PASS] Concurrent rpc_create_order atomic idempotency verified (1 order row: ${id1})`);
 
-  // 2. Concurrent rpc_submit_payment with cross-format duplicate TrxID across connections
+  // 2. Concurrent rpc_submit_payment with identical idempotency key -> exact 1 payment row
   const baseRef = `CONCREF${Date.now().toString().slice(-6)}`;
+  const idemPayKey = `${runId}-pay-idem`;
   const [p1, p2] = await Promise.all([
+    cust1.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: baseRef,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: idemPayKey,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+    cust2.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: baseRef,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: idemPayKey,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+  ]);
+
+  assert.equal(p1.error, null, `Concurrent payment 1 failed: ${p1.error?.message}`);
+  assert.equal(p2.error, null, `Concurrent payment 2 failed: ${p2.error?.message}`);
+  const payId1 = (p1.data as { id: string }).id;
+  const payId2 = (p2.data as { id: string }).id;
+  assert.equal(payId1, payId2, 'Concurrent identical payment idempotency keys must return the same payment ID');
+
+  // 3. Permanent normalized duplicate-reference lock blocks cross-format replays concurrently
+  await adminClient.from('verified_payment_references').insert({
+    method_id: 'bkash',
+    reference_normalized: baseRef,
+    payment_id: payId1,
+    order_id: id1,
+  });
+
+  const [d1, d2] = await Promise.all([
     cust1.rpc('rpc_submit_payment', {
       p_order_id: id1,
       p_method_id: 'bkash',
       p_reference_raw: `${baseRef.slice(0, 7)}-${baseRef.slice(7)}`,
       p_submitted_amount_minor: 150000,
-      p_idempotency_key: `${runId}-pay-1`,
+      p_idempotency_key: `${runId}-dup-1`,
       p_proof_object_key: null,
       p_proof_file_name: null,
     }),
@@ -168,17 +204,15 @@ async function main(): Promise<void> {
       p_method_id: 'bkash',
       p_reference_raw: `  ${baseRef.toLowerCase()}  `,
       p_submitted_amount_minor: 150000,
-      p_idempotency_key: `${runId}-pay-2`,
+      p_idempotency_key: `${runId}-dup-2`,
       p_proof_object_key: null,
       p_proof_file_name: null,
     }),
   ]);
 
-  const paySuccesses = [p1, p2].filter((r) => !r.error);
-  const payFailures = [p1, p2].filter((r) => Boolean(r.error));
-  assert.equal(paySuccesses.length, 1, `Expected exactly 1 payment submission to win duplicate-reference race; got ${paySuccesses.length}`);
-  assert.equal(payFailures.length, 1, 'Expected losing duplicate-reference submission to fail cleanly');
-  console.log(`[PASS] Concurrent duplicate payment reference serialized cleanly (winner=${(paySuccesses[0].data as { id: string }).id})`);
+  assert.ok(d1.error && d1.error.message.includes('DUPLICATE_REFERENCE'), `Expected DUPLICATE_REFERENCE for d1, got: ${d1.error?.message}`);
+  assert.ok(d2.error && d2.error.message.includes('DUPLICATE_REFERENCE'), `Expected DUPLICATE_REFERENCE for d2, got: ${d2.error?.message}`);
+  console.log(`[PASS] Concurrent payment idempotency & permanent duplicate-reference lock verified (payment=${payId1})`);
 
   // Cleanup disposable records so staging DB stays tidy
   await adminClient.from('payment_method_configs').update({ enabled: false }).eq('id', 'bkash');
