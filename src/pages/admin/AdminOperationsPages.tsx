@@ -6,7 +6,8 @@ import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { getAllowedNextOrderStates } from '../../domain/stateMachines';
 import type { OrderState } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { EmptyView, ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { EmptyView, ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminPaymentsPage: React.FC = () => {
@@ -63,7 +64,7 @@ export const AdminPaymentsPage: React.FC = () => {
         {feedback && <p className="text-xs font-medium text-emerald-400">{feedback}</p>}
 
         {loading || !queues ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={3} />
         ) : queues.payments.length === 0 ? (
           <EmptyView title="No payment submissions" />
         ) : (
@@ -186,7 +187,7 @@ export const AdminOrdersPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.orders}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
         {loading || !queues ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={4} />
         ) : (
           <>
             <div className="space-y-4">
@@ -320,7 +321,9 @@ export const AdminDeliveriesPage: React.FC = () => {
         {errorMsg && <ErrorView message={errorMsg} />}
         {msg && <p className="text-xs font-medium text-emerald-400">{msg}</p>}
 
-        {queues && (
+        {!queues ? (
+          <ConsoleSkeleton variant="form" />
+        ) : (
           <form
             onSubmit={handlePublish}
             className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4 text-sm"
@@ -400,7 +403,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.subscriptions}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
         {!queues ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={3} />
         ) : (
           <div className="space-y-3">
             {queues.subscriptions.map((sub) => (

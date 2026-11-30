@@ -4,7 +4,8 @@ import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor } from '../../domain/pricing';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminDashboardPage: React.FC = () => {
@@ -28,7 +29,7 @@ export const AdminDashboardPage: React.FC = () => {
   return (
     <AdminLayout>
       {loading ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="admin-overview" />
       ) : errorMsg || !queues ? (
         <ErrorView message={errorMsg ?? 'Could not load admin queues.'} />
       ) : (

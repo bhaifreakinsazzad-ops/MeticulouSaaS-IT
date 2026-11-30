@@ -1,51 +1,16 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { motion, type Variants } from 'motion/react';
 import { ArrowRight, ChevronDown, ChevronUp, Search, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
+import { HeroReveal } from '../../components/animations/HeroReveal';
 import { OfficialLogoTile } from '../../components/brand/OfficialLogoTile';
 import { AnimeGeometryMark } from '../../components/motion/AnimeChoreography';
 import { BentoCardMotion, PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 const HeroOrbitalScene = React.lazy(() => import('../../components/motion/HeroOrbitalScene'));
-
-const heroStaggerContainer: Variants = {
-  hidden: {},
-  visible: {
-    transition: {
-      staggerChildren: 0.08,
-      delayChildren: 0.05,
-    },
-  },
-};
-
-const heroStaggerItem: Variants = {
-  hidden: { opacity: 0, y: 14 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.42,
-      ease: [0.22, 1, 0.36, 1],
-    },
-  },
-};
-
-const heroBrandEmblemItem: Variants = {
-  hidden: { opacity: 0, y: 18, scale: 0.985 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: {
-      duration: 0.48,
-      ease: [0.22, 1, 0.36, 1],
-    },
-  },
-};
 
 export const HomePage: React.FC = () => {
   const { catalog, demoRates, locale, t, repo, isDemoMode } = useApp();
@@ -128,36 +93,22 @@ export const HomePage: React.FC = () => {
             </AppLink>
           </div>
 
-          <motion.div
-            variants={heroStaggerContainer}
-            initial="hidden"
-            animate="visible"
-            className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
-          >
-            <div className="lg:col-span-7 space-y-6 relative z-10">
-              <motion.p
-                variants={heroStaggerItem}
-                className="text-xs sm:text-sm font-medium tracking-wide text-[#C6A66D]"
-              >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <HeroReveal className="lg:col-span-7 space-y-6 relative z-10">
+              <p className="text-xs sm:text-sm font-medium tracking-wide text-[#C6A66D]">
                 {t.heroEyebrow}
-              </motion.p>
+              </p>
 
-              <motion.h1
-                variants={heroStaggerItem}
-                className="font-display text-3xl sm:text-5xl lg:text-[3.25rem] font-semibold tracking-tight leading-[1.15] text-[var(--text-primary)]"
-              >
+              <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.25rem] font-semibold tracking-tight leading-[1.15] text-[var(--text-primary)]">
                 {heroTitle}
-              </motion.h1>
+              </h1>
 
-              <motion.p
-                variants={heroStaggerItem}
-                className="text-base sm:text-lg text-[var(--text-secondary)] max-w-2xl leading-relaxed"
-              >
+              <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-2xl leading-relaxed">
                 {t.heroSubcopy}
-              </motion.p>
+              </p>
 
               {/* Single Dominant Action + Quiet Secondary Actions */}
-              <motion.div variants={heroStaggerItem} className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <AppLink
                   to="/services"
                   className="inline-flex items-center gap-2 rounded-lg bg-[#2459E0] px-6 py-3 text-sm sm:text-base font-medium text-white hover:bg-[#1D49BD] transition-colors"
@@ -179,10 +130,10 @@ export const HomePage: React.FC = () => {
                 >
                   {t.nav.solutions} (14)
                 </AppLink>
-              </motion.div>
+              </div>
 
               {/* Quick Catalog Search Bar */}
-              <motion.form variants={heroStaggerItem} onSubmit={handleQuickSearch} className="pt-2 max-w-xl">
+              <form onSubmit={handleQuickSearch} className="pt-2 max-w-xl">
                 <label htmlFor="hero-quick-search" className="sr-only">
                   {t.marketplace.searchPlaceholder}
                 </label>
@@ -203,24 +154,28 @@ export const HomePage: React.FC = () => {
                     {t.marketplace.searchButton}
                   </button>
                 </div>
-              </motion.form>
+              </form>
 
-              <motion.p variants={heroStaggerItem} className="text-xs text-[var(--text-muted)] font-tabular">
+              <p className="text-xs text-[var(--text-muted)] font-tabular">
                 {catalog.counts.departments} {locale === 'bn' ? 'বিভাগ' : 'Departments'} · {catalog.counts.services}{' '}
                 {locale === 'bn' ? 'সেবা পরিবার' : 'Service Families'} · {catalog.counts.unique_rates}{' '}
                 {locale === 'bn' ? 'উৎস রেট (খসড়া)' : 'Draft Source Rates'}
-              </motion.p>
-            </div>
+              </p>
+            </HeroReveal>
 
             {/* Right Visual Anchor: Unmodified Official MSIT-LOGO-001 + Anime.js Filigree */}
-            <motion.div
-              variants={heroBrandEmblemItem}
+            <HeroReveal
+              delayChildren={0.22}
+              staggerDelay={0.1}
+              yOffset={16}
+              duration={0.46}
+              itemClassName="w-full flex justify-center"
               className="lg:col-span-5 flex flex-col items-center justify-center space-y-4"
             >
               <OfficialLogoTile sizeClassName="w-full max-w-[340px]" animateReveal />
               <AnimeGeometryMark className="w-56 h-16 opacity-80" />
-            </motion.div>
-          </motion.div>
+            </HeroReveal>
+          </div>
         </div>
       </section>
 

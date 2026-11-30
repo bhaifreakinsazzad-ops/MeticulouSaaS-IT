@@ -11,7 +11,8 @@ import type {
 } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { EmptyView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { EmptyView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const SubscriptionsPage: React.FC = () => {
@@ -35,7 +36,7 @@ export const SubscriptionsPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={2} />
         ) : subs.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো সাবস্ক্রিপশন নেই' : 'No subscriptions yet'} />
         ) : (
@@ -120,7 +121,7 @@ export const BillingPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.billing}</h1>
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="detail" />
         ) : (
           <div className="space-y-6">
             <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
@@ -193,7 +194,7 @@ export const FilesPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.files}</h1>
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={3} />
         ) : publishedDeliveries.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো প্রকাশিত ফাইল নেই' : 'No published deliverables available'} />
         ) : (
@@ -281,7 +282,7 @@ export const SupportPage: React.FC = () => {
         </form>
 
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={2} />
         ) : (
           <div className="space-y-4">
             {threads.map((th) => (
@@ -358,7 +359,7 @@ export const NotificationsPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.notifications}</h1>
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={4} />
         ) : items.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো বিজ্ঞপ্তি নেই' : 'No notifications'} />
         ) : (

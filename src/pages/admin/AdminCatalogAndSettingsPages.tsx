@@ -4,7 +4,7 @@ import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { ContentSettingsRecord, PaymentMethodConfig } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminCustomersPage: React.FC = () => {
@@ -22,7 +22,7 @@ export const AdminCustomersPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.customers}</h1>
         {!queues ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={3} />
         ) : (
           <div className="space-y-3">
             {queues.customers.map((c) => (
@@ -60,7 +60,7 @@ export const AdminCatalogPage: React.FC = () => {
           </p>
         </div>
         {!catalog ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="table" rows={6} />
         ) : (
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
             {catalog.services.map((s) => (
@@ -168,7 +168,7 @@ export const AdminContentPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.content}</h1>
         {!settings ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="form" />
         ) : (
           <form
             onSubmit={async (e) => {
@@ -219,13 +219,18 @@ export const AdminSettingsPage: React.FC = () => {
   const { repo, session, t } = useApp();
   const [methods, setMethods] = useState<PaymentMethodConfig[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
+      setLoading(true);
       Promise.all([repo.listPaymentMethods(), repo.getContentSettings()]).then(([m, c]) => {
         if (m.data) setMethods(m.data);
         if (c.data) setContent(c.data);
+        setLoading(false);
       });
+    } else {
+      setLoading(false);
     }
   }, [repo, session]);
 
@@ -234,35 +239,41 @@ export const AdminSettingsPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.settings}</h1>
 
-        <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">
-            Demo Manual Payment Methods (No real wallets or API keys stored)
-          </h2>
-          <div className="space-y-2.5">
-            {methods.map((m) => (
-              <label
-                key={m.id}
-                className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-sm"
-              >
-                <span>{m.label_en}</span>
-                <input
-                  type="checkbox"
-                  checked={m.enabled}
-                  onChange={async (e) => {
-                    const res = await repo.adminTogglePaymentMethod(m.id, e.target.checked);
-                    if (res.data) setMethods(res.data);
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
+        {loading ? (
+          <ConsoleSkeleton variant="form" />
+        ) : (
+          <>
+            <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Demo Manual Payment Methods (No real wallets or API keys stored)
+              </h2>
+              <div className="space-y-2.5">
+                {methods.map((m) => (
+                  <label
+                    key={m.id}
+                    className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-sm"
+                  >
+                    <span>{m.label_en}</span>
+                    <input
+                      type="checkbox"
+                      checked={m.enabled}
+                      onChange={async (e) => {
+                        const res = await repo.adminTogglePaymentMethod(m.id, e.target.checked);
+                        if (res.data) setMethods(res.data);
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
 
-        {content && (
-          <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-2 text-xs">
-            <p className="font-tabular font-semibold text-[#C6A66D]">Policy Version: {content.universal_policy_version}</p>
-            <p className="text-[var(--text-secondary)]">{content.universal_policy_summary_en}</p>
-          </section>
+            {content && (
+              <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-2 text-xs">
+                <p className="font-tabular font-semibold text-[#C6A66D]">Policy Version: {content.universal_policy_version}</p>
+                <p className="text-[var(--text-secondary)]">{content.universal_policy_summary_en}</p>
+              </section>
+            )}
+          </>
         )}
       </PageTransition>
     </AdminLayout>
@@ -284,7 +295,7 @@ export const AdminAuditPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.audit}</h1>
         {!queues ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="table" rows={6} />
         ) : (
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
             {queues.audit_events.map((ev) => (

@@ -5,7 +5,8 @@ import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { OrderRecord, OrderState } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { EmptyView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { EmptyView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const CustomerOrdersPage: React.FC = () => {
@@ -45,7 +46,7 @@ export const CustomerOrdersPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <LoadingView />
+          <ConsoleSkeleton variant="list" rows={4} />
         ) : filtered.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো অর্ডার পাওয়া যায়নি' : 'No matching orders found'} />
         ) : (

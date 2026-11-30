@@ -4,7 +4,8 @@ import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { BusinessAssetRecord, BusinessProductRecord, BusinessProfileRecord } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { ErrorView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const BusinessProfilePage: React.FC = () => {
@@ -61,7 +62,7 @@ export const BusinessProfilePage: React.FC = () => {
   return (
     <WorkspaceLayout>
       {loading || !profile ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="form" />
       ) : (
         <PageTransition className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-6">
           <div className="space-y-1">
@@ -182,7 +183,7 @@ export const BusinessProductsPage: React.FC = () => {
   return (
     <WorkspaceLayout>
       {loading ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="list" rows={3} />
       ) : (
         <PageTransition className="space-y-6">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
@@ -287,7 +288,7 @@ export const BusinessAssetsPage: React.FC = () => {
   return (
     <WorkspaceLayout>
       {loading ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="list" rows={3} />
       ) : (
         <PageTransition className="space-y-6">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">

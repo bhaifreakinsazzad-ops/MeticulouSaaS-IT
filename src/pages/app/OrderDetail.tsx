@@ -5,7 +5,8 @@ import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { OrderRecord, PaymentSubmissionRecord, ReceiptRecord } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { ErrorView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
@@ -71,7 +72,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   return (
     <WorkspaceLayout>
       {loading ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="detail" />
       ) : !order ? (
         <ErrorView code="NOT_FOUND" message={errorMsg ?? 'Order not found.'} />
       ) : (

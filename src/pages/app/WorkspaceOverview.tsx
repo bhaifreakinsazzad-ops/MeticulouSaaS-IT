@@ -5,7 +5,7 @@ import { formatBDTMinor } from '../../domain/pricing';
 import type { BusinessProfileRecord, NotificationRecord, OrderRecord, SubscriptionRecord } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { LoadingView } from '../../components/ui/StateViews';
+import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const WorkspaceOverview: React.FC = () => {
@@ -41,7 +41,7 @@ export const WorkspaceOverview: React.FC = () => {
   return (
     <WorkspaceLayout>
       {loading ? (
-        <LoadingView />
+        <ConsoleSkeleton variant="workspace-overview" />
       ) : (
         <PageTransition className="space-y-6">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-2">
