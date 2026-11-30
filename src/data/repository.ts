@@ -200,11 +200,16 @@ export interface IRepository {
     action: 'APPROVE_EXCEPTION' | 'SUSPEND_ACCESS' | 'CANCEL_SUBSCRIPTION' | 'RESTORE_ACTIVE',
     reason: string,
   ): Promise<ResultEnvelope<SubscriptionRecord>>;
+  adminListRateDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>>;
   adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>>;
+  adminUploadPaymentQr(
+    methodId: PaymentMethodConfig['id'],
+    file: File,
+  ): Promise<ResultEnvelope<{ object_key: string; file_name: string }>>;
   adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>>;
   adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>>;
   adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>>;

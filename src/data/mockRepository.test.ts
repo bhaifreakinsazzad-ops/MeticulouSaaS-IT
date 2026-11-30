@@ -528,4 +528,25 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
     policy_version: 'MSIT-POLICY-DEMO-v1',
   });
   assert.equal(offlineOrder.error?.code, 'OFFLINE');
+
+  // §18.5 & §18.6: Founder rate drafts & private payment QR upload safeguards
+  await repo.demoSignIn('CUSTOMER');
+  const custDraftsBlocked = await repo.adminListRateDrafts();
+  assert.equal(custDraftsBlocked.error?.code, 'FORBIDDEN');
+  const fakePng = new File([new Uint8Array([137, 80, 78, 71])], 'qr.png', { type: 'image/png' });
+  const custQrBlocked = await repo.adminUploadPaymentQr('pathao_pay_qr', fakePng);
+  assert.equal(custQrBlocked.error?.code, 'FORBIDDEN');
+
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const founderDrafts = await repo.adminListRateDrafts();
+  assert.equal(founderDrafts.error, null);
+  assert.ok((founderDrafts.data?.length ?? 0) >= 145);
+
+  const badSvg = new File(['<svg></svg>'], 'evil.svg', { type: 'image/svg+xml' });
+  const svgBlocked = await repo.adminUploadPaymentQr('pathao_pay_qr', badSvg);
+  assert.equal(svgBlocked.error?.code, 'VALIDATION');
+
+  const validQr = await repo.adminUploadPaymentQr('pathao_pay_qr', fakePng);
+  assert.equal(validQr.error, null);
+  assert.ok(validQr.data!.object_key.startsWith('payment-qr/pathao_pay_qr-'));
 });

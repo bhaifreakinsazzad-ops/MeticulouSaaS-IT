@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink } from '../../router';
 import { OfficialLogoTile } from '../brand/OfficialLogoTile';
@@ -8,18 +9,19 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)] mt-20">
+      <div className="gold-rule" />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
         <div className="md:col-span-5 space-y-4">
           <div className="flex items-center gap-4">
             <OfficialLogoTile sizeClassName="w-16 shrink-0" />
             <div className="space-y-1 min-w-0">
               <p className="font-display text-lg font-semibold text-[var(--text-primary)]">{t.brandName}</p>
-              <p className="text-xs text-[#C6A66D]">{t.tagline}</p>
+              <p className="text-xs font-medium text-[var(--accent-gold)]">{t.tagline}</p>
               <p className="text-xs text-[var(--text-muted)]">{t.signature}</p>
             </div>
           </div>
-          <p className="text-sm text-[var(--text-secondary)] max-w-md">{t.promise}</p>
-          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+          <p className="text-sm text-[var(--text-secondary)] max-w-md leading-relaxed">{t.promise}</p>
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed border-t border-[var(--border-hairline)] pt-3">
             {isDemoMode
               ? locale === 'bn'
                 ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও অফিশিয়াল যোগাযোগ মাধ্যম প্রোডাকশন অনবোর্ডিংয়ে যুক্ত হবে।'
@@ -34,44 +36,45 @@ export const Footer: React.FC = () => {
           </p>
         </div>
 
-        <div className="md:col-span-3 space-y-2.5 text-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="md:col-span-3 space-y-3 text-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
             {locale === 'bn' ? 'পাবলিক মার্কেটপ্লেস' : 'Public Marketplace'}
           </p>
-          <ul className="space-y-2 text-[var(--text-secondary)]">
+          <ul className="space-y-2.5 text-[var(--text-secondary)]">
             <li>
-              <AppLink to="/services" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.services} (39)
+              <AppLink to="/services" className="hover:text-[var(--text-primary)] transition-colors inline-flex items-center gap-1">
+                <span>{t.nav.services} (39)</span>
               </AppLink>
             </li>
             <li>
-              <AppLink to="/solutions" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.solutions} (14)
+              <AppLink to="/solutions" className="hover:text-[var(--text-primary)] transition-colors inline-flex items-center gap-1">
+                <span>{t.nav.solutions} (14)</span>
               </AppLink>
             </li>
             <li>
-              <AppLink to="/plans" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.plans} (9 / 10)
+              <AppLink to="/plans" className="hover:text-[var(--text-primary)] transition-colors inline-flex items-center gap-1">
+                <span>{t.nav.plans} (9 / 10)</span>
               </AppLink>
             </li>
             <li>
-              <AppLink to="/search" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.search}
+              <AppLink to="/search" className="hover:text-[var(--text-primary)] transition-colors inline-flex items-center gap-1">
+                <span>{t.nav.search}</span>
               </AppLink>
             </li>
             <li>
-              <AppLink to="/preview/launchsite" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.preview} — LaunchSite
+              <AppLink to="/preview/launchsite" className="hover:text-[var(--accent-gold)] transition-colors inline-flex items-center gap-1">
+                <span>{t.nav.preview} — LaunchSite</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
               </AppLink>
             </li>
           </ul>
         </div>
 
-        <div className="md:col-span-4 space-y-2.5 text-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="md:col-span-4 space-y-3 text-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
             {locale === 'bn' ? 'অ্যাকাউন্ট ও কনসোল' : 'Workspace & Governance'}
           </p>
-          <ul className="space-y-2 text-[var(--text-secondary)]">
+          <ul className="space-y-2.5 text-[var(--text-secondary)]">
             <li>
               <AppLink to="/cart" className="hover:text-[var(--text-primary)] transition-colors">
                 {t.nav.cart}
@@ -106,7 +109,7 @@ export const Footer: React.FC = () => {
           <span>
             © {new Date().getFullYear()} {t.brandName}. {t.marketStrategy}
           </span>
-          <span className="font-tabular">
+          <span className="font-tabular tracking-wide">
             {isDemoMode
               ? 'DEMO-ADAPTER · NO REAL PAYMENTS'
               : backendConfigured

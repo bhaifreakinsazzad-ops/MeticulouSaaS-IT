@@ -10,7 +10,7 @@ export const LoadingView: React.FC<{ label?: string }> = ({ label }) => {
       aria-live="polite"
       className="mx-auto max-w-3xl my-12 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-8 text-center"
     >
-      <div className="mx-auto mb-3 h-7 w-7 rounded-full border-2 border-[#C6A66D] border-t-transparent animate-spin" />
+      <div className="mx-auto mb-3 h-7 w-7 rounded-full border-2 border-[var(--accent-gold)] border-t-transparent animate-spin" />
       <p className="text-sm text-[var(--text-secondary)]">{label ?? t.common.loading}</p>
     </div>
   );
@@ -26,10 +26,14 @@ export const ErrorView: React.FC<{
   return (
     <div
       role="alert"
-      className="mx-auto max-w-3xl my-8 rounded-xl border border-rose-500/40 bg-[var(--surface-elevated)] p-6 space-y-3"
+      style={{
+        borderColor: 'var(--semantic-rose-border)',
+        backgroundColor: 'var(--surface-elevated)',
+      }}
+      className="mx-auto max-w-3xl my-8 rounded-xl border p-6 space-y-3"
     >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+        <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--semantic-rose)' }} aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-semibold text-[var(--text-primary)]">
             {title ?? (locale === 'bn' ? 'একটি ত্রুটি ঘটেছে' : 'Action could not be completed')}
@@ -42,7 +46,7 @@ export const ErrorView: React.FC<{
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{t.common.retry}</span>
@@ -65,20 +69,51 @@ export const EmptyView: React.FC<{
   </div>
 );
 
+/**
+ * Architectural zero-pill status chip using crisp square-edge geometry (rounded-[4px])
+ * and high-contrast WCAG AA semantic CSS variables for both Ivory Light and Obsidian Dark modes.
+ */
 export const StatusLabel: React.FC<{
   tone: 'neutral' | 'gold' | 'blue' | 'emerald' | 'rose';
   label: string;
   icon?: 'lock' | 'check' | 'clock' | 'alert';
-}> = ({ tone, label, icon }) => {
-  const colorMap: Record<typeof tone, string> = {
-    neutral: 'text-[var(--text-secondary)]',
-    gold: 'text-[#C6A66D]',
-    blue: 'text-sky-400',
-    emerald: 'text-emerald-400',
-    rose: 'text-rose-400',
+  bordered?: boolean;
+}> = ({ tone, label, icon, bordered = false }) => {
+  const toneStyles: Record<typeof tone, React.CSSProperties> = {
+    neutral: {
+      color: 'var(--text-secondary)',
+      backgroundColor: bordered ? 'var(--surface-subtle)' : 'transparent',
+      borderColor: bordered ? 'var(--border-hairline)' : 'transparent',
+    },
+    gold: {
+      color: 'var(--accent-gold)',
+      backgroundColor: bordered ? 'var(--semantic-amber-bg)' : 'transparent',
+      borderColor: bordered ? 'var(--border-gold)' : 'transparent',
+    },
+    blue: {
+      color: 'var(--semantic-blue)',
+      backgroundColor: bordered ? 'var(--semantic-blue-bg)' : 'transparent',
+      borderColor: bordered ? 'var(--semantic-blue-border)' : 'transparent',
+    },
+    emerald: {
+      color: 'var(--semantic-emerald)',
+      backgroundColor: bordered ? 'var(--semantic-emerald-bg)' : 'transparent',
+      borderColor: bordered ? 'var(--semantic-emerald-border)' : 'transparent',
+    },
+    rose: {
+      color: 'var(--semantic-rose)',
+      backgroundColor: bordered ? 'var(--semantic-rose-bg)' : 'transparent',
+      borderColor: bordered ? 'var(--semantic-rose-border)' : 'transparent',
+    },
   };
+
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${colorMap[tone]}`}>
+    <span
+      style={toneStyles[tone]}
+      className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
+        bordered ? 'rounded-[4px] border px-2 py-0.5' : ''
+      }`}
+    >
       {icon === 'lock' && <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
       {icon === 'check' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
       {icon === 'clock' && <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}

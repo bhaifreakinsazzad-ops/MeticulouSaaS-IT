@@ -7,6 +7,7 @@ export const OFFICIAL_LOGO_ID = 'MSIT-LOGO-001';
 interface OfficialLogoTileProps {
   sizeClassName?: string;
   animateReveal?: boolean;
+  variant?: 'standard' | 'atelier';
   alt?: string;
 }
 
@@ -19,6 +20,7 @@ interface OfficialLogoTileProps {
 export const OfficialLogoTile: React.FC<OfficialLogoTileProps> = ({
   sizeClassName = 'w-[320px] max-w-full',
   animateReveal = false,
+  variant = 'standard',
   alt = 'MeticulouSaaS IT — Powered by Synthetic Intelligence (MSIT-LOGO-001)',
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -43,8 +45,20 @@ export const OfficialLogoTile: React.FC<OfficialLogoTileProps> = ({
     <div
       data-testid="official-logo-tile"
       data-asset-id={OFFICIAL_LOGO_ID}
-      className={`relative aspect-square bg-[#000000] p-[5%] flex items-center justify-center overflow-hidden rounded-xl border border-[#C6A66D]/25 ${sizeClassName}`}
+      className={`relative aspect-square bg-[#000000] p-[6%] flex items-center justify-center overflow-hidden rounded-xl border border-[var(--border-gold)] ${
+        variant === 'atelier'
+          ? 'shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] ring-1 ring-[#C6A66D]/20'
+          : ''
+      } ${sizeClassName}`}
     >
+      {variant === 'atelier' && (
+        <>
+          <span aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 h-3 w-3 border-t border-l border-[#C6A66D]/60" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-2.5 right-2.5 h-3 w-3 border-t border-r border-[#C6A66D]/60" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-2.5 left-2.5 h-3 w-3 border-b border-l border-[#C6A66D]/60" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-2.5 right-2.5 h-3 w-3 border-b border-r border-[#C6A66D]/60" />
+        </>
+      )}
       <img
         ref={imgRef}
         src={OFFICIAL_LOGO_SRC}

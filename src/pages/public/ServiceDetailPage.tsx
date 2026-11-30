@@ -94,7 +94,6 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     [displayedRates, selectedRateId],
   );
 
-  // Build pure preview calculation
   const previewCalc = useMemo(() => {
     if (!catalog || !service || !selectedRate) return null;
     const allRates = [
@@ -137,7 +136,10 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           title={t.common.notFoundTitle}
           message={`${t.common.notFoundDesc} (${slug})`}
         />
-        <AppLink to="/services" className="inline-flex items-center gap-2 text-sm text-[#2459E0] hover:underline">
+        <AppLink
+          to="/services"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--accent-primary)] hover:underline"
+        >
           <ArrowLeft className="w-4 h-4" />
           <span>{t.serviceDetail.backToCatalog}</span>
         </AppLink>
@@ -206,8 +208,10 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     toast.success(msg);
   };
 
+  const incompatibleBlocked = Boolean(previewCalc?.errors.some((e) => e.code === 'INCOMPATIBLE_ADDON'));
+
   return (
-    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 pb-24 lg:pb-12 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <AppLink
           to="/services"
@@ -220,7 +224,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         {service.id === 'W03' && (
           <AppLink
             to="/preview/launchsite"
-            className="text-sm font-medium text-[#C6A66D] hover:underline"
+            className="text-sm font-semibold text-[var(--accent-gold)] hover:underline"
           >
             {t.tryPreviewCta} →
           </AppLink>
@@ -228,14 +232,15 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       </div>
 
       {/* Header Scope Card */}
-      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-4">
+      <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="font-tabular text-xs font-semibold text-[#C6A66D]">
+          <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
             {service.id} · DEPT {service.department_id}
           </span>
           <StatusLabel
             tone={service.availability === 'PILOT_GATE' ? 'gold' : 'neutral'}
             icon="lock"
+            bordered
             label={service.availability === 'PILOT_GATE' ? t.marketplace.pilotNotice : t.marketplace.draftNotice}
           />
         </div>
@@ -249,9 +254,9 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
 
       {/* Demo Synthetic Toggle Bar */}
       {isDemoMode && (
-        <div className="rounded-xl border border-[#C6A66D]/40 bg-[var(--surface-elevated)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <FlaskConical className="w-5 h-5 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
+            <FlaskConical className="w-5 h-5 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-0.5">
               <p className="text-sm font-semibold text-[var(--text-primary)]">{t.serviceDetail.demoModeToggle}</p>
               <p className="text-xs text-[var(--text-secondary)]">{t.serviceDetail.demoModeDesc}</p>
@@ -262,9 +267,9 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
             role="switch"
             aria-checked={useDemoSynthetic}
             onClick={() => setUseDemoSynthetic((v) => !v)}
-            className={`rounded-lg px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               useDemoSynthetic
-                ? 'bg-[#C6A66D] text-[#101114]'
+                ? 'bg-[var(--msit-gold)] text-[var(--msit-obsidian)]'
                 : 'border border-[var(--border-hairline)] text-[var(--text-secondary)]'
             }`}
           >
@@ -281,11 +286,14 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
 
       {/* Main Split: Rate Options & Add-ons (Left) + Live Configurator (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 space-y-8">
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-              {t.serviceDetail.ratesTitle} ({displayedRates.length})
-            </h2>
+            <div className="flex items-center gap-2">
+              <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">01</span>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                {t.serviceDetail.ratesTitle} ({displayedRates.length})
+              </h2>
+            </div>
             <div className="space-y-3">
               {displayedRates.map((rate) => {
                 const isSelected = selectedRate?.id === rate.id;
@@ -300,12 +308,12 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                     }}
                     className={`w-full text-left rounded-xl border p-5 transition-colors space-y-2 ${
                       isSelected
-                        ? 'border-[#2459E0] bg-[var(--surface-elevated)] ring-1 ring-[#2459E0]'
-                        : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[#C6A66D]'
+                        ? 'border-[var(--accent-primary)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[var(--border-gold)]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-tabular text-xs font-semibold text-[#C6A66D]">
+                      <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
                         {rate.id} · {t.modes[rate.mode]}
                       </span>
                       <span className="text-xs font-medium text-[var(--text-muted)]">
@@ -333,9 +341,12 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-              {t.serviceDetail.addonsTitle} ({displayedAddons.length})
-            </h2>
+            <div className="flex items-center gap-2">
+              <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">02</span>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                {t.serviceDetail.addonsTitle} ({displayedAddons.length})
+              </h2>
+            </div>
             {displayedAddons.length === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">{t.serviceDetail.noAddons}</p>
             ) : (
@@ -345,17 +356,17 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   return (
                     <label
                       key={addon.id}
-                      className={`flex items-start gap-3 rounded-xl border p-4 cursor-pointer transition-colors ${
+                      className={`flex items-start gap-3 rounded-xl border p-4 min-h-[44px] cursor-pointer transition-colors ${
                         checked
-                          ? 'border-[#C6A66D] bg-[var(--surface-elevated)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[#C6A66D]/60'
+                          ? 'border-[var(--border-gold-strong)] bg-[var(--surface-elevated)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[var(--border-gold)]'
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleAddon(addon.id)}
-                        className="mt-1 h-4 w-4 rounded border-[var(--border-hairline)] accent-[#2459E0]"
+                        className="mt-1 h-4 w-4 rounded border-[var(--border-hairline)] accent-[var(--accent-primary)]"
                       />
                       <div className="flex-1 min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -376,7 +387,6 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               </div>
             )}
 
-            {/* Compatibility Boundary Check Demo (Negative check when not T05) */}
             {isDemoMode && service.id !== 'T05' && (
               <div className="pt-2">
                 <button
@@ -400,9 +410,12 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         {/* Sticky Configurator Breakdown Panel */}
         <aside className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-5">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t.serviceDetail.configuratorTitle}</h2>
+            <div className="flex items-center gap-2">
+              <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">03</span>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t.serviceDetail.configuratorTitle}</h2>
+            </div>
             {selectedRate?.is_demo_synthetic && (
-              <p className="text-xs font-medium text-[#C6A66D]">{t.serviceDetail.illustrativeWarning}</p>
+              <p className="text-xs font-medium text-[var(--accent-gold)]">{t.serviceDetail.illustrativeWarning}</p>
             )}
           </div>
 
@@ -417,7 +430,6 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                 </p>
               </div>
 
-              {/* Quantity Controls */}
               <div className="flex items-center justify-between gap-4">
                 <span className="text-sm text-[var(--text-secondary)]">
                   {t.serviceDetail.quantityLabel} ({locale === 'bn' ? selectedRate.unit_bn : selectedRate.unit})
@@ -427,7 +439,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                     type="button"
                     aria-label="Decrease quantity"
                     onClick={() => setRequestedQty((q) => Math.max(1, q - 1))}
-                    className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-l-lg"
+                    className="p-2.5 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-l-lg"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
@@ -444,7 +456,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                     type="button"
                     aria-label="Increase quantity"
                     onClick={() => setRequestedQty((q) => Math.min(10000, q + 1))}
-                    className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-r-lg"
+                    className="p-2.5 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-r-lg"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -473,7 +485,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
 
                   <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between font-semibold">
                     <span className="text-[var(--text-primary)]">{t.cart.oneTimeTotal}</span>
-                    <span className="font-tabular text-[#C6A66D]">
+                    <span className="font-tabular text-[var(--accent-gold)]">
                       {previewCalc.can_instant_checkout || previewCalc.one_time_total_minor > 0
                         ? formatBDTMinor(previewCalc.one_time_total_minor, locale)
                         : formatBDTMinor(null, locale)}
@@ -482,11 +494,20 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                 </div>
               )}
 
-              {/* Validation / Unapproved / Incompatibility Messages */}
               {previewCalc && previewCalc.errors.length > 0 && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 space-y-1.5">
+                <div
+                  style={{
+                    borderColor: 'var(--semantic-rose-border)',
+                    backgroundColor: 'var(--semantic-rose-bg)',
+                  }}
+                  className="rounded-lg border p-3 space-y-1.5"
+                >
                   {previewCalc.errors.map((errItem, idx) => (
-                    <div key={`${errItem.code}-${idx}`} className="flex items-start gap-2 text-xs text-rose-300">
+                    <div
+                      key={`${errItem.code}-${idx}`}
+                      style={{ color: 'var(--semantic-rose)' }}
+                      className="flex items-start gap-2 text-xs font-medium"
+                    >
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                       <span>{locale === 'bn' && errItem.messageBn ? errItem.messageBn : errItem.message}</span>
                     </div>
@@ -496,7 +517,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
 
               {!selectedRate.active || selectedRate.price_minor === null ? (
                 <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-                  <Lock className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
+                  <Lock className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{t.serviceDetail.rateLockedMsg}</span>
                 </div>
               ) : null}
@@ -504,9 +525,9 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               <div className="space-y-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={Boolean(previewCalc?.errors.some((e) => e.code === 'INCOMPATIBLE_ADDON'))}
+                  disabled={incompatibleBlocked}
                   onClick={handleAddToCart}
-                  className="w-full rounded-lg bg-[#2459E0] px-4 py-3 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50 transition-colors"
+                  className="w-full rounded-lg bg-[var(--accent-primary)] px-4 py-3 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 transition-colors"
                 >
                   {t.serviceDetail.addToCart}
                 </button>
@@ -515,14 +536,21 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   type="button"
                   disabled={submittingQuote}
                   onClick={handleDirectQuoteRequest}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D] transition-colors"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] transition-colors"
                 >
                   {t.serviceDetail.requestQuote}
                 </button>
               </div>
 
               {actionMessage && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-center justify-between gap-2 text-xs text-emerald-300">
+                <div
+                  style={{
+                    borderColor: 'var(--semantic-emerald-border)',
+                    backgroundColor: 'var(--semantic-emerald-bg)',
+                    color: 'var(--semantic-emerald)',
+                  }}
+                  className="rounded-lg border p-3 flex items-center justify-between gap-2 text-xs font-medium"
+                >
                   <span className="flex items-center gap-1.5">
                     <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{actionMessage}</span>
@@ -536,6 +564,28 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           )}
         </aside>
       </div>
+
+      {/* Mobile Compact Sticky Bottom Summary Bar (<= 68px = ~8% of 844px viewport) */}
+      {selectedRate && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-gold)] bg-[var(--surface-glass)] backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-tabular text-[var(--accent-gold)] truncate">{selectedRate.id}</p>
+            <p className="text-xs font-tabular font-semibold text-[var(--text-primary)] truncate">
+              {previewCalc && (previewCalc.can_instant_checkout || previewCalc.one_time_total_minor > 0)
+                ? formatBDTMinor(previewCalc.one_time_total_minor, locale)
+                : formatBDTMinor(null, locale)}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={incompatibleBlocked}
+            onClick={handleAddToCart}
+            className="rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            {t.serviceDetail.addToCart}
+          </button>
+        </div>
+      )}
     </PageTransition>
   );
 };

@@ -66,25 +66,26 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
               data-testid={`toast-${item.type}`}
               onMouseEnter={() => onPause?.(item.id)}
               onMouseLeave={() => onResume?.(item.id)}
-              className={`pointer-events-auto relative overflow-hidden rounded-xl border bg-[var(--surface-elevated)]/95 backdrop-blur-md shadow-2xl px-4 py-3.5 text-[var(--text-primary)] ${
-                isError
-                  ? 'border-rose-500/45 shadow-rose-950/20'
-                  : 'border-emerald-500/40 shadow-emerald-950/15'
-              }`}
+              style={{
+                borderColor: isError ? 'var(--semantic-rose-border)' : 'var(--semantic-emerald-border)',
+              }}
+              className="pointer-events-auto relative overflow-hidden rounded-xl border bg-[var(--surface-elevated)]/95 backdrop-blur-md shadow-2xl px-4 py-3.5 text-[var(--text-primary)]"
             >
               <span
                 aria-hidden="true"
-                className={`absolute inset-y-0 left-0 w-1 ${
-                  isError ? 'bg-rose-500' : 'bg-emerald-500'
-                }`}
+                style={{
+                  backgroundColor: isError ? 'var(--semantic-rose)' : 'var(--semantic-emerald)',
+                }}
+                className="absolute inset-y-0 left-0 w-1"
               />
               <div className="flex items-start gap-3 pl-1">
                 <div
-                  className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-                    isError
-                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-400'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                  }`}
+                  style={{
+                    borderColor: isError ? 'var(--semantic-rose-border)' : 'var(--semantic-emerald-border)',
+                    backgroundColor: isError ? 'var(--semantic-rose-bg)' : 'var(--semantic-emerald-bg)',
+                    color: isError ? 'var(--semantic-rose)' : 'var(--semantic-emerald)',
+                  }}
+                  className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
                 >
                   {isError ? (
                     <AlertCircle className="h-4 w-4" aria-hidden="true" />
@@ -95,9 +96,10 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
 
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p
-                    className={`text-xs font-semibold uppercase tracking-wide ${
-                      isError ? 'text-rose-400' : 'text-emerald-400'
-                    }`}
+                    style={{
+                      color: isError ? 'var(--semantic-rose)' : 'var(--semantic-emerald)',
+                    }}
+                    className="text-xs font-semibold uppercase tracking-wide"
                   >
                     {item.title ?? defaultTitle}
                   </p>

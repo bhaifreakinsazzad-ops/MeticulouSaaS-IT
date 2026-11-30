@@ -2099,6 +2099,20 @@ export class MockRepository implements IRepository {
     return ok(deepClone(sub));
   }
 
+  async adminListRateDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    const merged = [
+      ...this.catalog.core_rate_options,
+      ...this.catalog.addons,
+      ...this.catalog.solutions,
+      ...this.catalog.managed_plan_tiers,
+      ...this.demoRates,
+      ...this.demoPlans,
+    ];
+    return ok(deepClone(merged));
+  }
+
   async adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.');
@@ -2189,6 +2203,20 @@ export class MockRepository implements IRepository {
       };
     });
     return ok(list);
+  }
+
+  async adminUploadPaymentQr(
+    methodId: PaymentMethodConfig['id'],
+    file: File,
+  ): Promise<ResultEnvelope<{ object_key: string; file_name: string }>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    if (!this.isOnlineProvider()) return err('OFFLINE', 'Upload requires internet connectivity.', 'ইন্টারনেট সংযোগ প্রয়োজন।');
+    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
+    if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
+    const objectKey = `payment-qr/${methodId}-${Date.now().toString(36)}-${check.safeFileName}`;
+    this.appendAudit(admin, 'PAYMENT_QR_UPLOADED', 'PAYMENT_METHOD', methodId, `Uploaded QR asset ${objectKey}`);
+    return ok({ object_key: objectKey, file_name: check.safeFileName });
   }
 
   private validatePaymentReceiverFormat(

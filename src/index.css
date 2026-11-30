@@ -11,17 +11,36 @@
   --msit-logo-black: #000000;
   --msit-silver: #D7D9E0;
 
-  /* Light Mode Surface Tokens (Ivory Dominant) */
+  /* Ivory Light Mode Surface & High-Contrast Semantic Tokens (WCAG AA) */
   --surface-canvas: #F6F2E8;
   --surface-elevated: #FFFDF8;
-  --surface-subtle: #EDE7D8;
+  --surface-subtle: #ECE5D5;
+  --surface-glass: rgba(255, 253, 248, 0.9);
   --text-primary: #101114;
-  --text-secondary: #434752;
-  --text-muted: #5E626F;
-  --border-hairline: rgba(16, 17, 20, 0.12);
-  --border-gold: rgba(198, 166, 109, 0.45);
-  --accent-primary: #2459E0;
+  --text-secondary: #3F4451;
+  --text-muted: #585D6A;
+  --border-hairline: rgba(16, 17, 20, 0.13);
+  --border-gold: rgba(138, 101, 32, 0.34);
+  --border-gold-strong: rgba(138, 101, 32, 0.62);
+  --accent-primary: #1E4ED0;
+  --accent-primary-hover: #173FAF;
   --accent-primary-text: #FFFFFF;
+  --accent-gold: #8A6520;
+  --accent-gold-strong: #6B4D14;
+
+  /* WCAG AA Semantic Status Colors (Ivory Light) */
+  --semantic-emerald: #15803D;
+  --semantic-emerald-bg: rgba(21, 128, 61, 0.08);
+  --semantic-emerald-border: rgba(21, 128, 61, 0.28);
+  --semantic-amber: #9A5B06;
+  --semantic-amber-bg: rgba(180, 83, 9, 0.08);
+  --semantic-amber-border: rgba(180, 83, 9, 0.3);
+  --semantic-rose: #BE123C;
+  --semantic-rose-bg: rgba(190, 18, 60, 0.08);
+  --semantic-rose-border: rgba(190, 18, 60, 0.28);
+  --semantic-blue: #1D4ED8;
+  --semantic-blue-bg: rgba(29, 78, 216, 0.08);
+  --semantic-blue-border: rgba(29, 78, 216, 0.28);
 
   /* Typography */
   --font-display: 'Noto Serif Display', 'Noto Serif Bengali', Georgia, serif;
@@ -30,17 +49,36 @@
 }
 
 .dark {
-  /* Dark Mode Surface Tokens (Obsidian Dominant) */
-  --surface-canvas: #101114;
-  --surface-elevated: #17191E;
-  --surface-subtle: #1D2027;
+  /* Obsidian Dark Mode Surface & Luminous Semantic Tokens */
+  --surface-canvas: #0D0F13;
+  --surface-elevated: #15181F;
+  --surface-subtle: #1B1F28;
+  --surface-glass: rgba(13, 15, 19, 0.88);
   --text-primary: #F6F2E8;
-  --text-secondary: #D7D9E0;
-  --text-muted: #9FA4B2;
-  --border-hairline: rgba(215, 217, 224, 0.12);
-  --border-gold: rgba(198, 166, 109, 0.38);
-  --accent-primary: #2459E0;
+  --text-secondary: #D4D7E0;
+  --text-muted: #989EAD;
+  --border-hairline: rgba(246, 242, 232, 0.11);
+  --border-gold: rgba(198, 166, 109, 0.32);
+  --border-gold-strong: rgba(212, 178, 110, 0.62);
+  --accent-primary: #2B61EA;
+  --accent-primary-hover: #3D71F4;
   --accent-primary-text: #FFFFFF;
+  --accent-gold: #D4B26E;
+  --accent-gold-strong: #E6C785;
+
+  /* WCAG AA Semantic Status Colors (Obsidian Dark) */
+  --semantic-emerald: #34D399;
+  --semantic-emerald-bg: rgba(52, 211, 153, 0.1);
+  --semantic-emerald-border: rgba(52, 211, 153, 0.3);
+  --semantic-amber: #FBBF24;
+  --semantic-amber-bg: rgba(251, 191, 36, 0.1);
+  --semantic-amber-border: rgba(251, 191, 36, 0.3);
+  --semantic-rose: #FB7185;
+  --semantic-rose-bg: rgba(251, 113, 133, 0.1);
+  --semantic-rose-border: rgba(251, 113, 133, 0.3);
+  --semantic-blue: #60A5FA;
+  --semantic-blue-bg: rgba(96, 165, 250, 0.1);
+  --semantic-blue-border: rgba(96, 165, 250, 0.3);
 }
 
 @layer base {
@@ -49,6 +87,12 @@
     background-color: var(--surface-canvas);
     color: var(--text-primary);
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[lang="bn"] body {
+    line-height: 1.62;
   }
 
   body {
@@ -58,7 +102,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--msit-blue);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
 }
@@ -79,6 +123,30 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Neo-Renaissance Atelier Architectural Surfaces */
+.atelier-grid {
+  background-image:
+    linear-gradient(to right, var(--border-hairline) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-hairline) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.gold-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-gold-strong), transparent);
+}
+
+.atelier-card {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-elevated);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.atelier-card-interactive:hover {
+  border-color: var(--border-gold-strong);
+  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -133,5 +201,3 @@
     transparent 100%
   );
 }
-
-

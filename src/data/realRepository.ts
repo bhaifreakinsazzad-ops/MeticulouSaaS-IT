@@ -1093,6 +1093,38 @@ export class RealRepository implements IRepository {
     return ok(data as SubscriptionRecord);
   }
 
+  async adminListRateDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<RateOptionDTO[]>();
+    const { data, error } = await client.from('rate_options').select('*').order('id', { ascending: true });
+    if (error) {
+      return mapSupabaseError<RateOptionDTO[]>(error, 'Failed to load founder rate drafts.');
+    }
+    const rows = (data ?? []).map((row) => ({
+      id: row.id,
+      parent_id: row.parent_id,
+      name_en: row.name_en,
+      name_bn: row.name_bn,
+      mode: row.mode,
+      unit: row.unit,
+      unit_bn: row.unit_bn,
+      quote_basis_qty: row.quote_basis_qty ?? 1,
+      scope_en: row.scope_en ?? '',
+      scope_bn: row.scope_bn ?? '',
+      draftBn: Boolean(row.draft_bn),
+      source_release_status: row.source_release_status,
+      active: Boolean(row.active),
+      price_minor: row.price_minor === null || row.price_minor === undefined ? null : Number(row.price_minor),
+      currency: 'BDT' as const,
+      price_version: row.price_version ?? 'v1',
+      is_recurring: Boolean(row.is_recurring),
+      billing_period: row.billing_period ?? 'one_time',
+      included_qty: Number(row.included_qty ?? 0),
+      alias_of: row.alias_of ?? undefined,
+    }));
+    return ok(rows);
+  }
+
   async adminUpdateRateDraft(input: AdminRateDraftInput) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<RateOptionDTO>();
@@ -1177,6 +1209,25 @@ export class RealRepository implements IRepository {
       };
     });
     return ok(merged);
+  }
+
+  async adminUploadPaymentQr(
+    methodId: PaymentMethodConfig['id'],
+    file: File,
+  ): Promise<ResultEnvelope<{ object_key: string; file_name: string }>> {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured();
+    if (!isOnline()) return fail('OFFLINE', 'Upload requires internet connectivity.', 'ইন্টারনেট সংযোগ প্রয়োজন।');
+    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
+    if (check.ok === false) return fail('VALIDATION', check.error, check.errorBn);
+
+    const objectKey = randomObjectKey('payment-qr', `${methodId}-${check.safeFileName}`);
+    const { error: upErr } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
+      contentType: file.type || 'image/png',
+      upsert: false,
+    });
+    if (upErr) return mapSupabaseError(upErr, 'Payment QR upload failed.');
+    return ok({ object_key: objectKey, file_name: check.safeFileName });
   }
 
   async adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>> {

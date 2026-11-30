@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
@@ -8,7 +8,7 @@ import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
 export const QuoteNewPage: React.FC = () => {
-  const { cart, session, repo, locale, t, clearCart, isOnline, isDemoMode } = useApp();
+  const { cart, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefNotes, setBriefNotes] = useState('');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
@@ -52,6 +52,7 @@ export const QuoteNewPage: React.FC = () => {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
       return;
     }
+    toast.success(locale === 'bn' ? 'কোটেশন অনুরোধ জমা হয়েছে।' : 'Quote request submitted.');
     clearCart();
     setBriefNotes('');
     await loadQuotes();
@@ -90,6 +91,11 @@ export const QuoteNewPage: React.FC = () => {
   return (
     <PageTransition className="mx-auto max-w-5xl px-4 sm:px-6 py-10 space-y-8">
       <div className="space-y-2">
+        <StatusLabel
+          bordered
+          tone="gold"
+          label={locale === 'bn' ? 'নির্ধারিত স্কোপ কোটেশন' : 'Scoped Quote Desk'}
+        />
         <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.submitQuote}</h1>
         <p className="text-sm text-[var(--text-secondary)]">
           {locale === 'bn'
@@ -99,12 +105,12 @@ export const QuoteNewPage: React.FC = () => {
       </div>
 
       {!session && (
-        <div className="rounded-xl border border-[#C6A66D]/40 bg-[var(--surface-elevated)] p-6 space-y-3">
+        <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-3">
           <p className="text-sm font-medium text-[var(--text-primary)]">{t.checkout.signInRequiredTitle}</p>
           <p className="text-xs text-[var(--text-secondary)]">{t.checkout.signInRequiredDesc}</p>
           <AppLink
             to="/login?redirect=/quotes/new"
-            className="inline-flex rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white"
+            className="inline-flex rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
           >
             {t.checkout.goToLogin}
           </AppLink>
@@ -116,11 +122,13 @@ export const QuoteNewPage: React.FC = () => {
       {session && (
         <form
           onSubmit={handleSubmitQuote}
-          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4"
+          className="atelier-card rounded-xl p-6 space-y-4"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-            <span>{locale === 'bn' ? `কার্টে আইটেম: ${cart.length}` : `Cart items included: ${cart.length}`}</span>
-            <AppLink to="/services" className="text-[#2459E0] hover:underline">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+            <span className="font-tabular">
+              {locale === 'bn' ? `কার্টে আইটেম: ${cart.length}` : `Cart items included: ${cart.length}`}
+            </span>
+            <AppLink to="/services" className="text-[var(--semantic-blue)] hover:underline whitespace-nowrap">
               {t.cart.browseServices}
             </AppLink>
           </div>
@@ -140,7 +148,7 @@ export const QuoteNewPage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting || !isOnline || cart.length === 0}
-            className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+            className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
           >
             {t.cart.submitQuote}
           </button>
@@ -152,7 +160,7 @@ export const QuoteNewPage: React.FC = () => {
       ) : (
         session && (
           <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+            <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
               {locale === 'bn' ? 'আপনার কোটেশনসমূহ' : 'Your Quotes'} ({quotes.length})
             </h2>
             <div className="space-y-3">
@@ -161,28 +169,32 @@ export const QuoteNewPage: React.FC = () => {
                 return (
                   <div
                     key={qt.id}
-                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                    className="atelier-card rounded-xl p-5 space-y-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="space-y-1.5">
-                        <div className="flex items-center gap-3 text-xs">
-                          <span className="font-tabular font-semibold text-[#C6A66D]">
+                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                          <span className="font-tabular font-semibold text-[var(--accent-gold)]">
                             {qt.quote_code} {qt.offer_version ? `· v${qt.offer_version}` : ''}
                           </span>
                           <StatusLabel
-                            tone={qt.state === 'OFFERED' ? 'gold' : qt.state === 'ACCEPTED' ? 'emerald' : 'neutral'}
+                            bordered
+                            tone={qt.state === 'OFFERED' ? 'gold' : qt.state === 'ACCEPTED' ? 'emerald' : isExpired ? 'rose' : 'neutral'}
                             label={t.quoteStates[qt.state]}
                           />
                         </div>
                         <p className="text-sm font-medium text-[var(--text-primary)]">{qt.brief_notes}</p>
                         {qt.offer_notes && <p className="text-xs text-[var(--text-secondary)]">{qt.offer_notes}</p>}
-                        <p className="text-xs font-tabular text-[var(--text-muted)]">
-                          {locale === 'bn' ? 'মেয়াদ:' : 'Expires:'} {formatDhakaTime(qt.expires_at_utc, locale)}
+                        <p className="inline-flex items-center gap-1.5 text-xs font-tabular text-[var(--text-muted)]">
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            {locale === 'bn' ? 'মেয়াদ:' : 'Expires:'} {formatDhakaTime(qt.expires_at_utc, locale)}
+                          </span>
                         </p>
                       </div>
 
                       <div className="text-right">
-                        <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                        <span className="font-tabular text-base font-semibold text-[var(--text-primary)]">
                           {formatBDTMinor(qt.offered_amount_minor, locale)}
                         </span>
                       </div>
@@ -193,7 +205,7 @@ export const QuoteNewPage: React.FC = () => {
                         {content && (
                           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs text-[var(--text-secondary)] space-y-1">
                             <p className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                              <ShieldCheck className="w-3.5 h-3.5 text-[#C6A66D]" />
+                              <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-gold)]" aria-hidden="true" />
                               <span>{activePolicyVersion}</span>
                             </p>
                             <p>{locale === 'bn' ? content.universal_policy_summary_bn : content.universal_policy_summary_en}</p>
@@ -204,7 +216,7 @@ export const QuoteNewPage: React.FC = () => {
                             type="checkbox"
                             checked={Boolean(consentMap[qt.id])}
                             onChange={(e) => setConsentMap({ ...consentMap, [qt.id]: e.target.checked })}
-                            className="mt-0.5 h-4 w-4 accent-[#2459E0]"
+                            className="mt-0.5 h-4 w-4 accent-[var(--accent-primary)]"
                           />
                           <span>{t.checkout.policyConsentLabel}</span>
                         </label>
@@ -212,16 +224,16 @@ export const QuoteNewPage: React.FC = () => {
                           type="button"
                           disabled={!isOnline || !consentMap[qt.id]}
                           onClick={() => handleAcceptOffer(qt)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{locale === 'bn' ? 'অফার গ্রহণ ও পেমেন্ট' : 'Accept & Checkout'}</span>
                         </button>
                       </div>
                     )}
 
                     {qt.state === 'OFFERED' && isExpired && (
-                      <p className="text-xs text-rose-400">
+                      <p className="text-xs font-medium" style={{ color: 'var(--semantic-rose)' }}>
                         {locale === 'bn' ? 'এই কোটেশনটির মেয়াদ উত্তীর্ণ হয়েছে।' : 'This quote offer has expired.'}
                       </p>
                     )}
@@ -229,7 +241,7 @@ export const QuoteNewPage: React.FC = () => {
                     {qt.state === 'ACCEPTED' && qt.accepted_order_id && (
                       <AppLink
                         to={`/app/orders/${qt.accepted_order_id}`}
-                        className="inline-flex text-xs text-[#2459E0] dark:text-sky-400 hover:underline"
+                        className="inline-flex text-xs font-medium text-[var(--semantic-blue)] hover:underline"
                       >
                         {t.checkout.goToWorkspaceOrder} →
                       </AppLink>
@@ -244,4 +256,3 @@ export const QuoteNewPage: React.FC = () => {
     </PageTransition>
   );
 };
-

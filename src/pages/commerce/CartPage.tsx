@@ -1,10 +1,11 @@
 import React from 'react';
-import { AlertTriangle, Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Minus, Plus, RefreshCw, ShoppingBag, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { EmptyView } from '../../components/ui/StateViews';
+import { EmptyView, StatusLabel } from '../../components/ui/StateViews';
+import { CommerceStepper } from '../../components/ui/CommerceStepper';
 
 export const CartPage: React.FC = () => {
   const {
@@ -26,8 +27,11 @@ export const CartPage: React.FC = () => {
 
   if (cart.length === 0) {
     return (
-      <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-12 space-y-6">
-        <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.title}</h1>
+      <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6">
+        <CommerceStepper currentStep={1} />
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.title}</h1>
+        </div>
         <EmptyView
           title={t.cart.emptyTitle}
           description={t.cart.emptyDesc}
@@ -35,9 +39,10 @@ export const CartPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <AppLink
                 to="/services"
-                className="rounded-lg bg-[#2459E0] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2.5 text-sm font-medium text-white whitespace-nowrap shrink-0"
               >
-                {t.cart.browseServices}
+                <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+                <span>{t.cart.browseServices}</span>
               </AppLink>
               {launchSiteFixture && (
                 <button
@@ -55,7 +60,7 @@ export const CartPage: React.FC = () => {
                       demo_label: 'DEMO_APPROVED_FIXTURE',
                     })
                   }
-                  className="rounded-lg border border-[var(--border-gold)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+                  className="rounded-lg border border-[var(--border-gold)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
                 >
                   {locale === 'bn' ? 'LaunchSite ডেমো ফিক্সচার যোগ করুন' : 'Load Demo LaunchSite Fixture'}
                 </button>
@@ -68,9 +73,16 @@ export const CartPage: React.FC = () => {
   }
 
   return (
-    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-6">
+      <CommerceStepper currentStep={1} />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.title}</h1>
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.title}</h1>
+          <p className="text-xs font-tabular text-[var(--text-muted)]">
+            {locale === 'bn' ? `নির্বাচিত আইটেম: ${cart.length}` : `${cart.length} item(s) configured`}
+          </p>
+        </div>
         {cartCalc?.has_stale_prices && (
           <button
             type="button"
@@ -80,16 +92,22 @@ export const CartPage: React.FC = () => {
                 locale === 'bn' ? 'কার্টের মূল্য হালনাগাদ করা হয়েছে।' : 'Cart pricing snapshots refreshed.',
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6A66D] px-3.5 py-2 text-xs font-medium text-[#C6A66D]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--accent-gold)] whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{t.cart.refreshPrices}</span>
           </button>
         )}
       </div>
 
       {cartCalc?.has_stale_prices && (
-        <div className="rounded-xl border border-[#C6A66D]/50 bg-[#C6A66D]/10 p-4 flex items-center justify-between gap-3 text-sm text-[var(--text-primary)]">
+        <div
+          style={{
+            borderColor: 'var(--semantic-amber-border)',
+            backgroundColor: 'var(--semantic-amber-bg)',
+          }}
+          className="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--text-primary)]"
+        >
           <span>{t.cart.staleWarning}</span>
           <button
             type="button"
@@ -99,7 +117,7 @@ export const CartPage: React.FC = () => {
                 locale === 'bn' ? 'কার্টের মূল্য হালনাগাদ করা হয়েছে।' : 'Cart pricing snapshots refreshed.',
               );
             }}
-            className="rounded-lg bg-[#C6A66D] px-3 py-1.5 text-xs font-semibold text-[#101114]"
+            className="rounded-lg bg-[var(--accent-gold)] px-3 py-1.5 text-xs font-semibold text-[#101114] whitespace-nowrap shrink-0"
           >
             {t.cart.refreshPrices}
           </button>
@@ -107,7 +125,15 @@ export const CartPage: React.FC = () => {
       )}
 
       {!isOnline && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
+        <div
+          role="alert"
+          style={{
+            borderColor: 'var(--semantic-rose-border)',
+            backgroundColor: 'var(--semantic-rose-bg)',
+            color: 'var(--semantic-rose)',
+          }}
+          className="rounded-xl border p-4 text-sm font-medium"
+        >
           {t.checkout.offlineBlocked}
         </div>
       )}
@@ -117,15 +143,19 @@ export const CartPage: React.FC = () => {
           {cart.map((item) => (
             <div
               key={item.item_id}
-              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+              className="atelier-card rounded-xl p-5 space-y-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="font-tabular text-xs font-semibold text-[#C6A66D]">
-                    {item.rate_id} · {item.parent_id}
-                    {item.is_demo_rate ? ` · ${t.common.demoBadge}` : ''}
-                  </p>
-                  <p className="text-base font-semibold text-[var(--text-primary)]">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
+                      {item.rate_id} · {item.parent_id}
+                    </span>
+                    {item.is_demo_rate && (
+                      <StatusLabel bordered tone="gold" label={t.common.demoBadge} />
+                    )}
+                  </div>
+                  <p className="text-lg font-semibold font-tabular text-[var(--text-primary)]">
                     {formatBDTMinor(item.snapshot_unit_price_minor, locale)}
                   </p>
                   {item.addons.length > 0 && (
@@ -141,18 +171,18 @@ export const CartPage: React.FC = () => {
                       type="button"
                       aria-label="Decrease cart quantity"
                       onClick={() => updateCartQty(item.item_id, Math.max(1, item.requested_qty - 1))}
-                      className="p-2 text-[var(--text-primary)]"
+                      className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-l-lg"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
-                    <span className="px-3 font-tabular text-sm">{item.requested_qty}</span>
+                    <span className="px-3 font-tabular text-sm text-[var(--text-primary)]">{item.requested_qty}</span>
                     <button
                       type="button"
                       aria-label="Increase cart quantity"
                       onClick={() => updateCartQty(item.item_id, item.requested_qty + 1)}
-                      className="p-2 text-[var(--text-primary)]"
+                      className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-r-lg"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
 
@@ -167,9 +197,10 @@ export const CartPage: React.FC = () => {
                       );
                     }}
                     aria-label={t.cart.remove}
-                    className="rounded-lg border border-[var(--border-hairline)] p-2 text-rose-400 hover:border-rose-400"
+                    style={{ color: 'var(--semantic-rose)' }}
+                    className="rounded-lg border border-[var(--border-hairline)] p-2 hover:border-[var(--semantic-rose-border)]"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -177,10 +208,20 @@ export const CartPage: React.FC = () => {
           ))}
 
           {cartCalc && cartCalc.errors.length > 0 && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-2">
+            <div
+              style={{
+                borderColor: 'var(--semantic-rose-border)',
+                backgroundColor: 'var(--semantic-rose-bg)',
+              }}
+              className="rounded-xl border p-4 space-y-2"
+            >
               {cartCalc.errors.map((errItem, idx) => (
-                <div key={`${errItem.code}-${idx}`} className="flex items-start gap-2 text-xs text-rose-300">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div
+                  key={`${errItem.code}-${idx}`}
+                  style={{ color: 'var(--semantic-rose)' }}
+                  className="flex items-start gap-2 text-xs font-medium"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{locale === 'bn' && errItem.messageBn ? errItem.messageBn : errItem.message}</span>
                 </div>
               ))}
@@ -189,41 +230,41 @@ export const CartPage: React.FC = () => {
         </div>
 
         {/* Summary Card */}
-        <aside className="lg:col-span-4 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+        <aside className="lg:col-span-4 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-4 lg:sticky lg:top-20">
+          <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
             {locale === 'bn' ? 'অর্ডার হিসাব' : 'Pricing Breakdown'}
           </h2>
           {cartCalc && (
             <div className="space-y-2.5 text-sm">
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[var(--text-secondary)]">{t.cart.oneTimeTotal}</span>
                 <span className="font-tabular text-[var(--text-primary)]">
                   {formatBDTMinor(cartCalc.one_time_total_minor, locale)}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[var(--text-secondary)]">{t.cart.monthlyTotal}</span>
                 <span className="font-tabular text-[var(--text-primary)]">
                   {formatBDTMinor(cartCalc.recurring_monthly_total_minor, locale)}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[var(--text-secondary)]">{t.cart.externalCosts}</span>
                 <span className="font-tabular text-[var(--text-primary)]">
                   {formatBDTMinor(cartCalc.external_costs_total_minor, locale)}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[var(--text-secondary)]">{t.cart.taxLabel}</span>
                 <span className="font-tabular text-[var(--text-primary)]">
                   {formatBDTMinor(cartCalc.tax_total_minor, locale)}
                 </span>
               </div>
-              <div className="pt-3 border-t border-[var(--border-hairline)] flex justify-between font-semibold">
+              <div className="pt-3 border-t border-[var(--border-hairline)] flex justify-between gap-2 font-semibold">
                 <span className="text-[var(--text-primary)]">
                   {locale === 'bn' ? 'প্রাথমিক প্রদেয়' : 'Initial Payable'}
                 </span>
-                <span className="font-tabular text-[#C6A66D]">
+                <span className="font-tabular text-[var(--accent-gold)]">
                   {formatBDTMinor(cartCalc.grand_initial_payable_minor, locale)}
                 </span>
               </div>
@@ -236,9 +277,10 @@ export const CartPage: React.FC = () => {
                 type="button"
                 disabled={!isOnline}
                 onClick={() => navigate('/checkout')}
-                className="w-full rounded-lg bg-[#2459E0] px-4 py-3 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
               >
-                {t.cart.proceedCheckout}
+                <span>{t.cart.proceedCheckout}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
 
@@ -246,7 +288,7 @@ export const CartPage: React.FC = () => {
               type="button"
               disabled={!isOnline}
               onClick={() => navigate('/quotes/new')}
-              className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D] disabled:opacity-50"
+              className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] disabled:opacity-50"
             >
               {t.cart.submitQuote}
             </button>

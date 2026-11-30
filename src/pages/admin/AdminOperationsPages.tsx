@@ -5,11 +5,17 @@ import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import { getAllowedNextOrderStates } from '../../domain/stateMachines';
-import type { OrderState } from '../../domain/types';
+import type { OrderState, SubscriptionReconcileAction } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { EmptyView, ErrorView } from '../../components/ui/StateViews';
+import { EmptyView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { AdminLayout } from './AdminLayout';
+
+type PendingPaymentDialog =
+  | { kind: 'APPROVE'; paymentId: string; amountMinor: number; note: string }
+  | { kind: 'REJECT'; paymentId: string; reason: string }
+  | { kind: 'REFUND'; paymentId: string; amountMinor: number; reason: string; refundRef?: string };
 
 export const AdminPaymentsPage: React.FC = () => {
   const { repo, session, locale, t, isDemoMode, toast } = useApp();
@@ -22,6 +28,8 @@ export const AdminPaymentsPage: React.FC = () => {
   const [refundRefMap, setRefundRefMap] = useState<Record<string, string>>({});
   const [confirmVerifyMap, setConfirmVerifyMap] = useState<Record<string, boolean>>({});
   const [confirmRefundMap, setConfirmRefundMap] = useState<Record<string, boolean>>({});
+  const [pendingDialog, setPendingDialog] = useState<PendingPaymentDialog | null>(null);
+  const [mutating, setMutating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -51,7 +59,7 @@ export const AdminPaymentsPage: React.FC = () => {
     if (session?.role === 'FOUNDER_ADMIN') load();
   }, [session]);
 
-  const handleApprove = async (paymentId: string) => {
+  const requestApprove = (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
     if (!confirmVerifyMap[paymentId]) {
@@ -80,25 +88,10 @@ export const AdminPaymentsPage: React.FC = () => {
       toast.error(msg);
       return;
     }
-    const res = await repo.adminApprovePayment(
-      paymentId,
-      parsed.minor,
-      note,
-      `verify-${paymentId}-${parsed.minor}`,
-    );
-    if (res.error || !res.data) {
-      const msg = res.error?.message ?? 'Approval failed.';
-      setErrorMsg(msg);
-      toast.error(msg);
-      return;
-    }
-    const okMsg = `Verified payment ${paymentId} (${formatBDTMinor(parsed.minor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
-    setFeedback(okMsg);
-    toast.success(okMsg);
-    await load();
+    setPendingDialog({ kind: 'APPROVE', paymentId, amountMinor: parsed.minor, note });
   };
 
-  const handleReject = async (paymentId: string) => {
+  const requestReject = (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
     const reason = (noteMap[paymentId] ?? '').trim();
@@ -111,19 +104,10 @@ export const AdminPaymentsPage: React.FC = () => {
       toast.error(msg);
       return;
     }
-    const res = await repo.adminRejectPayment(paymentId, reason);
-    if (res.error) {
-      setErrorMsg(res.error.message);
-      toast.error(res.error.message);
-      return;
-    }
-    const okMsg = `Rejected payment ${paymentId}.`;
-    setFeedback(okMsg);
-    toast.success(okMsg);
-    await load();
+    setPendingDialog({ kind: 'REJECT', paymentId, reason });
   };
 
-  const handleRefund = async (paymentId: string) => {
+  const requestRefund = (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
     if (!confirmRefundMap[paymentId]) {
@@ -153,20 +137,69 @@ export const AdminPaymentsPage: React.FC = () => {
       return;
     }
     const refundRef = (refundRefMap[paymentId] ?? '').trim() || undefined;
+    setPendingDialog({ kind: 'REFUND', paymentId, amountMinor: parsed.minor, reason, refundRef });
+  };
+
+  const executeConfirmedDialog = async () => {
+    if (!pendingDialog) return;
+    setMutating(true);
+
+    if (pendingDialog.kind === 'APPROVE') {
+      const res = await repo.adminApprovePayment(
+        pendingDialog.paymentId,
+        pendingDialog.amountMinor,
+        pendingDialog.note,
+        `verify-${pendingDialog.paymentId}-${pendingDialog.amountMinor}`,
+      );
+      setMutating(false);
+      setPendingDialog(null);
+      if (res.error || !res.data) {
+        const msg = res.error?.message ?? 'Approval failed.';
+        setErrorMsg(msg);
+        toast.error(msg);
+        return;
+      }
+      const okMsg = `Verified payment ${pendingDialog.paymentId} (${formatBDTMinor(pendingDialog.amountMinor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
+      setFeedback(okMsg);
+      toast.success(okMsg);
+      await load();
+      return;
+    }
+
+    if (pendingDialog.kind === 'REJECT') {
+      const res = await repo.adminRejectPayment(pendingDialog.paymentId, pendingDialog.reason);
+      setMutating(false);
+      setPendingDialog(null);
+      if (res.error) {
+        setErrorMsg(res.error.message);
+        toast.error(res.error.message);
+        return;
+      }
+      const okMsg = `Rejected payment ${pendingDialog.paymentId}.`;
+      setFeedback(okMsg);
+      toast.success(okMsg);
+      await load();
+      return;
+    }
+
     const res = await repo.adminRefundPayment(
-      paymentId,
-      parsed.minor,
-      reason,
-      refundRef,
-      `refund-${paymentId}-${parsed.minor}-${Date.now().toString(36)}`,
+      pendingDialog.paymentId,
+      pendingDialog.amountMinor,
+      pendingDialog.reason,
+      pendingDialog.refundRef,
+      `refund-${pendingDialog.paymentId}-${pendingDialog.amountMinor}-${Date.now().toString(36)}`,
     );
+    setMutating(false);
+    const targetId = pendingDialog.paymentId;
+    const targetAmount = pendingDialog.amountMinor;
+    setPendingDialog(null);
     if (res.error) {
       setErrorMsg(res.error.message);
       toast.error(res.error.message);
       return;
     }
-    setConfirmRefundMap((prev) => ({ ...prev, [paymentId]: false }));
-    const okMsg = `Recorded refund of ${formatBDTMinor(parsed.minor, locale)} for payment ${paymentId}.`;
+    setConfirmRefundMap((prev) => ({ ...prev, [targetId]: false }));
+    const okMsg = `Recorded refund of ${formatBDTMinor(targetAmount, locale)} for payment ${targetId}.`;
     setFeedback(okMsg);
     toast.success(okMsg);
     await load();
@@ -177,7 +210,11 @@ export const AdminPaymentsPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.payments}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
-        {feedback && <p className="text-xs font-medium text-emerald-400">{feedback}</p>}
+        {feedback && (
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+            {feedback}
+          </p>
+        )}
 
         {loading || !queues ? (
           <ConsoleSkeleton variant="list" rows={3} />
@@ -195,11 +232,11 @@ export const AdminPaymentsPage: React.FC = () => {
               return (
                 <div
                   key={pay.id}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                  className="atelier-card rounded-xl p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-tabular text-xs font-semibold text-[#C6A66D]">
+                    <div className="space-y-0.5">
+                      <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
                         {pay.id} · {pay.method_id.toUpperCase()} · {pay.reference_normalized}
                       </p>
                       <p className="text-sm font-semibold text-[var(--text-primary)]">
@@ -207,27 +244,29 @@ export const AdminPaymentsPage: React.FC = () => {
                         {formatBDTMinor(pay.expected_amount_minor, locale)}
                       </p>
                       {refundedMinor > 0 && (
-                        <p className="text-xs font-tabular text-rose-400">
+                        <p className="text-xs font-tabular font-medium" style={{ color: 'var(--semantic-rose)' }}>
                           Refunded so far: {formatBDTMinor(refundedMinor, locale)} · Remaining refundable:{' '}
                           {formatBDTMinor(remainingRefundable, locale)}
                         </p>
                       )}
                     </div>
-                    <span className="font-tabular text-xs font-semibold text-[var(--text-primary)]">
-                      {t.paymentStates[pay.status]}
-                    </span>
+                    <StatusLabel
+                      bordered
+                      tone={pay.status === 'VERIFIED' ? 'emerald' : pay.status === 'REJECTED' || pay.status === 'REFUNDED' ? 'rose' : 'gold'}
+                      label={t.paymentStates[pay.status]}
+                    />
                   </div>
 
                   {(pay.duplicate_warning || pay.amount_mismatch_warning) && (
-                    <div className="flex flex-wrap gap-3 text-xs text-amber-400">
+                    <div className="flex flex-wrap gap-3 text-xs font-medium" style={{ color: 'var(--semantic-amber)' }}>
                       {pay.duplicate_warning && (
                         <span className="inline-flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" /> Duplicate reference detected
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Duplicate reference detected
                         </span>
                       )}
                       {pay.amount_mismatch_warning && (
                         <span className="inline-flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" /> Amount mismatch ({pay.mismatch_type})
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Amount mismatch ({pay.mismatch_type})
                         </span>
                       )}
                     </div>
@@ -249,14 +288,14 @@ export const AdminPaymentsPage: React.FC = () => {
                           onChange={(e) => setVerifiedAmountMap({ ...verifiedAmountMap, [pay.id]: e.target.value })}
                           aria-label={`Verified BDT amount for ${pay.id}`}
                           placeholder="Verified BDT (e.g. 5000.00)"
-                          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs font-tabular"
+                          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs font-tabular text-[var(--text-primary)]"
                         />
                         <input
                           type="text"
                           value={noteMap[pay.id] ?? ''}
                           onChange={(e) => setNoteMap({ ...noteMap, [pay.id]: e.target.value })}
                           placeholder="Mandatory ledger verification note or rejection reason..."
-                          className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs"
+                          className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]"
                         />
                       </div>
                       <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -264,7 +303,7 @@ export const AdminPaymentsPage: React.FC = () => {
                           type="checkbox"
                           checked={Boolean(confirmVerifyMap[pay.id])}
                           onChange={(e) => setConfirmVerifyMap({ ...confirmVerifyMap, [pay.id]: e.target.checked })}
-                          className="mt-0.5 accent-[#2459E0]"
+                          className="mt-0.5 accent-[var(--accent-primary)]"
                         />
                         <span>
                           {locale === 'bn'
@@ -275,10 +314,10 @@ export const AdminPaymentsPage: React.FC = () => {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => handleApprove(pay.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
+                          onClick={() => requestApprove(pay.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
                             {isDemoMode
                               ? locale === 'bn'
@@ -291,10 +330,14 @@ export const AdminPaymentsPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleReject(pay.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 px-4 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/10"
+                          onClick={() => requestReject(pay.id)}
+                          style={{
+                            borderColor: 'var(--semantic-rose-border)',
+                            color: 'var(--semantic-rose)',
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-medium hover:bg-[var(--semantic-rose-bg)]"
                         >
-                          <XCircle className="w-3.5 h-3.5" />
+                          <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{locale === 'bn' ? 'প্রত্যাখ্যান করুন' : 'Reject'}</span>
                         </button>
                       </div>
@@ -314,32 +357,35 @@ export const AdminPaymentsPage: React.FC = () => {
                               onChange={(e) => setRefundAmountMap({ ...refundAmountMap, [pay.id]: e.target.value })}
                               aria-label={`Refund amount BDT for ${pay.id}`}
                               placeholder="Refund BDT"
-                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular text-[var(--text-primary)]"
                             />
                             <input
                               type="text"
                               value={refundRefMap[pay.id] ?? ''}
                               onChange={(e) => setRefundRefMap({ ...refundRefMap, [pay.id]: e.target.value })}
                               placeholder="Optional refund TrxID..."
-                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular text-[var(--text-primary)]"
                             />
                             <input
                               type="text"
                               value={refundReasonMap[pay.id] ?? ''}
                               onChange={(e) => setRefundReasonMap({ ...refundReasonMap, [pay.id]: e.target.value })}
                               placeholder="Refund reason (min 5 chars)..."
-                              className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                              className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
                             />
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label className="flex items-start gap-2 text-xs text-amber-200 cursor-pointer">
+                            <label
+                              style={{ color: 'var(--semantic-amber)' }}
+                              className="flex items-start gap-2 text-xs font-medium cursor-pointer"
+                            >
                               <input
                                 type="checkbox"
                                 checked={Boolean(confirmRefundMap[pay.id])}
                                 onChange={(e) =>
                                   setConfirmRefundMap({ ...confirmRefundMap, [pay.id]: e.target.checked })
                                 }
-                                className="mt-0.5 accent-amber-500"
+                                className="mt-0.5 accent-[var(--accent-gold)]"
                               />
                               <span>
                                 Confirm compensating debit ledger entry (reference stays permanently locked).
@@ -347,10 +393,14 @@ export const AdminPaymentsPage: React.FC = () => {
                             </label>
                             <button
                               type="button"
-                              onClick={() => handleRefund(pay.id)}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/10"
+                              onClick={() => requestRefund(pay.id)}
+                              style={{
+                                borderColor: 'var(--semantic-amber-border)',
+                                color: 'var(--semantic-amber)',
+                              }}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--semantic-amber-bg)]"
                             >
-                              <RotateCcw className="w-3.5 h-3.5" />
+                              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>{locale === 'bn' ? 'রিফান্ড রেকর্ড' : 'Record Refund'}</span>
                             </button>
                           </div>
@@ -363,13 +413,57 @@ export const AdminPaymentsPage: React.FC = () => {
             })}
           </div>
         )}
+
+        <ConfirmDialog
+          open={Boolean(pendingDialog)}
+          title={
+            pendingDialog?.kind === 'APPROVE'
+              ? locale === 'bn'
+                ? 'পেমেন্ট যাচাই ও রসিদ ইস্যু নিশ্চিত করুন'
+                : 'Confirm Payment Verification & Receipt'
+              : pendingDialog?.kind === 'REJECT'
+                ? locale === 'bn'
+                  ? 'পেমেন্ট প্রত্যাখ্যান নিশ্চিত করুন'
+                  : 'Confirm Payment Rejection'
+                : locale === 'bn'
+                  ? 'লেজার রিফান্ড এন্ট্রি নিশ্চিত করুন'
+                  : 'Confirm Compensating Refund Entry'
+          }
+          description={
+            pendingDialog?.kind === 'APPROVE'
+              ? `Verify ${pendingDialog.paymentId} for ${formatBDTMinor(pendingDialog.amountMinor, locale)} and issue an immutable ledger receipt. Note: "${pendingDialog.note}"`
+              : pendingDialog?.kind === 'REJECT'
+                ? `Reject ${pendingDialog.paymentId} with reason: "${pendingDialog.reason}". The transaction reference will remain logged.`
+                : pendingDialog?.kind === 'REFUND'
+                  ? `Record debit refund of ${formatBDTMinor(pendingDialog.amountMinor, locale)} on ${pendingDialog.paymentId}. Original reference remains permanently locked. Reason: "${pendingDialog.reason}"`
+                  : ''
+          }
+          confirmLabel={
+            pendingDialog?.kind === 'APPROVE'
+              ? locale === 'bn'
+                ? 'যাচাই নিশ্চিত করুন'
+                : 'Confirm Verification'
+              : pendingDialog?.kind === 'REJECT'
+                ? locale === 'bn'
+                  ? 'প্রত্যাখ্যান নিশ্চিত করুন'
+                  : 'Confirm Rejection'
+                : locale === 'bn'
+                  ? 'রিফান্ড রেকর্ড করুন'
+                  : 'Confirm Refund'
+          }
+          cancelLabel={t.common.cancel}
+          tone={pendingDialog?.kind === 'APPROVE' ? 'primary' : pendingDialog?.kind === 'REJECT' ? 'danger' : 'warning'}
+          busy={mutating}
+          onConfirm={executeConfirmedDialog}
+          onCancel={() => setPendingDialog(null)}
+        />
       </PageTransition>
     </AdminLayout>
   );
 };
 
 export const AdminOrdersPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, toast } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -394,8 +488,10 @@ export const AdminOrdersPage: React.FC = () => {
     const res = await repo.adminUpdateOrderState(orderId, nextState, `Manual admin transition to ${nextState}`);
     if (res.error) {
       setErrorMsg(res.error.message);
+      toast.error(res.error.message);
       return;
     }
+    toast.success(`Order transitioned to ${nextState}.`);
     await load();
   };
 
@@ -414,17 +510,21 @@ export const AdminOrdersPage: React.FC = () => {
                 return (
                   <div
                     key={ord.id}
-                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                    className="atelier-card rounded-xl p-5 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-tabular text-xs font-semibold text-[#C6A66D]">
+                        <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
                           {ord.order_code} · {ord.business_name}
                         </p>
                         <p className="text-sm font-semibold text-[var(--text-primary)]">{ord.brief_summary}</p>
                       </div>
-                      <div className="text-right text-xs font-tabular">
-                        <p className="font-semibold text-[#C6A66D]">{t.orderStates[ord.state]}</p>
+                      <div className="text-right text-xs font-tabular space-y-1">
+                        <StatusLabel
+                          bordered
+                          tone={ord.state === 'COMPLETED' ? 'emerald' : ord.state === 'CANCELLED' ? 'rose' : 'gold'}
+                          label={t.orderStates[ord.state]}
+                        />
                         <p className="text-[var(--text-muted)]">
                           Paid {formatBDTMinor(ord.verified_paid_minor, locale)} / {formatBDTMinor(ord.total_payable_minor, locale)}
                         </p>
@@ -438,7 +538,7 @@ export const AdminOrdersPage: React.FC = () => {
                             key={st}
                             type="button"
                             onClick={() => handleTransition(ord.id, st)}
-                            className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+                            className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
                           >
                             → {t.orderStates[st]}
                           </button>
@@ -452,15 +552,21 @@ export const AdminOrdersPage: React.FC = () => {
 
             {/* Quote Requests Offer Queue */}
             <section className="space-y-3">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Quote Requests ({queues.quotes.length})</h2>
+              <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
+                Quote Requests ({queues.quotes.length})
+              </h2>
               {queues.quotes.map((qt) => (
                 <div
                   key={qt.id}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                  className="atelier-card rounded-xl p-5 space-y-3"
                 >
-                  <div className="flex justify-between text-xs">
-                    <span className="font-tabular font-semibold text-[#C6A66D]">{qt.quote_code}</span>
-                    <span>{t.quoteStates[qt.state]}</span>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-tabular font-semibold text-[var(--accent-gold)]">{qt.quote_code}</span>
+                    <StatusLabel
+                      bordered
+                      tone={qt.state === 'ACCEPTED' ? 'emerald' : qt.state === 'OFFERED' ? 'gold' : 'neutral'}
+                      label={t.quoteStates[qt.state]}
+                    />
                   </div>
                   <p className="text-sm text-[var(--text-primary)]">{qt.brief_notes}</p>
                   {qt.state === 'REQUESTED' && (
@@ -471,7 +577,7 @@ export const AdminOrdersPage: React.FC = () => {
                         value={offerMajor[qt.id] ?? '5000.00'}
                         onChange={(e) => setOfferMajor({ ...offerMajor, [qt.id]: e.target.value })}
                         aria-label={`Offer amount BDT for ${qt.quote_code}`}
-                        className="w-32 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                        className="w-32 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular text-[var(--text-primary)]"
                       />
                       <input
                         type="number"
@@ -480,7 +586,7 @@ export const AdminOrdersPage: React.FC = () => {
                         value={offerExpiryDays[qt.id] ?? '14'}
                         onChange={(e) => setOfferExpiryDays({ ...offerExpiryDays, [qt.id]: e.target.value })}
                         aria-label={`Expiry days for ${qt.quote_code}`}
-                        className="w-20 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs font-tabular"
+                        className="w-20 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs font-tabular text-[var(--text-primary)]"
                       />
                       <span className="text-[11px] text-[var(--text-muted)]">days</span>
                       <button
@@ -500,9 +606,12 @@ export const AdminOrdersPage: React.FC = () => {
                             days,
                           );
                           if (res.error) setErrorMsg(res.error.message);
-                          else await load();
+                          else {
+                            toast.success(`Quote offer dispatched for ${qt.quote_code}.`);
+                            await load();
+                          }
                         }}
-                        className="rounded-lg bg-[#2459E0] px-4 py-1.5 text-xs font-medium text-white"
+                        className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-1.5 text-xs font-medium text-white"
                       >
                         Send Offer (BDT)
                       </button>
@@ -515,17 +624,17 @@ export const AdminOrdersPage: React.FC = () => {
             {/* Founder Support Inbox Queue */}
             {queues.support_threads.length > 0 && (
               <section className="space-y-3">
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
                   Support Inbox ({queues.support_threads.length})
                 </h2>
                 {queues.support_threads.map((th) => (
                   <div
                     key={th.id}
-                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                    className="atelier-card rounded-xl p-5 space-y-3"
                   >
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between items-center text-xs">
                       <span className="font-semibold text-[var(--text-primary)]">{th.subject}</span>
-                      <span className="font-tabular text-[#C6A66D]">{th.status}</span>
+                      <StatusLabel bordered tone={th.status === 'OPEN' ? 'gold' : 'emerald'} label={th.status} />
                     </div>
                     <div className="space-y-1.5">
                       {th.messages.slice(-2).map((m) => (
@@ -540,7 +649,7 @@ export const AdminOrdersPage: React.FC = () => {
                         value={supportReplyMap[th.id] ?? ''}
                         onChange={(e) => setSupportReplyMap({ ...supportReplyMap, [th.id]: e.target.value })}
                         placeholder="Founder reply..."
-                        className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                        className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
                       />
                       <button
                         type="button"
@@ -555,7 +664,7 @@ export const AdminOrdersPage: React.FC = () => {
                             await load();
                           }
                         }}
-                        className="rounded-lg bg-[#2459E0] px-3.5 py-1.5 text-xs font-medium text-white"
+                        className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white"
                       >
                         Reply
                       </button>
@@ -572,7 +681,7 @@ export const AdminOrdersPage: React.FC = () => {
 };
 
 export const AdminDeliveriesPage: React.FC = () => {
-  const { repo, session, locale, t, isDemoMode } = useApp();
+  const { repo, session, locale, t, isDemoMode, toast } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [versionLabel, setVersionLabel] = useState('v1.1');
@@ -580,6 +689,7 @@ export const AdminDeliveriesPage: React.FC = () => {
   const [fileName, setFileName] = useState('deliverable-package-v1.1.zip');
   const [notes, setNotes] = useState('Reviewed and ready for client inspection.');
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -617,7 +727,7 @@ export const AdminDeliveriesPage: React.FC = () => {
     setFileName(validation.safeFileName);
   };
 
-  const handlePublish = async (e: React.FormEvent) => {
+  const handleRequestPublish = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setMsg(null);
@@ -629,6 +739,10 @@ export const AdminDeliveriesPage: React.FC = () => {
       setErrorMsg('Please attach a valid deliverable file (.zip, .pdf, .png, .jpg, .webp, .txt).');
       return;
     }
+    setConfirmDialogOpen(true);
+  };
+
+  const executePublish = async () => {
     setUploading(true);
     const res = await repo.adminPublishDelivery(
       selectedOrderId,
@@ -639,13 +753,17 @@ export const AdminDeliveriesPage: React.FC = () => {
       `del-${selectedOrderId}-${versionLabel.trim()}-${fileName.trim()}`,
     );
     setUploading(false);
+    setConfirmDialogOpen(false);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+      toast.error(res.error.message);
       return;
     }
     setDeliveryFile(null);
     setConfirmPublish(false);
-    setMsg(`Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`);
+    const okMsg = `Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`;
+    setMsg(okMsg);
+    toast.success(okMsg);
     await load();
   };
 
@@ -654,21 +772,25 @@ export const AdminDeliveriesPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.deliveries}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
-        {msg && <p className="text-xs font-medium text-emerald-400">{msg}</p>}
+        {msg && (
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+            {msg}
+          </p>
+        )}
 
         {!queues ? (
           <ConsoleSkeleton variant="form" />
         ) : (
           <form
-            onSubmit={handlePublish}
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4 text-sm"
+            onSubmit={handleRequestPublish}
+            className="atelier-card rounded-xl p-6 space-y-4 text-sm"
           >
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Target Order</label>
               <select
                 value={selectedOrderId}
                 onChange={(e) => setSelectedOrderId(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
               >
                 {queues.orders.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -685,7 +807,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                   required
                   value={versionLabel}
                   onChange={(e) => setVersionLabel(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular text-[var(--text-primary)]"
                 />
               </div>
               <div>
@@ -704,7 +826,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                     required
                     value={fileName}
                     onChange={(e) => setFileName(e.target.value)}
-                    className="mt-2 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                    className="mt-2 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular text-[var(--text-primary)]"
                   />
                 )}
               </div>
@@ -715,7 +837,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[var(--text-primary)]"
               />
             </div>
             <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -723,7 +845,7 @@ export const AdminDeliveriesPage: React.FC = () => {
                 type="checkbox"
                 checked={confirmPublish}
                 onChange={(e) => setConfirmPublish(e.target.checked)}
-                className="mt-0.5 accent-[#2459E0]"
+                className="mt-0.5 accent-[var(--accent-primary)]"
               />
               <span>
                 Confirm publication: moves order to CLIENT_REVIEW, notifies customer, and supersedes any prior unreviewed delivery version.
@@ -732,21 +854,41 @@ export const AdminDeliveriesPage: React.FC = () => {
             <button
               type="submit"
               disabled={uploading || !confirmPublish}
-              className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {uploading ? 'Uploading & Publishing...' : 'Publish Delivery Version'}
             </button>
           </form>
         )}
+
+        <ConfirmDialog
+          open={confirmDialogOpen}
+          title={locale === 'bn' ? 'ডেলিভারি প্রকাশ নিশ্চিত করুন' : 'Confirm Delivery Publication'}
+          description={`Publish ${versionLabel} (${fileName}) to order ${selectedOrderId}. Prior unreviewed versions will be superseded and the customer will be notified.`}
+          confirmLabel={locale === 'bn' ? 'প্রকাশ করুন' : 'Publish Deliverable'}
+          cancelLabel={t.common.cancel}
+          tone="primary"
+          busy={uploading}
+          onConfirm={executePublish}
+          onCancel={() => setConfirmDialogOpen(false)}
+        />
       </PageTransition>
     </AdminLayout>
   );
 };
 
 export const AdminSubscriptionsPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, toast } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [confirmSubMap, setConfirmSubMap] = useState<Record<string, boolean>>({});
+  const [reconcileReasonMap, setReconcileReasonMap] = useState<Record<string, string>>({});
+  const [pendingReconcile, setPendingReconcile] = useState<{
+    subId: string;
+    planId: string;
+    action: SubscriptionReconcileAction;
+    reason: string;
+  } | null>(null);
+  const [mutating, setMutating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
@@ -759,7 +901,25 @@ export const AdminSubscriptionsPage: React.FC = () => {
     if (session?.role === 'FOUNDER_ADMIN') load();
   }, [session]);
 
-  const [reconcileReasonMap, setReconcileReasonMap] = useState<Record<string, string>>({});
+  const executeReconcile = async () => {
+    if (!pendingReconcile) return;
+    setMutating(true);
+    setErrorMsg(null);
+    const res = await repo.adminReconcileSubscriptionEntitlement(
+      pendingReconcile.subId,
+      pendingReconcile.action,
+      pendingReconcile.reason,
+    );
+    setMutating(false);
+    setPendingReconcile(null);
+    if (res.error) {
+      setErrorMsg(res.error.message);
+      toast.error(res.error.message);
+      return;
+    }
+    toast.success(`Subscription ${pendingReconcile.planId} updated (${pendingReconcile.action}).`);
+    await load();
+  };
 
   return (
     <AdminLayout>
@@ -781,26 +941,41 @@ export const AdminSubscriptionsPage: React.FC = () => {
               return (
                 <div
                   key={sub.id}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                  className="atelier-card rounded-xl p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <p className="font-tabular text-xs text-[#C6A66D]">
-                        {sub.plan_id} · {t.subscriptionStates[sub.status]}
-                        {sub.entitlement_status ? ` · Entitlement: ${sub.entitlement_status}` : ''}
-                      </p>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
+                          {sub.plan_id}
+                        </span>
+                        <StatusLabel
+                          bordered
+                          tone={sub.status === 'ACTIVE' ? 'emerald' : sub.status === 'CANCELLED' ? 'rose' : 'gold'}
+                          label={t.subscriptionStates[sub.status]}
+                        />
+                        {sub.entitlement_status && (
+                          <StatusLabel
+                            bordered
+                            tone={sub.entitlement_status === 'UNDERFUNDED_REVIEW' ? 'rose' : 'neutral'}
+                            label={`Entitlement: ${sub.entitlement_status}`}
+                          />
+                        )}
+                      </div>
                       <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.plan_name_en}</p>
                       <p className="font-tabular text-xs text-[var(--text-muted)]">
                         {formatBDTMinor(sub.monthly_amount_minor, locale)} / 30d ({sub.billing_policy ?? 'FIXED_30_DAYS'})
                         {sub.period_end_utc ? ` · Ends ${sub.period_end_utc.slice(0, 10)}` : ''}
                       </p>
                       {sub.entitlement_note && (
-                        <p className="mt-1 text-xs text-amber-300">{sub.entitlement_note}</p>
+                        <p className="mt-1 text-xs font-medium" style={{ color: 'var(--semantic-amber)' }}>
+                          {sub.entitlement_note}
+                        </p>
                       )}
                     </div>
                     <div className="text-xs font-tabular">
                       {readyCycle ? (
-                        <span className="text-emerald-400">Cycle #{readyCycle.cycle_number} PAID_READY</span>
+                        <StatusLabel bordered tone="emerald" label={`Cycle #${readyCycle.cycle_number} PAID_READY`} />
                       ) : (
                         <span className="text-[var(--text-muted)]">Awaiting paid billing cycle</span>
                       )}
@@ -813,7 +988,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                           type="checkbox"
                           checked={Boolean(confirmSubMap[sub.id])}
                           onChange={(e) => setConfirmSubMap({ ...confirmSubMap, [sub.id]: e.target.checked })}
-                          className="accent-[#2459E0]"
+                          className="accent-[var(--accent-primary)]"
                         />
                         <span>Confirm manual +30 day (FIXED_30_DAYS) activation for paid cycle #{readyCycle.cycle_number}</span>
                       </label>
@@ -826,10 +1001,11 @@ export const AdminSubscriptionsPage: React.FC = () => {
                           if (res.error) setErrorMsg(res.error.message);
                           else {
                             setConfirmSubMap((prev) => ({ ...prev, [sub.id]: false }));
+                            toast.success(`Activated cycle #${readyCycle.cycle_number} for ${sub.plan_id}.`);
                             await load();
                           }
                         }}
-                        className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
+                        className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
                       >
                         {sub.status === 'PENDING' ? 'Activate 30-Day Period' : 'Manual Renew +30 Days'}
                       </button>
@@ -849,13 +1025,19 @@ export const AdminSubscriptionsPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={reconcileReason.trim().length < 5}
-                          onClick={async () => {
-                            setErrorMsg(null);
-                            const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'APPROVE_EXCEPTION', reconcileReason);
-                            if (res.error) setErrorMsg(res.error.message);
-                            else await load();
+                          onClick={() =>
+                            setPendingReconcile({
+                              subId: sub.id,
+                              planId: sub.plan_id,
+                              action: 'APPROVE_EXCEPTION',
+                              reason: reconcileReason.trim(),
+                            })
+                          }
+                          style={{
+                            borderColor: 'var(--semantic-emerald-border)',
+                            color: 'var(--semantic-emerald)',
                           }}
-                          className="rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs font-medium text-emerald-300 disabled:opacity-40"
+                          className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--semantic-emerald-bg)] disabled:opacity-40"
                         >
                           Approve Exception
                         </button>
@@ -863,26 +1045,38 @@ export const AdminSubscriptionsPage: React.FC = () => {
                       <button
                         type="button"
                         disabled={reconcileReason.trim().length < 5}
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'SUSPEND_ACCESS', reconcileReason);
-                          if (res.error) setErrorMsg(res.error.message);
-                          else await load();
+                        onClick={() =>
+                          setPendingReconcile({
+                            subId: sub.id,
+                            planId: sub.plan_id,
+                            action: 'SUSPEND_ACCESS',
+                            reason: reconcileReason.trim(),
+                          })
+                        }
+                        style={{
+                          borderColor: 'var(--semantic-amber-border)',
+                          color: 'var(--semantic-amber)',
                         }}
-                        className="rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 disabled:opacity-40"
+                        className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--semantic-amber-bg)] disabled:opacity-40"
                       >
                         Suspend Access
                       </button>
                       <button
                         type="button"
                         disabled={reconcileReason.trim().length < 5}
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'CANCEL_SUBSCRIPTION', reconcileReason);
-                          if (res.error) setErrorMsg(res.error.message);
-                          else await load();
+                        onClick={() =>
+                          setPendingReconcile({
+                            subId: sub.id,
+                            planId: sub.plan_id,
+                            action: 'CANCEL_SUBSCRIPTION',
+                            reason: reconcileReason.trim(),
+                          })
+                        }
+                        style={{
+                          borderColor: 'var(--semantic-rose-border)',
+                          color: 'var(--semantic-rose)',
                         }}
-                        className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs font-medium text-rose-300 disabled:opacity-40"
+                        className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--semantic-rose-bg)] disabled:opacity-40"
                       >
                         Cancel Subscription
                       </button>
@@ -893,6 +1087,28 @@ export const AdminSubscriptionsPage: React.FC = () => {
             })}
           </div>
         )}
+
+        <ConfirmDialog
+          open={Boolean(pendingReconcile)}
+          title={locale === 'bn' ? 'সাবস্ক্রিপশন এনটাইটেলমেন্ট পরিবর্তন নিশ্চিত করুন' : 'Confirm Entitlement Reconciliation'}
+          description={
+            pendingReconcile
+              ? `Apply ${pendingReconcile.action} to subscription ${pendingReconcile.planId}. Reason: "${pendingReconcile.reason}"`
+              : ''
+          }
+          confirmLabel={locale === 'bn' ? 'পরিবর্তন নিশ্চিত করুন' : 'Confirm Action'}
+          cancelLabel={t.common.cancel}
+          tone={
+            pendingReconcile?.action === 'CANCEL_SUBSCRIPTION'
+              ? 'danger'
+              : pendingReconcile?.action === 'SUSPEND_ACCESS'
+                ? 'warning'
+                : 'primary'
+          }
+          busy={mutating}
+          onConfirm={executeReconcile}
+          onCancel={() => setPendingReconcile(null)}
+        />
       </PageTransition>
     </AdminLayout>
   );

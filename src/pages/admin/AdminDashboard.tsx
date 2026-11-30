@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor } from '../../domain/pricing';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { ErrorView } from '../../components/ui/StateViews';
+import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminDashboardPage: React.FC = () => {
@@ -26,6 +27,13 @@ export const AdminDashboardPage: React.FC = () => {
     });
   }, [repo, session]);
 
+  const pendingPaymentsCount =
+    queues?.payments.filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW').length ?? 0;
+  const openQuotesCount = queues?.quotes.filter((q) => q.state === 'REQUESTED').length ?? 0;
+  const underfundedSubsCount =
+    queues?.subscriptions.filter((s) => s.entitlement_status === 'UNDERFUNDED_REVIEW').length ?? 0;
+  const openSupportCount = queues?.support_threads.filter((th) => th.status !== 'CLOSED').length ?? 0;
+
   return (
     <AdminLayout>
       {loading ? (
@@ -34,13 +42,90 @@ export const AdminDashboardPage: React.FC = () => {
         <ErrorView message={errorMsg ?? 'Could not load admin queues.'} />
       ) : (
         <PageTransition className="space-y-6">
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
-            {t.admin.overview}
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
+              {t.admin.overview}
+            </h1>
+            <StatusLabel
+              bordered
+              tone={pendingPaymentsCount > 0 || openQuotesCount > 0 ? 'gold' : 'emerald'}
+              label={
+                locale === 'bn'
+                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount}`
+                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount} pending`
+              }
+            />
+          </div>
+
+          {/* Action-Queue-First Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <AppLink
+              to="/admin/payments"
+              className="atelier-card atelier-card-interactive rounded-xl p-4 space-y-1"
+            >
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                {locale === 'bn' ? 'পেমেন্ট পর্যালোচনা' : 'Pending Payments'}
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="font-tabular text-2xl font-semibold text-[var(--accent-gold)]">
+                  {pendingPaymentsCount}
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+              </div>
+            </AppLink>
+
+            <AppLink
+              to="/admin/orders"
+              className="atelier-card atelier-card-interactive rounded-xl p-4 space-y-1"
+            >
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                {locale === 'bn' ? 'খোলা কোটেশন' : 'Open Quotes'}
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="font-tabular text-2xl font-semibold text-[var(--text-primary)]">
+                  {openQuotesCount}
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+              </div>
+            </AppLink>
+
+            <AppLink
+              to="/admin/subscriptions"
+              className="atelier-card atelier-card-interactive rounded-xl p-4 space-y-1"
+            >
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                {locale === 'bn' ? 'সাবস্ক্রিপশন রিভিউ' : 'Underfunded Subs'}
+              </p>
+              <div className="flex items-center justify-between">
+                <span
+                  className="font-tabular text-2xl font-semibold"
+                  style={{ color: underfundedSubsCount > 0 ? 'var(--semantic-amber)' : 'var(--text-primary)' }}
+                >
+                  {underfundedSubsCount}
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+              </div>
+            </AppLink>
+
+            <AppLink
+              to="/admin/orders"
+              className="atelier-card atelier-card-interactive rounded-xl p-4 space-y-1"
+            >
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                {locale === 'bn' ? 'সক্রিয় সাপোর্ট' : 'Active Support'}
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="font-tabular text-2xl font-semibold text-[var(--text-primary)]">
+                  {openSupportCount}
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+              </div>
+            </AppLink>
+          </div>
 
           {/* Truthful Ledger Metrics (Never labeled as profit) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+            <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
                 {isDemoMode
                   ? locale === 'bn'
@@ -50,15 +135,15 @@ export const AdminDashboardPage: React.FC = () => {
                     ? 'মোট যাচাইকৃত প্রাপ্তি'
                     : 'Gross Verified Receipts'}
               </p>
-              <p className="font-tabular text-xl font-semibold text-emerald-400">
+              <p className="font-tabular text-xl font-semibold" style={{ color: 'var(--semantic-emerald)' }}>
                 {formatBDTMinor(queues.metrics.verified_revenue_minor, locale)}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+            <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
                 {locale === 'bn' ? 'রেকর্ডকৃত রিফান্ড' : 'Recorded Refunds'}
               </p>
-              <p className="font-tabular text-xl font-semibold text-rose-400">
+              <p className="font-tabular text-xl font-semibold" style={{ color: 'var(--semantic-rose)' }}>
                 {formatBDTMinor(queues.metrics.refunded_total_minor, locale)}
               </p>
             </div>
@@ -72,19 +157,19 @@ export const AdminDashboardPage: React.FC = () => {
                     ? 'নিট যাচাইকৃত প্রাপ্তি'
                     : 'Net Verified Receipts'}
               </p>
-              <p className="font-tabular text-xl font-semibold text-[#C6A66D]">
+              <p className="font-tabular text-xl font-semibold text-[var(--accent-gold)]">
                 {formatBDTMinor(queues.metrics.net_verified_revenue_minor, locale)}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+            <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
                 {locale === 'bn' ? 'পর্যালোচনায় পেমেন্ট' : 'Pending Verification'}
               </p>
-              <p className="font-tabular text-xl font-semibold text-[#C6A66D]">
+              <p className="font-tabular text-xl font-semibold text-[var(--accent-gold)]">
                 {formatBDTMinor(queues.metrics.pending_review_minor, locale)}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+            <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
                 {locale === 'bn' ? 'বকেয়া ব্যালেন্স' : 'Unpaid Balance'}
               </p>
@@ -92,7 +177,7 @@ export const AdminDashboardPage: React.FC = () => {
                 {formatBDTMinor(queues.metrics.unpaid_balance_minor, locale)}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+            <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">{t.admin.orders}</p>
               <p className="font-tabular text-xl font-semibold text-[var(--text-primary)]">
                 {queues.metrics.total_orders} · Active subs: {queues.metrics.active_subscriptions}
@@ -102,28 +187,28 @@ export const AdminDashboardPage: React.FC = () => {
 
           {/* Pending Queues Shortcuts */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3">
+            <div className="atelier-card rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">{t.admin.payments}</h2>
-                <AppLink to="/admin/payments" className="text-xs text-[#2459E0] dark:text-sky-400 hover:underline">
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">{t.admin.payments}</h2>
+                <AppLink to="/admin/payments" className="text-xs font-medium text-[var(--semantic-blue)] hover:underline">
                   Open queue →
                 </AppLink>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                {queues.payments.filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW').length}{' '}
+                {pendingPaymentsCount}{' '}
                 {locale === 'bn' ? 'টি পেমেন্ট যাচাইয়ের অপেক্ষায়।' : 'payment submission(s) awaiting manual review.'}
               </p>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3">
+            <div className="atelier-card rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">{t.admin.orders}</h2>
-                <AppLink to="/admin/orders" className="text-xs text-[#2459E0] dark:text-sky-400 hover:underline">
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">{t.admin.orders}</h2>
+                <AppLink to="/admin/orders" className="text-xs font-medium text-[var(--semantic-blue)] hover:underline">
                   Manage orders →
                 </AppLink>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                {queues.quotes.filter((q) => q.state === 'REQUESTED').length}{' '}
+                {openQuotesCount}{' '}
                 {locale === 'bn' ? 'টি কোটেশন অনুরোধ এবং' : 'quote request(s) and'} {queues.orders.length}{' '}
                 {locale === 'bn'
                   ? 'টি অর্ডার।'
@@ -138,4 +223,3 @@ export const AdminDashboardPage: React.FC = () => {
     </AdminLayout>
   );
 };
-

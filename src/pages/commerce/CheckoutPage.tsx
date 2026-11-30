@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord, ErrorCode } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { CommerceStepper } from '../../components/ui/CommerceStepper';
 
 export const CheckoutPage: React.FC = () => {
   const { cart, cartCalc, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
@@ -19,7 +20,6 @@ export const CheckoutPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<ErrorCode | undefined>(undefined);
 
-  // Stable idempotency key per cart + brief + policy fingerprint so network retries reuse the same key
   const cartFingerprint = useMemo(
     () =>
       JSON.stringify({
@@ -65,7 +65,8 @@ export const CheckoutPage: React.FC = () => {
 
   if (!session) {
     return (
-      <PageTransition className="mx-auto max-w-3xl px-4 sm:px-6 py-12">
+      <PageTransition className="mx-auto max-w-3xl px-4 sm:px-6 py-12 space-y-6">
+        <CommerceStepper currentStep={2} />
         <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-8 space-y-4">
           <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
             {t.checkout.signInRequiredTitle}
@@ -73,9 +74,10 @@ export const CheckoutPage: React.FC = () => {
           <p className="text-sm text-[var(--text-secondary)]">{t.checkout.signInRequiredDesc}</p>
           <AppLink
             to="/login?redirect=/checkout"
-            className="inline-flex rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white"
           >
-            {t.checkout.goToLogin}
+            <span>{t.checkout.goToLogin}</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </AppLink>
         </div>
       </PageTransition>
@@ -85,8 +87,9 @@ export const CheckoutPage: React.FC = () => {
   if (cart.length === 0) {
     return (
       <PageTransition className="mx-auto max-w-3xl px-4 sm:px-6 py-12 space-y-4">
+        <CommerceStepper currentStep={2} />
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.cart.emptyTitle}</h1>
-        <AppLink to="/cart" className="text-sm text-[#2459E0] hover:underline">
+        <AppLink to="/cart" className="text-sm text-[var(--semantic-blue)] hover:underline">
           {t.common.back} → {t.nav.cart}
         </AppLink>
       </PageTransition>
@@ -182,10 +185,12 @@ export const CheckoutPage: React.FC = () => {
   const showStaleRecovery = errorCode === 'PRICE_CHANGED' || Boolean(cartCalc?.has_stale_prices);
 
   return (
-    <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-8">
-      <div className="space-y-2">
+    <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6">
+      <CommerceStepper currentStep={2} />
+
+      <div className="space-y-1.5">
         <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.checkout.title}</h1>
-        <p className="text-xs font-tabular text-[#C6A66D]">
+        <p className="text-xs font-tabular text-[var(--accent-gold)]">
           {session.display_name} · {activePolicyVersion}
         </p>
       </div>
@@ -194,22 +199,30 @@ export const CheckoutPage: React.FC = () => {
       {errorMsg && <ErrorView code={errorCode} message={errorMsg} />}
 
       {showStaleRecovery && (
-        <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-amber-200">{t.cart.staleWarning}</p>
+        <div
+          style={{
+            borderColor: 'var(--semantic-amber-border)',
+            backgroundColor: 'var(--semantic-amber-bg)',
+          }}
+          className="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-amber)' }}>
+            {t.cart.staleWarning}
+          </p>
           <button
             type="button"
             onClick={handleRefreshPrices}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{t.cart.refreshPrices}</span>
           </button>
         </div>
       )}
 
       <form onSubmit={handleCreateOrder} className="space-y-6">
-        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">
+        <div className="atelier-card rounded-xl p-6 space-y-3">
+          <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
             {locale === 'bn' ? 'অর্ডার স্ন্যাপশট' : 'Order Snapshot'}
           </h2>
           {cartCalc?.lines.map((line) => (
@@ -235,15 +248,15 @@ export const CheckoutPage: React.FC = () => {
               </div>
             )}
             <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between text-sm font-semibold">
-              <span>{locale === 'bn' ? 'প্রাথমিক মোট প্রদেয়' : 'Initial Total Payable'}</span>
-              <span className="font-tabular text-[#C6A66D]">
+              <span className="text-[var(--text-primary)]">{locale === 'bn' ? 'প্রাথমিক মোট প্রদেয়' : 'Initial Total Payable'}</span>
+              <span className="font-tabular text-[var(--accent-gold)]">
                 {formatBDTMinor(cartCalc?.grand_initial_payable_minor ?? 0, locale)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
+        <div className="atelier-card rounded-xl p-6 space-y-4">
           <div>
             <label htmlFor="checkout-brief" className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">
               {t.checkout.briefLabel}
@@ -261,10 +274,12 @@ export const CheckoutPage: React.FC = () => {
 
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 text-xs text-[var(--text-secondary)] space-y-1.5">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <ShieldCheck className="w-4 h-4 text-[#C6A66D]" />
+              <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)]" aria-hidden="true" />
               <span>{activePolicyVersion}</span>
             </div>
-            <p>{locale === 'bn' ? content?.universal_policy_summary_bn : content?.universal_policy_summary_en}</p>
+            <p className="leading-relaxed">
+              {locale === 'bn' ? content?.universal_policy_summary_bn : content?.universal_policy_summary_en}
+            </p>
           </div>
 
           <label className="flex items-start gap-3 cursor-pointer text-sm text-[var(--text-primary)]">
@@ -272,7 +287,7 @@ export const CheckoutPage: React.FC = () => {
               type="checkbox"
               checked={policyAccepted}
               onChange={(e) => setPolicyAccepted(e.target.checked)}
-              className="mt-1 h-4 w-4 accent-[#2459E0]"
+              className="mt-1 h-4 w-4 accent-[var(--accent-primary)]"
             />
             <span>{t.checkout.policyConsentLabel}</span>
           </label>
@@ -281,12 +296,12 @@ export const CheckoutPage: React.FC = () => {
         <button
           type="submit"
           disabled={submitting || !isOnline || !cartCalc?.can_instant_checkout || showStaleRecovery}
-          className="w-full rounded-lg bg-[#2459E0] px-6 py-3.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-6 py-3.5 text-sm font-medium text-white disabled:opacity-50"
         >
-          {t.checkout.createOrderBtn}
+          <span>{t.checkout.createOrderBtn}</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </form>
     </PageTransition>
   );
 };
-

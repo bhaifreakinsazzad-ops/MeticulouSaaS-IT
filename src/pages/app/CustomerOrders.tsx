@@ -6,7 +6,7 @@ import type { OrderRecord, OrderState } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { EmptyView } from '../../components/ui/StateViews';
+import { EmptyView, StatusLabel } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const CustomerOrdersPage: React.FC = () => {
@@ -55,19 +55,26 @@ export const CustomerOrdersPage: React.FC = () => {
               <AppLink
                 key={ord.id}
                 to={`/app/orders/${ord.id}`}
-                className="block rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 hover:border-[#C6A66D] transition-colors"
+                className="atelier-card atelier-card-interactive block rounded-xl p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="font-tabular text-xs font-semibold text-[#C6A66D]">
-                      {ord.order_code} · {t.orderStates[ord.state]}
-                    </p>
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
+                        {ord.order_code}
+                      </span>
+                      <StatusLabel
+                        bordered
+                        tone={ord.state === 'COMPLETED' ? 'emerald' : ord.state === 'CANCELLED' ? 'rose' : 'gold'}
+                        label={t.orderStates[ord.state]}
+                      />
+                    </div>
                     <p className="text-base font-semibold text-[var(--text-primary)]">{ord.brief_summary}</p>
                     <p className="text-xs font-tabular text-[var(--text-muted)]">
                       {formatDhakaTime(ord.created_at_utc, locale)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 shrink-0">
                     <div className="text-right font-tabular text-sm">
                       <p className="font-semibold text-[var(--text-primary)]">
                         {formatBDTMinor(ord.total_payable_minor, locale)}
@@ -76,7 +83,7 @@ export const CustomerOrdersPage: React.FC = () => {
                         Due: {formatBDTMinor(ord.balance_due_minor, locale)}
                       </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" />
+                    <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
                   </div>
                 </div>
               </AppLink>

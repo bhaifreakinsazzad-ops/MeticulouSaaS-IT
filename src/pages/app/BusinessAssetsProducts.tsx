@@ -6,7 +6,7 @@ import { parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/
 import type { BusinessAssetRecord, BusinessProductRecord, BusinessProfileRecord } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { ErrorView } from '../../components/ui/StateViews';
+import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const BusinessProfilePage: React.FC = () => {
@@ -87,7 +87,7 @@ export const BusinessProfilePage: React.FC = () => {
       {loading || !profile ? (
         <ConsoleSkeleton variant="form" />
       ) : (
-        <PageTransition className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-6">
+        <PageTransition className="atelier-card rounded-xl p-6 space-y-6">
           <div className="space-y-1">
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.business}</h1>
             <p className="text-xs text-[var(--text-muted)]">
@@ -98,7 +98,11 @@ export const BusinessProfilePage: React.FC = () => {
           </div>
 
           {errorMsg && <ErrorView message={errorMsg} />}
-          {savedNotice && <p className="text-xs font-medium text-emerald-400">{savedNotice}</p>}
+          {savedNotice && (
+            <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+              {savedNotice}
+            </p>
+          )}
 
           <form onSubmit={handleSave} className="space-y-4 text-sm">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -111,7 +115,7 @@ export const BusinessProfilePage: React.FC = () => {
                   required
                   value={profile.business_name}
                   onChange={(e) => setProfile({ ...profile, business_name: e.target.value })}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
                 />
               </div>
               <div>
@@ -122,7 +126,7 @@ export const BusinessProfilePage: React.FC = () => {
                   type="text"
                   value={profile.industry}
                   onChange={(e) => setProfile({ ...profile, industry: e.target.value })}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
                 />
               </div>
             </div>
@@ -135,7 +139,7 @@ export const BusinessProfilePage: React.FC = () => {
                 rows={3}
                 value={profile.short_description}
                 onChange={(e) => setProfile({ ...profile, short_description: e.target.value })}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[var(--text-primary)]"
               />
             </div>
 
@@ -152,7 +156,7 @@ export const BusinessProfilePage: React.FC = () => {
               {isDemoMode && (
                 <div>
                   <label className="block text-xs text-[var(--text-secondary)] mb-1">Local Logo Preview</label>
-                  <input type="file" accept=".png,.jpg,.jpeg,.webp" onChange={handleLogoFile} className="w-full text-xs" />
+                  <input type="file" accept=".png,.jpg,.jpeg,.webp" onChange={handleLogoFile} className="w-full text-xs text-[var(--text-secondary)]" />
                 </div>
               )}
             </div>
@@ -160,7 +164,7 @@ export const BusinessProfilePage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {t.common.save}
             </button>
@@ -172,7 +176,7 @@ export const BusinessProfilePage: React.FC = () => {
 };
 
 export const BusinessProductsPage: React.FC = () => {
-  const { repo, session, locale, t, isDemoMode } = useApp();
+  const { repo, session, locale, t, isDemoMode, toast } = useApp();
   const [products, setProducts] = useState<BusinessProductRecord[]>([]);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -215,6 +219,7 @@ export const BusinessProductsPage: React.FC = () => {
     }
     setName('');
     setSku('');
+    toast.success(locale === 'bn' ? 'পণ্য যোগ করা হয়েছে।' : 'Product saved.');
     await load();
   };
 
@@ -224,7 +229,7 @@ export const BusinessProductsPage: React.FC = () => {
         <ConsoleSkeleton variant="list" rows={3} />
       ) : (
         <PageTransition className="space-y-6">
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
+          <div className="atelier-card rounded-xl p-6 space-y-4">
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.products}</h1>
             {errorMsg && <ErrorView message={errorMsg} />}
             <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
@@ -234,7 +239,7 @@ export const BusinessProductsPage: React.FC = () => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={locale === 'bn' ? 'পণ্যের নাম' : 'Product Name'}
-                className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
               />
               <input
                 type="text"
@@ -242,7 +247,7 @@ export const BusinessProductsPage: React.FC = () => {
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
                 placeholder="SKU"
-                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular text-[var(--text-primary)]"
               />
               <div className="flex gap-2">
                 <input
@@ -252,10 +257,14 @@ export const BusinessProductsPage: React.FC = () => {
                   value={priceMajor}
                   onChange={(e) => setPriceMajor(e.target.value)}
                   aria-label="Price BDT"
-                  className="w-28 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 font-tabular"
+                  className="w-28 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 font-tabular text-[var(--text-primary)]"
                 />
-                <button type="submit" aria-label="Add product" className="rounded-lg bg-[#2459E0] px-3 py-2 text-white">
-                  <Plus className="w-4 h-4" />
+                <button
+                  type="submit"
+                  aria-label="Add product"
+                  className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3 py-2 text-white shrink-0"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -265,10 +274,10 @@ export const BusinessProductsPage: React.FC = () => {
             {products.map((p) => (
               <div
                 key={p.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-4 flex items-center justify-between gap-3"
+                className="atelier-card rounded-xl p-4 flex items-center justify-between gap-3"
               >
                 <div>
-                  <p className="font-tabular text-xs text-[#C6A66D]">{p.sku}</p>
+                  <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">{p.sku}</p>
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{p.name}</p>
                 </div>
                 <div className="flex items-center gap-4">
@@ -282,9 +291,10 @@ export const BusinessProductsPage: React.FC = () => {
                       await repo.deleteProduct(p.id);
                       await load();
                     }}
-                    className="text-rose-400 hover:text-rose-300"
+                    style={{ color: 'var(--semantic-rose)' }}
+                    className="rounded-lg p-1.5 hover:bg-[var(--semantic-rose-bg)]"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -297,7 +307,7 @@ export const BusinessProductsPage: React.FC = () => {
 };
 
 export const BusinessAssetsPage: React.FC = () => {
-  const { repo, session, locale, t, isDemoMode } = useApp();
+  const { repo, session, locale, t, isDemoMode, toast } = useApp();
   const [assets, setAssets] = useState<BusinessAssetRecord[]>([]);
   const [category, setCategory] = useState<BusinessAssetRecord['category']>('LOGO');
   const [loading, setLoading] = useState(true);
@@ -334,6 +344,7 @@ export const BusinessAssetsPage: React.FC = () => {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
       return;
     }
+    toast.success(locale === 'bn' ? 'অ্যাসেট আপলোড সম্পন্ন হয়েছে।' : 'Asset uploaded.');
     await load();
   };
 
@@ -343,7 +354,7 @@ export const BusinessAssetsPage: React.FC = () => {
         <ConsoleSkeleton variant="list" rows={3} />
       ) : (
         <PageTransition className="space-y-6">
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
+          <div className="atelier-card rounded-xl p-6 space-y-4">
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.assets}</h1>
             <p className="text-xs text-[var(--text-secondary)]">
               {isDemoMode
@@ -359,7 +370,7 @@ export const BusinessAssetsPage: React.FC = () => {
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as BusinessAssetRecord['category'])}
-                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
               >
                 <option value="LOGO">LOGO</option>
                 <option value="PRODUCT_PHOTO">PRODUCT_PHOTO</option>
@@ -371,9 +382,9 @@ export const BusinessAssetsPage: React.FC = () => {
                 disabled={uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt"
                 onChange={handleFile}
-                className="text-xs"
+                className="text-xs text-[var(--text-secondary)]"
               />
-              {uploading && <span className="text-xs text-[#C6A66D]">Uploading...</span>}
+              {uploading && <StatusLabel bordered tone="gold" label="Uploading..." />}
             </div>
           </div>
 
@@ -381,7 +392,7 @@ export const BusinessAssetsPage: React.FC = () => {
             {assets.map((a) => (
               <div
                 key={a.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-4 flex items-center justify-between text-sm"
+                className="atelier-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-sm"
               >
                 <div>
                   <p className="font-medium text-[var(--text-primary)]">{a.file_name}</p>
@@ -390,6 +401,7 @@ export const BusinessAssetsPage: React.FC = () => {
                     {a.upload_status ? ` · ${a.upload_status}` : ''}
                   </p>
                 </div>
+                {a.upload_status && <StatusLabel bordered tone="blue" label={a.upload_status} />}
               </div>
             ))}
           </div>

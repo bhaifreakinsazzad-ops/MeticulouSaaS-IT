@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { sanitizeRedirectPath } from '../../domain/validation';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { ErrorView, LoadingView } from '../../components/ui/StateViews';
+import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
+import { OfficialLogoTile } from '../../components/brand/OfficialLogoTile';
 
 export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'callback' }> = ({ mode = 'login' }) => {
   const { repo, signInDemo, refreshSession, session, signOut, locale, t, isDemoMode } = useApp();
@@ -83,7 +84,6 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
       return;
     }
 
-    // Production Real Auth Flows
     if (mode === 'reset' && isRecovery) {
       if (newPassword.length < 8) {
         setFormMsg(locale === 'bn' ? 'নতুন পাসওয়ার্ড অন্তত ৮ অক্ষরের হতে হবে।' : 'New password must be at least 8 characters.');
@@ -180,7 +180,10 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
               : 'If you were not redirected automatically, return to sign in.'}
           </p>
         )}
-        <AppLink to="/login" className="inline-flex rounded-lg bg-[#2459E0] px-4 py-2 text-sm text-white">
+        <AppLink
+          to="/login"
+          className="inline-flex rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-sm text-white"
+        >
           {t.common.back}
         </AppLink>
       </PageTransition>
@@ -188,49 +191,77 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
   }
 
   return (
-    <PageTransition className="mx-auto max-w-2xl px-4 sm:px-6 py-12 space-y-8">
-      <div className="space-y-2">
-        <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
-          {mode === 'register'
-            ? locale === 'bn'
-              ? 'গ্রাহক অ্যাকাউন্ট নিবন্ধন'
-              : 'Create Customer Account'
-            : mode === 'reset'
+    <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-10 sm:py-14 space-y-8">
+      <div className="atelier-card rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusLabel
+              bordered
+              tone={isDemoMode ? 'gold' : 'blue'}
+              icon="lock"
+              label={
+                isDemoMode
+                  ? locale === 'bn'
+                    ? 'সিন্থেটিক ডেমো অথেনটিকেশন'
+                    : 'Synthetic Demo Auth'
+                  : locale === 'bn'
+                    ? 'সুরক্ষিত সেশন প্রবেশ'
+                    : 'Protected Workspace Auth'
+              }
+            />
+          </div>
+          <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
+            {mode === 'register'
               ? locale === 'bn'
-                ? 'পাসওয়ার্ড রিসেট'
-                : 'Reset Password'
-              : t.nav.signIn}
-        </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          {isDemoMode
-            ? locale === 'bn'
-              ? 'এটি একটি সিন্থেটিক ডেমো সাইন-ইন। প্রকৃত গ্রাহক এবং ফাউন্ডার অ্যাডমিন অথেনটিকেশন প্রোডাকশন ব্যাকএন্ডে চলবে।'
-              : 'Synthetic demo authentication boundary. Real credentials and founder MFA run in production.'
-            : locale === 'bn'
-              ? 'আপনার নিবন্ধিত ইমেইল ও পাসওয়ার্ড দিয়ে নিরাপদ ওয়ার্কস্পেসে প্রবেশ করুন।'
-              : 'Sign in with your verified credentials to access your private business workspace.'}
-        </p>
+                ? 'গ্রাহক অ্যাকাউন্ট নিবন্ধন'
+                : 'Create Customer Account'
+              : mode === 'reset'
+                ? locale === 'bn'
+                  ? 'পাসওয়ার্ড রিসেট'
+                  : 'Reset Password'
+                : t.nav.signIn}
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] max-w-xl">
+            {isDemoMode
+              ? locale === 'bn'
+                ? 'এটি একটি সিন্থেটিক ডেমো সাইন-ইন। প্রকৃত গ্রাহক এবং ফাউন্ডার অ্যাডমিন অথেনটিকেশন প্রোডাকশন ব্যাকএন্ডে চলবে।'
+                : 'Synthetic demo authentication boundary. Real credentials and founder MFA run in production.'
+              : locale === 'bn'
+                ? 'আপনার নিবন্ধিত ইমেইল ও পাসওয়ার্ড দিয়ে নিরাপদ ওয়ার্কস্পেসে প্রবেশ করুন।'
+                : 'Sign in with your verified credentials to access your private business workspace.'}
+          </p>
+        </div>
+        <div className="hidden sm:block shrink-0">
+          <OfficialLogoTile variant="atelier" sizeClassName="w-24 sm:w-28" />
+        </div>
       </div>
 
       {session && (
-        <div className="rounded-xl border border-emerald-500/40 bg-[var(--surface-elevated)] p-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm">
+        <div
+          style={{
+            borderColor: 'var(--semantic-emerald-border)',
+            backgroundColor: 'var(--semantic-emerald-bg)',
+          }}
+          className="rounded-xl border p-5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="text-sm space-y-0.5">
             <p className="font-semibold text-[var(--text-primary)]">{session.display_name}</p>
-            <p className="text-xs font-tabular text-[var(--text-muted)]">
+            <p className="text-xs font-tabular text-[var(--text-secondary)]">
               Role: {session.role} · {session.email}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <AppLink
               to={session.role === 'FOUNDER_ADMIN' ? '/admin' : '/app'}
-              className="rounded-lg bg-[#2459E0] px-3.5 py-2 text-xs font-medium text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0"
             >
-              {session.role === 'FOUNDER_ADMIN' ? t.nav.admin : t.nav.workspace}
+              <span>{session.role === 'FOUNDER_ADMIN' ? t.nav.admin : t.nav.workspace}</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </AppLink>
             <button
               type="button"
               onClick={signOut}
-              className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)]"
+              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] whitespace-nowrap shrink-0"
             >
               {t.workspace.signOut}
             </button>
@@ -244,32 +275,188 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
           message="Production authentication backend is not configured yet (fail-closed)."
         />
       ) : (
-        <>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className={isDemoMode ? 'lg:col-span-7' : 'lg:col-span-8 lg:col-start-3'}>
+            <form
+              onSubmit={handleFormSubmit}
+              className="atelier-card rounded-xl p-6 space-y-4"
+            >
+              {formMsg && <ErrorView message={formMsg} />}
+              {successMsg && (
+                <div
+                  role="status"
+                  style={{
+                    borderColor: 'var(--semantic-emerald-border)',
+                    backgroundColor: 'var(--semantic-emerald-bg)',
+                    color: 'var(--semantic-emerald)',
+                  }}
+                  className="rounded-lg border p-3.5 flex items-start gap-2.5 text-xs font-medium"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
+              {mode === 'register' && (
+                <div>
+                  <label htmlFor="auth-name" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                    {locale === 'bn' ? 'পূর্ণ নাম / ব্যবসার প্রতিনিধি' : 'Full Name'}
+                  </label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+              )}
+
+              {!(mode === 'reset' && isRecovery) && (
+                <div>
+                  <label htmlFor="auth-email" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                    {locale === 'bn' ? 'ইমেইল ঠিকানা' : 'Email Address'}
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+              )}
+
+              {mode === 'reset' && isRecovery ? (
+                <div>
+                  <label htmlFor="auth-new-pw" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                    {locale === 'bn' ? 'নতুন পাসওয়ার্ড' : 'New Password'}
+                  </label>
+                  <input
+                    id="auth-new-pw"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+              ) : (
+                mode !== 'reset' && (
+                  <div>
+                    <label htmlFor="auth-pw" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                      {locale === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="auth-pw"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 pr-10 text-sm text-[var(--text-primary)]"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                )
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {mode === 'register'
+                  ? locale === 'bn'
+                    ? 'গ্রাহক অ্যাকাউন্ট তৈরি করুন'
+                    : 'Create Account'
+                  : mode === 'reset'
+                    ? isRecovery
+                      ? locale === 'bn'
+                        ? 'নতুন পাসওয়ার্ড সেট করুন'
+                        : 'Update Password'
+                      : locale === 'bn'
+                        ? 'রিসেট লিংক পাঠান'
+                        : 'Send Reset Link'
+                    : t.nav.signIn}
+              </button>
+
+              <div className="pt-3 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                <div className="flex flex-wrap gap-3">
+                  <AppLink to="/login" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
+                    {t.nav.signIn}
+                  </AppLink>
+                  <AppLink to="/register" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'নিবন্ধন' : 'Register'}
+                  </AppLink>
+                  <AppLink to="/reset" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset'}
+                  </AppLink>
+                </div>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {capabilities.google_oauth_enabled || capabilities.phone_otp_enabled
+                      ? 'OAuth/OTP Enabled'
+                      : locale === 'bn'
+                        ? 'ফোন OTP / সোশ্যাল লগইন: নিষ্ক্রিয়'
+                        : 'Phone OTP / Social: Disabled'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[11px] text-[var(--text-muted)] flex items-start gap-2">
+                <Lock className="w-3.5 h-3.5 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {locale === 'bn'
+                    ? 'প্রোডাকশনে ফাউন্ডার কনসোলে প্রবেশের জন্য AAL2 MFA যাচাই এবং সার্ভার-সাইড RLS নীতি বাধ্যতামূলক।'
+                    : 'Production Founder Console access strictly enforces AAL2 MFA verification and server-side RLS policies.'}
+                </span>
+              </div>
+            </form>
+          </div>
+
           {isDemoMode && (
-            <div className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-6 space-y-4">
-              <div className="flex items-center gap-2 text-[#C6A66D] text-sm font-semibold">
-                <ShieldCheck className="w-4 h-4" />
+            <aside className="lg:col-span-5 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 space-y-4">
+              <div className="flex items-center gap-2 text-[var(--accent-gold)] text-sm font-semibold">
+                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{locale === 'bn' ? 'সিন্থেটিক ডেমো অ্যাকাউন্ট নির্বাচক' : 'Synthetic Demo Account Selector'}</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                {locale === 'bn'
+                  ? 'বিভিন্ন ভূমিকা ও টেন্যান্ট আইসোলেশন পরীক্ষা করতে একটি ডেমো অ্যাকাউন্ট নির্বাচন করুন।'
+                  : 'Select a synthetic role profile to inspect customer tenant isolation or founder controls.'}
+              </p>
+              <div className="space-y-2.5">
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDemoAccount('CUSTOMER')}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[#2459E0] transition-colors space-y-1"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[var(--accent-primary)] transition-colors space-y-0.5"
                 >
-                  <p className="text-xs font-semibold text-[#2459E0] dark:text-sky-400">CUSTOMER #1</p>
+                  <p className="text-xs font-semibold font-tabular text-[var(--semantic-blue)]">CUSTOMER #1</p>
                   <p className="text-sm font-medium text-[var(--text-primary)]">Tariq Hasan (Demo)</p>
-                  <p className="text-[11px] text-[var(--text-muted)]">Dhaka Craft & Spice</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">Dhaka Craft &amp; Spice</p>
                 </button>
 
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDemoAccount('CUSTOMER_SECOND')}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[#2459E0] transition-colors space-y-1"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[var(--accent-primary)] transition-colors space-y-0.5"
                 >
-                  <p className="text-xs font-semibold text-[#2459E0] dark:text-sky-400">CUSTOMER #2</p>
+                  <p className="text-xs font-semibold font-tabular text-[var(--semantic-blue)]">CUSTOMER #2</p>
                   <p className="text-sm font-medium text-[var(--text-primary)]">Nadia Rahman (Demo)</p>
                   <p className="text-[11px] text-[var(--text-muted)]">Isolation Verification</p>
                 </button>
@@ -278,148 +465,16 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDemoAccount('FOUNDER_ADMIN')}
-                  className="rounded-lg border border-[#C6A66D]/50 bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[#C6A66D] transition-colors space-y-1"
+                  className="w-full rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3.5 text-left hover:border-[var(--border-gold-strong)] transition-colors space-y-0.5"
                 >
-                  <p className="text-xs font-semibold text-[#C6A66D]">FOUNDER_ADMIN</p>
+                  <p className="text-xs font-semibold font-tabular text-[var(--accent-gold)]">FOUNDER_ADMIN</p>
                   <p className="text-sm font-medium text-[var(--text-primary)]">Founder Console</p>
-                  <p className="text-[11px] text-[var(--text-muted)]">Payments, Orders & QA</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">Payments, Orders &amp; QA</p>
                 </button>
               </div>
-            </div>
+            </aside>
           )}
-
-          <form
-            onSubmit={handleFormSubmit}
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4"
-          >
-            {formMsg && <ErrorView message={formMsg} />}
-            {successMsg && (
-              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-start gap-2 text-xs text-emerald-300">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{successMsg}</span>
-              </div>
-            )}
-
-            {mode === 'register' && (
-              <div>
-                <label htmlFor="auth-name" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
-                  {locale === 'bn' ? 'পূর্ণ নাম / ব্যবসার প্রতিনিধি' : 'Full Name'}
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  required
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
-                />
-              </div>
-            )}
-
-            {!(mode === 'reset' && isRecovery) && (
-              <div>
-                <label htmlFor="auth-email" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
-                  {locale === 'bn' ? 'ইমেইল ঠিকানা' : 'Email Address'}
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
-                />
-              </div>
-            )}
-
-            {mode === 'reset' && isRecovery ? (
-              <div>
-                <label htmlFor="auth-new-pw" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
-                  {locale === 'bn' ? 'নতুন পাসওয়ার্ড' : 'New Password'}
-                </label>
-                <input
-                  id="auth-new-pw"
-                  type="password"
-                  required
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"
-                />
-              </div>
-            ) : (
-              mode !== 'reset' && (
-                <div>
-                  <label htmlFor="auth-pw" className="block text-sm font-medium text-[var(--text-primary)] mb-1">
-                    {locale === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="auth-pw"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 pr-10 text-sm text-[var(--text-primary)]"
-                    />
-                    <button
-                      type="button"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              )
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
-            >
-              {mode === 'register'
-                ? locale === 'bn'
-                  ? 'গ্রাহক অ্যাকাউন্ট তৈরি করুন'
-                  : 'Create Account'
-                : mode === 'reset'
-                  ? isRecovery
-                    ? locale === 'bn'
-                      ? 'নতুন পাসওয়ার্ড সেট করুন'
-                      : 'Update Password'
-                    : locale === 'bn'
-                      ? 'রিসেট লিংক পাঠান'
-                      : 'Send Reset Link'
-                  : t.nav.signIn}
-            </button>
-
-            <div className="pt-3 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-              <div className="flex gap-3">
-                <AppLink to="/login" className="hover:underline">
-                  {t.nav.signIn}
-                </AppLink>
-                <AppLink to="/register" className="hover:underline">
-                  {locale === 'bn' ? 'নিবন্ধন' : 'Register'}
-                </AppLink>
-                <AppLink to="/reset" className="hover:underline">
-                  {locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset'}
-                </AppLink>
-              </div>
-              <span className="inline-flex items-center gap-1">
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>
-                  {capabilities.google_oauth_enabled || capabilities.phone_otp_enabled
-                    ? 'OAuth/OTP Enabled'
-                    : locale === 'bn'
-                      ? 'ফোন OTP / সোশ্যাল লগইন: নিষ্ক্রিয়'
-                      : 'Phone OTP / Social: Disabled'}
-                </span>
-              </span>
-            </div>
-          </form>
-        </>
+        </div>
       )}
     </PageTransition>
   );

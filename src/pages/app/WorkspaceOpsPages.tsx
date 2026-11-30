@@ -12,11 +12,11 @@ import type {
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { EmptyView, ErrorView } from '../../components/ui/StateViews';
+import { EmptyView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const SubscriptionsPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, toast } = useApp();
   const [subs, setSubs] = useState<SubscriptionRecord[]>([]);
   const [policyVersion, setPolicyVersion] = useState('MSIT-POLICY-v1');
   const [renewalConsent, setRenewalConsent] = useState<Record<string, boolean>>({});
@@ -59,14 +59,23 @@ export const SubscriptionsPage: React.FC = () => {
             {subs.map((sub) => (
               <div
                 key={sub.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3"
+                className="atelier-card rounded-xl p-6 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-tabular text-xs text-[#C6A66D]">
-                      {sub.plan_id} · {t.subscriptionStates[sub.status]}
-                      {sub.entitlement_status && sub.entitlement_status !== sub.status ? ` · ${sub.entitlement_status}` : ''}
-                    </p>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
+                        {sub.plan_id}
+                      </span>
+                      <StatusLabel
+                        bordered
+                        tone={sub.status === 'ACTIVE' ? 'emerald' : sub.status === 'CANCELLED' ? 'rose' : 'gold'}
+                        label={t.subscriptionStates[sub.status]}
+                      />
+                      {sub.entitlement_status && sub.entitlement_status !== sub.status && (
+                        <StatusLabel bordered tone="rose" label={sub.entitlement_status} />
+                      )}
+                    </div>
                     <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                       {locale === 'bn' ? sub.plan_name_bn : sub.plan_name_en}
                     </h2>
@@ -76,7 +85,14 @@ export const SubscriptionsPage: React.FC = () => {
                   </span>
                 </div>
                 {sub.entitlement_status === 'UNDERFUNDED_REVIEW' && (
-                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  <div
+                    style={{
+                      borderColor: 'var(--semantic-amber-border)',
+                      backgroundColor: 'var(--semantic-amber-bg)',
+                      color: 'var(--semantic-amber)',
+                    }}
+                    className="rounded-lg border p-3 text-xs font-medium"
+                  >
                     {locale === 'bn'
                       ? 'এই সাবস্ক্রিপশনের সংশ্লিষ্ট অর্ডারে রিফান্ড রেকর্ড হওয়ায় ফাউন্ডার রিভিউ চলমান রয়েছে।'
                       : sub.entitlement_note || 'Funding status is under founder review following a payment refund.'}
@@ -109,7 +125,7 @@ export const SubscriptionsPage: React.FC = () => {
                         type="checkbox"
                         checked={Boolean(renewalConsent[sub.id])}
                         onChange={(e) => setRenewalConsent((prev) => ({ ...prev, [sub.id]: e.target.checked }))}
-                        className="mt-0.5 accent-[#2459E0]"
+                        className="mt-0.5 accent-[var(--accent-primary)]"
                       />
                       <span>
                         {locale === 'bn'
@@ -130,10 +146,11 @@ export const SubscriptionsPage: React.FC = () => {
                         if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
                         else {
                           setRenewalConsent((prev) => ({ ...prev, [sub.id]: false }));
+                          toast.success(locale === 'bn' ? 'নবায়ন অর্ডার তৈরি হয়েছে।' : 'Renewal order created.');
                           await load();
                         }
                       }}
-                      className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D] disabled:opacity-50"
+                      className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] disabled:opacity-50"
                     >
                       {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অর্ডার তৈরি করুন' : 'Create Manual Renewal Order'}
                     </button>
@@ -141,7 +158,7 @@ export const SubscriptionsPage: React.FC = () => {
                 )}
                 {sub.renewal_requested && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <p className="text-xs font-medium text-[#C6A66D]">
+                    <p className="text-xs font-medium text-[var(--accent-gold)]">
                       {locale === 'bn'
                         ? 'নবায়ন অর্ডার তৈরি হয়েছে — পেমেন্ট যাচাইয়ের পর সক্রিয় হবে'
                         : 'Renewal order created — submit payment for founder activation'}
@@ -149,7 +166,7 @@ export const SubscriptionsPage: React.FC = () => {
                     {sub.pending_renewal_order_id && (
                       <AppLink
                         to={`/checkout/${sub.pending_renewal_order_id}`}
-                        className="rounded-lg bg-[#2459E0] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1D49BD]"
+                        className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white"
                       >
                         {locale === 'bn' ? 'নবায়ন পেমেন্ট জমা দিন' : 'Submit Renewal Payment'}
                       </AppLink>
@@ -196,8 +213,8 @@ export const BillingPage: React.FC = () => {
           <ConsoleSkeleton variant="detail" />
         ) : (
           <div className="space-y-6">
-            <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <section className="atelier-card rounded-xl p-6 space-y-3">
+              <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 {isDemoMode
                   ? locale === 'bn'
                     ? 'রসিদসমূহ (ডেমো)'
@@ -213,10 +230,13 @@ export const BillingPage: React.FC = () => {
                 receipts.map((r) => (
                   <div
                     key={r.id}
-                    className="rounded-lg border border-emerald-500/40 bg-[var(--surface-canvas)] p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    style={{ borderColor: 'var(--semantic-emerald-border)' }}
+                    className="rounded-lg border bg-[var(--surface-canvas)] p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div>
-                      <p className="font-tabular font-semibold text-emerald-400">{r.receipt_number}</p>
+                      <p className="font-tabular font-semibold" style={{ color: 'var(--semantic-emerald)' }}>
+                        {r.receipt_number}
+                      </p>
                       <p className="text-[var(--text-muted)] font-tabular">{r.watermark}</p>
                     </div>
                     <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
@@ -227,17 +247,17 @@ export const BillingPage: React.FC = () => {
               )}
             </section>
 
-            <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <section className="atelier-card rounded-xl p-6 space-y-3">
+              <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 {locale === 'bn' ? 'অর্ডার ব্যালেন্স' : 'Order Balances'}
               </h2>
               {orders.map((o) => (
                 <AppLink
                   key={o.id}
                   to={`/app/orders/${o.id}`}
-                  className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs hover:border-[#C6A66D]"
+                  className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs hover:border-[var(--border-gold-strong)]"
                 >
-                  <span className="font-tabular text-[#C6A66D]">{o.order_code}</span>
+                  <span className="font-tabular font-semibold text-[var(--accent-gold)]">{o.order_code}</span>
                   <span className="font-tabular text-[var(--text-primary)]">
                     Balance: {formatBDTMinor(o.balance_due_minor, locale)}
                   </span>
@@ -282,16 +302,16 @@ export const FilesPage: React.FC = () => {
               <AppLink
                 key={delivery.id}
                 to={`/app/orders/${order.id}`}
-                className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 hover:border-[#C6A66D]"
+                className="atelier-card atelier-card-interactive flex items-center justify-between rounded-xl p-5"
               >
                 <div>
-                  <p className="font-tabular text-xs text-[#C6A66D]">
+                  <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
                     {order.order_code} · {delivery.version_label}
                   </p>
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{delivery.file_name}</p>
                   <p className="text-xs text-[var(--text-secondary)]">{delivery.notes}</p>
                 </div>
-                <span className="text-xs font-medium text-[#2459E0] dark:text-sky-400">
+                <span className="text-xs font-medium text-[var(--semantic-blue)] whitespace-nowrap shrink-0">
                   {locale === 'bn' ? 'রিভিউ ও ডাউনলোড →' : 'Review & Export →'}
                 </span>
               </AppLink>
@@ -304,7 +324,7 @@ export const FilesPage: React.FC = () => {
 };
 
 export const SupportPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, toast } = useApp();
   const [threads, setThreads] = useState<SupportThreadRecord[]>([]);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -328,6 +348,7 @@ export const SupportPage: React.FC = () => {
     await repo.createSupportThread(subject.trim(), body.trim());
     setSubject('');
     setBody('');
+    toast.success(locale === 'bn' ? 'সাপোর্ট টিকিট পাঠানো হয়েছে।' : 'Support ticket created.');
     await load();
   };
 
@@ -337,7 +358,7 @@ export const SupportPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.support}</h1>
         <form
           onSubmit={handleCreate}
-          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3 text-sm"
+          className="atelier-card rounded-xl p-6 space-y-3 text-sm"
         >
           <input
             type="text"
@@ -345,7 +366,7 @@ export const SupportPage: React.FC = () => {
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder={locale === 'bn' ? 'টিকিটের বিষয়' : 'Ticket subject'}
-            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
           />
           <textarea
             rows={2}
@@ -353,9 +374,12 @@ export const SupportPage: React.FC = () => {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder={locale === 'bn' ? 'বিস্তারিত লিখুন (অ্যাসিঙ্ক সাপোর্ট)' : 'Describe your question (async inbox)...'}
-            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[var(--text-primary)]"
           />
-          <button type="submit" className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white">
+          <button
+            type="submit"
+            className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+          >
             {locale === 'bn' ? 'টিকিট পাঠান' : 'Send Support Ticket'}
           </button>
         </form>
@@ -367,11 +391,11 @@ export const SupportPage: React.FC = () => {
             {threads.map((th) => (
               <div
                 key={th.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                className="atelier-card rounded-xl p-5 space-y-3"
               >
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-sm text-[var(--text-primary)]">{th.subject}</span>
-                  <span className="font-tabular text-[#C6A66D]">{th.status}</span>
+                  <StatusLabel bordered tone={th.status === 'OPEN' ? 'gold' : 'emerald'} label={th.status} />
                 </div>
                 <div className="space-y-2">
                   {th.messages.map((m) => (
@@ -390,7 +414,7 @@ export const SupportPage: React.FC = () => {
                     value={replyMap[th.id] ?? ''}
                     onChange={(e) => setReplyMap({ ...replyMap, [th.id]: e.target.value })}
                     placeholder={locale === 'bn' ? 'উত্তর লিখুন...' : 'Reply...'}
-                    className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                    className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
                   />
                   <button
                     type="button"
@@ -402,9 +426,9 @@ export const SupportPage: React.FC = () => {
                       setReplyMap({ ...replyMap, [th.id]: '' });
                       await load();
                     }}
-                    className="rounded-lg bg-[var(--surface-subtle)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                    className="rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--border-gold)]"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -455,10 +479,13 @@ export const NotificationsPage: React.FC = () => {
                 className={`w-full text-left rounded-xl border p-4 transition-colors flex items-start gap-3 ${
                   n.read_at_utc
                     ? 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] opacity-80'
-                    : 'border-[#C6A66D]/60 bg-[var(--surface-elevated)]'
+                    : 'border-[var(--border-gold-strong)] bg-[var(--surface-elevated)]'
                 }`}
               >
-                <Bell className={`w-4 h-4 mt-1 shrink-0 ${n.read_at_utc ? 'text-[var(--text-muted)]' : 'text-[#C6A66D]'}`} />
+                <Bell
+                  className={`w-4 h-4 mt-1 shrink-0 ${n.read_at_utc ? 'text-[var(--text-muted)]' : 'text-[var(--accent-gold)]'}`}
+                  aria-hidden="true"
+                />
                 <div className="space-y-1 flex-1 min-w-0">
                   <p className="text-sm font-semibold text-[var(--text-primary)]">
                     {locale === 'bn' ? n.title_bn : n.title_en}

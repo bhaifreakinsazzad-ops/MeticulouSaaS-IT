@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Search } from 'lucide-react';
+import { ArrowRight, Filter, Search, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -11,12 +11,15 @@ export const ServicesPage: React.FC = () => {
   const params = new URLSearchParams(search);
   const activeDept = params.get('dept') ?? 'ALL';
   const [filterText, setFilterText] = useState(params.get('q') ?? '');
+  const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'PRE_RELEASE' | 'PILOT_GATE'>('ALL');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const filteredServices = useMemo(() => {
     if (!catalog) return [];
     const q = filterText.trim().toLowerCase();
     return catalog.services.filter((svc) => {
       if (activeDept !== 'ALL' && svc.department_id !== activeDept) return false;
+      if (availabilityFilter !== 'ALL' && svc.availability !== availabilityFilter) return false;
       if (!q) return true;
       return (
         svc.id.toLowerCase().includes(q) ||
@@ -26,7 +29,7 @@ export const ServicesPage: React.FC = () => {
         svc.summary_bn.toLowerCase().includes(q)
       );
     });
-  }, [catalog, activeDept, filterText]);
+  }, [catalog, activeDept, availabilityFilter, filterText]);
 
   if (!catalog) return <LoadingView />;
 
@@ -40,25 +43,93 @@ export const ServicesPage: React.FC = () => {
 
   return (
     <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
-      <div className="space-y-2 max-w-3xl">
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--text-primary)]">
-          {t.marketplace.title}
-        </h1>
-        <p className="text-sm sm:text-base text-[var(--text-secondary)]">{t.marketplace.subtitle}</p>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
+        <div className="space-y-2 max-w-3xl">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+            {catalog.counts.departments} {locale === 'bn' ? 'বিভাগ' : 'Departments'} · {catalog.counts.services}{' '}
+            {locale === 'bn' ? 'সেবা পরিবার' : 'Service Families'}
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--text-primary)]">
+            {t.marketplace.title}
+          </h1>
+          <p className="text-sm sm:text-base text-[var(--text-secondary)]">{t.marketplace.subtitle}</p>
+        </div>
+
+        <div className="text-xs font-tabular text-[var(--text-muted)]">
+          {filteredServices.length} / {catalog.services.length} {locale === 'bn' ? 'প্রদর্শিত' : 'shown'}
+        </div>
       </div>
 
-      {/* Department Filter Tabs + Local Filter */}
+      {/* Architectural Department Filter Bar + Search + Release Status Filter */}
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Departments">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-[220px] max-w-md relative">
+            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <label htmlFor="marketplace-filter" className="sr-only">
+              {t.marketplace.searchPlaceholder}
+            </label>
+            <input
+              id="marketplace-filter"
+              type="search"
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder={t.marketplace.searchPlaceholder}
+              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] pl-10 pr-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            />
+          </div>
+
+          <div className="hidden sm:inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-0.5 text-xs">
+            {(['ALL', 'PRE_RELEASE', 'PILOT_GATE'] as const).map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setAvailabilityFilter(status)}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  availabilityFilter === status
+                    ? 'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-gold)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {status === 'ALL'
+                  ? locale === 'bn'
+                    ? 'সব অবস্থা'
+                    : 'All Statuses'
+                  : status}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileFilterOpen((v) => !v)}
+            aria-expanded={mobileFilterOpen}
+            className="sm:hidden inline-flex items-center gap-1.5 min-h-[44px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0"
+          >
+            {mobileFilterOpen ? <X className="w-4 h-4" /> : <Filter className="w-4 h-4 text-[var(--accent-gold)]" />}
+            <span>{locale === 'bn' ? 'বিভাগ ফিল্টার' : 'Departments'}</span>
+          </button>
+        </div>
+
+        {/* Desktop clean hairline tabs + Mobile collapsible filter sheet */}
+        <div
+          role="tablist"
+          aria-label="Departments"
+          className={`${
+            mobileFilterOpen ? 'grid grid-cols-1 gap-1.5' : 'hidden sm:flex sm:flex-wrap sm:gap-1.5'
+          } border-b border-[var(--border-hairline)] pb-3`}
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeDept === 'ALL'}
-            onClick={() => selectDept('ALL')}
-            className={`rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+            onClick={() => {
+              selectDept('ALL');
+              setMobileFilterOpen(false);
+            }}
+            className={`rounded-md px-3 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left ${
               activeDept === 'ALL'
-                ? 'bg-[#2459E0] text-white'
-                : 'border border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--accent-primary)] text-white'
+                : 'border border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-gold)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t.marketplace.allDepartments} ({catalog.services.length})
@@ -69,35 +140,24 @@ export const ServicesPage: React.FC = () => {
               type="button"
               role="tab"
               aria-selected={activeDept === dept.id}
-              onClick={() => selectDept(dept.id)}
-              className={`rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+              onClick={() => {
+                selectDept(dept.id);
+                setMobileFilterOpen(false);
+              }}
+              className={`rounded-md px-3 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left ${
                 activeDept === dept.id
-                  ? 'bg-[#2459E0] text-white'
-                  : 'border border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent-primary)] text-white'
+                  : 'border border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-gold)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {dept.id} · {locale === 'bn' ? dept.name_bn : dept.name_en} ({dept.service_ids.length})
+              <span className="font-tabular mr-1 opacity-80">{dept.id}</span> ·{' '}
+              {locale === 'bn' ? dept.name_bn : dept.name_en} ({dept.service_ids.length})
             </button>
           ))}
         </div>
-
-        <div className="max-w-md relative">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <label htmlFor="marketplace-filter" className="sr-only">
-            {t.marketplace.searchPlaceholder}
-          </label>
-          <input
-            id="marketplace-filter"
-            type="search"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            placeholder={t.marketplace.searchPlaceholder}
-            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] pl-10 pr-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-          />
-        </div>
       </div>
 
-      {/* 39 Service Cards */}
+      {/* Service Family Cards */}
       {filteredServices.length === 0 ? (
         <EmptyView
           title={t.marketplace.emptyResult}
@@ -106,9 +166,10 @@ export const ServicesPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setFilterText('');
+                setAvailabilityFilter('ALL');
                 navigate('/services');
               }}
-              className="rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+              className="rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)]"
             >
               {t.common.reset}
             </button>
@@ -124,16 +185,17 @@ export const ServicesPage: React.FC = () => {
             return (
               <div
                 key={svc.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 flex flex-col justify-between gap-5 hover:border-[#C6A66D] transition-colors"
+                className="rounded-xl p-6 atelier-card atelier-card-interactive flex flex-col justify-between gap-5"
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                    <span className="font-tabular font-medium text-[#C6A66D]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-tabular font-semibold text-[var(--accent-gold)]">
                       {svc.id} · {dept ? (locale === 'bn' ? dept.name_bn : dept.name_en) : svc.department_id}
                     </span>
                     <StatusLabel
                       tone={svc.availability === 'PILOT_GATE' ? 'gold' : 'neutral'}
                       icon="lock"
+                      bordered
                       label={svc.availability === 'PILOT_GATE' ? t.marketplace.pilotNotice : t.marketplace.draftNotice}
                     />
                   </div>
@@ -153,7 +215,7 @@ export const ServicesPage: React.FC = () => {
                   </span>
                   <AppLink
                     to={`/services/${svc.slug}`}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2459E0] dark:text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0"
                   >
                     <span>{t.marketplace.viewService}</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
