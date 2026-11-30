@@ -2127,6 +2127,12 @@ export class MockRepository implements IRepository {
     for (const list of collections) {
       const target = list.find((r) => r.id === input.rate_id);
       if (target) {
+        if (input.expected_price_version !== undefined && target.price_version !== input.expected_price_version) {
+          return err(
+            'CONFLICT',
+            `Rate draft ${target.id} was modified concurrently (expected ${input.expected_price_version}, current ${target.price_version}). Reload and retry.`,
+          );
+        }
         if (input.price_minor !== null && (!Number.isSafeInteger(input.price_minor) || input.price_minor < 0)) {
           return err('VALIDATION', 'Price must be null or a non-negative safe integer.');
         }
@@ -2148,18 +2154,9 @@ export class MockRepository implements IRepository {
     return err('NOT_FOUND', `Rate ${input.rate_id} not found.`);
   }
 
+  /** @deprecated Compatibility alias — use adminListRateDrafts() */
   async adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
-    const admin = this.requireFounder();
-    if (!admin) return err('FORBIDDEN', 'Founder admin required.');
-    const all = [
-      ...this.catalog.core_rate_options,
-      ...this.catalog.addons,
-      ...this.catalog.solutions,
-      ...this.catalog.managed_plan_tiers,
-      ...this.demoRates,
-      ...this.demoPlans,
-    ];
-    return ok(deepClone(all));
+    return this.adminListRateDrafts();
   }
 
   async adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>> {
@@ -2214,7 +2211,11 @@ export class MockRepository implements IRepository {
     if (!this.isOnlineProvider()) return err('OFFLINE', 'Upload requires internet connectivity.', 'ইন্টারনেট সংযোগ প্রয়োজন।');
     const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
-    const objectKey = `payment-qr/${methodId}-${Date.now().toString(36)}-${check.safeFileName}`;
+    const nonce =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Math.random().toString(36).slice(2);
+    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}-${check.safeFileName}`;
     this.appendAudit(admin, 'PAYMENT_QR_UPLOADED', 'PAYMENT_METHOD', methodId, `Uploaded QR asset ${objectKey}`);
     return ok({ object_key: objectKey, file_name: check.safeFileName });
   }
@@ -2344,16 +2345,13 @@ export class MockRepository implements IRepository {
     });
   }
 
+  /** @deprecated Compatibility alias — use adminUploadPaymentQr() */
   async adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>> {
-    if (!this.checkOnline()) return err('OFFLINE', 'Upload disabled offline.');
-    const admin = this.requireFounder();
-    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
-    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
-    if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
-    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase() || '.png';
-    const nonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Math.random().toString(36).slice(2);
-    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}${ext}`;
-    return ok({ object_key: objectKey });
+    const res = await this.adminUploadPaymentQr(methodId, file);
+    if (res.error || !res.data) {
+      return { data: null, error: res.error, request_id: res.request_id };
+    }
+    return ok({ object_key: res.data.object_key });
   }
 
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>> {

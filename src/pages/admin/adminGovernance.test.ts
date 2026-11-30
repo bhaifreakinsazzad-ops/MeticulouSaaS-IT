@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   canSwitchEditingMethod,
   groupFounderDraftsByCategory,
@@ -9,6 +11,7 @@ import {
 } from './adminGovernance';
 import type { RateOptionDTO, UserSession } from '../../domain/types';
 import { PUBLIC_CATALOG } from '../../data/catalog.public';
+import { MockRepository } from '../../data/mockRepository';
 
 const FOUNDER_AAL2: UserSession = {
   user_id: 'founder-1',
@@ -106,6 +109,7 @@ test('§18.5 fail-closed founder rate draft governance blocks non-founder, unver
   assert.equal(unlocked.drafts[0].price_minor, 149900);
 
   // Grouping keeps canonical 145 records cleanly categorized without synthetic demo leaks
+  // and routes unknown rate IDs to unknown[] instead of silently misclassifying as core
   const grouped = groupFounderDraftsByCategory(
     [
       ...PUBLIC_CATALOG.core_rate_options,
@@ -113,6 +117,7 @@ test('§18.5 fail-closed founder rate draft governance blocks non-founder, unver
       ...PUBLIC_CATALOG.solutions,
       ...PUBLIC_CATALOG.managed_plan_tiers,
       { ...SAMPLE_DRAFT, id: 'DEMO-APPROVED-LAUNCHSITE', is_demo_synthetic: true },
+      { ...SAMPLE_DRAFT, id: 'UNMAPPED-CUSTOM-RATE' },
     ],
     PUBLIC_CATALOG,
   );
@@ -120,6 +125,8 @@ test('§18.5 fail-closed founder rate draft governance blocks non-founder, unver
   assert.equal(grouped.addons.length, PUBLIC_CATALOG.addons.length);
   assert.equal(grouped.solutions.length, PUBLIC_CATALOG.solutions.length);
   assert.equal(grouped.plans.length, PUBLIC_CATALOG.managed_plan_tiers.length);
+  assert.equal(grouped.unknown.length, 1);
+  assert.equal(grouped.unknown[0].id, 'UNMAPPED-CUSTOM-RATE');
 });
 
 test('§18.6 method-scoped async guard rejects stale QR uploads after method switches, cancellations, or overlapping completions', () => {
@@ -137,4 +144,35 @@ test('§18.6 method-scoped async guard rejects stale QR uploads after method swi
   assert.equal(canSwitchEditingMethod(false, false), true);
   assert.equal(canSwitchEditingMethod(true, false), false);
   assert.equal(canSwitchEditingMethod(false, true), false);
+});
+
+test('UNI-06: AdminCatalogAndSettingsPages wires fail-closed governance, canonical repo methods, and OCC rejects stale version', async () => {
+  const src = fs.readFileSync(
+    path.resolve('src/pages/admin/AdminCatalogAndSettingsPages.tsx'),
+    'utf8',
+  );
+  assert.match(src, /resolveFounderRateDraftState/);
+  assert.match(src, /groupFounderDraftsByCategory/);
+  assert.match(src, /isMethodScopedAsyncResultCurrent/);
+  assert.match(src, /repo\.adminListRateDrafts\(/);
+  assert.match(src, /repo\.adminUploadPaymentQr\(/);
+  assert.equal(src.includes('draftRateMap.get(r.id) ?? r'), false, 'Unsafe public fallback must not exist in AdminPricesPage');
+  assert.equal(src.includes('adminListCatalogDrafts'), false);
+  assert.equal(src.includes('adminUploadPaymentReceiverQr'), false);
+
+  const repo = new MockRepository();
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const drafts = await repo.adminListRateDrafts();
+  assert.ok(drafts.data && drafts.data.length > 0);
+  const first = drafts.data[0];
+
+  const staleRes = await repo.adminUpdateRateDraft({
+    rate_id: first.id,
+    price_minor: 500000,
+    active: false,
+    source_release_status: 'PRE_RELEASE',
+    expected_price_version: 'v0-stale-version',
+  });
+  assert.equal(staleRes.data, null);
+  assert.equal(staleRes.error?.code, 'CONFLICT');
 });

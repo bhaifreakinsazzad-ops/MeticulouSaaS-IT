@@ -1136,26 +1136,15 @@ export class RealRepository implements IRepository {
       p_scope_en: input.scope_en ?? null,
       p_scope_bn: input.scope_bn ?? null,
       p_draft_bn: input.draftBn ?? null,
+      p_expected_price_version: input.expected_price_version ?? null,
     });
     if (error || !data) return mapSupabaseError<RateOptionDTO>(error, 'Failed to update rate.');
     return ok(data as RateOptionDTO);
   }
 
+  /** @deprecated Compatibility alias — use adminListRateDrafts() */
   async adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
-    const client = getSupabaseClient();
-    if (!client) return failNotConfigured<RateOptionDTO[]>();
-    const sess = await this.getSession();
-    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
-      return fail<RateOptionDTO[]>('FORBIDDEN', 'Founder admin privileges required.');
-    }
-    const { data, error } = await client
-      .from('rate_options')
-      .select('*')
-      .order('id');
-    if (error || !data) {
-      return mapSupabaseError<RateOptionDTO[]>(error, 'Failed to load catalog rate drafts.');
-    }
-    return ok(data as RateOptionDTO[]);
+    return this.adminListRateDrafts();
   }
 
   async adminUpdateServiceDraft(input: AdminServiceDraftInput) {
@@ -1218,10 +1207,18 @@ export class RealRepository implements IRepository {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured();
     if (!isOnline()) return fail('OFFLINE', 'Upload requires internet connectivity.', 'ইন্টারনেট সংযোগ প্রয়োজন।');
+    const sess = await this.getSession();
+    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
+      return fail('FORBIDDEN', 'Founder admin privileges required.');
+    }
     const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return fail('VALIDATION', check.error, check.errorBn);
 
-    const objectKey = randomObjectKey('payment-qr', `${methodId}-${check.safeFileName}`);
+    const nonce =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Math.random().toString(36).slice(2);
+    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}-${check.safeFileName}`;
     const { error: upErr } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
       contentType: file.type || 'image/png',
       upsert: false,
@@ -1249,26 +1246,13 @@ export class RealRepository implements IRepository {
     return ok(data as PaymentMethodAdminConfig);
   }
 
+  /** @deprecated Compatibility alias — use adminUploadPaymentQr() */
   async adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>> {
-    if (!isOnline()) return fail<{ object_key: string }>('OFFLINE', 'Upload disabled while offline.');
-    const client = getSupabaseClient();
-    if (!client) return failNotConfigured<{ object_key: string }>();
-    const sess = await this.getSession();
-    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
-      return fail<{ object_key: string }>('FORBIDDEN', 'Founder admin privileges required.');
+    const res = await this.adminUploadPaymentQr(methodId, file);
+    if (res.error || !res.data) {
+      return { data: null, error: res.error, request_id: res.request_id };
     }
-    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
-    if (check.ok === false) return fail<{ object_key: string }>('VALIDATION', check.error, check.errorBn);
-
-    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase() || '.png';
-    const nonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Math.random().toString(36).slice(2);
-    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}${ext}`;
-    const { error } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
-      contentType: file.type || 'image/png',
-      upsert: false,
-    });
-    if (error) return mapSupabaseError<{ object_key: string }>(error, 'Payment QR upload failed.');
-    return ok({ object_key: objectKey });
+    return ok({ object_key: res.data.object_key });
   }
 
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean) {

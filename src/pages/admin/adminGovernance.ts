@@ -6,6 +6,8 @@ import type {
   UserSession,
 } from '../../domain/types';
 
+export type FounderDraftLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 export interface FounderDraftLoadState {
   locked: boolean;
   drafts: RateOptionDTO[];
@@ -80,6 +82,7 @@ export interface GroupedFounderDrafts {
   addons: RateOptionDTO[];
   solutions: RateOptionDTO[];
   plans: RateOptionDTO[];
+  unknown: RateOptionDTO[];
 }
 
 export function groupFounderDraftsByCategory(
@@ -96,6 +99,7 @@ export function groupFounderDraftsByCategory(
     addons: [],
     solutions: [],
     plans: [],
+    unknown: [],
   };
 
   for (const r of drafts) {
@@ -106,8 +110,10 @@ export function groupFounderDraftsByCategory(
       grouped.solutions.push(r);
     } else if (planIds.has(r.id) || r.id.startsWith('P0')) {
       grouped.plans.push(r);
-    } else if (coreIds.has(r.id) || grouped.core.length >= 0) {
+    } else if (coreIds.has(r.id)) {
       grouped.core.push(r);
+    } else {
+      grouped.unknown.push(r);
     }
   }
 

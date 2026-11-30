@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, Check, Upload } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Edit3, Check, Upload, RefreshCw, Lock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
@@ -10,12 +10,21 @@ import type {
   PublicationState,
   RateOptionDTO,
   ReleaseStatus,
+  ResultEnvelope,
   ServiceFamilyDTO,
 } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
+import {
+  canSwitchEditingMethod,
+  groupFounderDraftsByCategory,
+  hasFounderRateAccess,
+  isMethodScopedAsyncResultCurrent,
+  resolveFounderRateDraftState,
+  type FounderDraftLoadStatus,
+} from './adminGovernance';
 
 export const AdminCustomersPage: React.FC = () => {
   const { repo, session, locale, t } = useApp();
@@ -216,9 +225,10 @@ export const AdminCatalogPage: React.FC = () => {
 };
 
 export const AdminPricesPage: React.FC = () => {
-  const { catalog, approvedRates, repo, locale, t, isDemoMode } = useApp();
-  const [categoryTab, setCategoryTab] = useState<'core' | 'addons' | 'solutions' | 'plans'>('core');
-  const [draftRates, setDraftRates] = useState<RateOptionDTO[] | null>(null);
+  const { catalog, approvedRates, repo, session, locale, t, isDemoMode } = useApp();
+  const [categoryTab, setCategoryTab] = useState<'core' | 'addons' | 'solutions' | 'plans' | 'unknown'>('core');
+  const [loadStatus, setLoadStatus] = useState<FounderDraftLoadStatus>('idle');
+  const [draftResult, setDraftResult] = useState<ResultEnvelope<RateOptionDTO[]> | null>(null);
   const [editingRate, setEditingRate] = useState<RateOptionDTO | null>(null);
   const [priceMajor, setPriceMajor] = useState('');
   const [isNullPrice, setIsNullPrice] = useState(true);
@@ -228,19 +238,50 @@ export const AdminPricesPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
-  const fetchDraftRates = async () => {
-    const res = await repo.adminListCatalogDrafts();
-    if (res.data) {
-      setDraftRates(res.data);
+  const fetchDraftRates = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
+    if (!hasFounderRateAccess(session, isDemoMode)) {
+      setDraftResult(null);
+      setEditingRate(null);
+      setLoadStatus('error');
+      return;
     }
-  };
+    setLoadStatus('loading');
+    const res = await repo.adminListRateDrafts();
+    if (fetchSeqRef.current !== seq) return;
+    setDraftResult(res);
+    setLoadStatus(res.error || !res.data ? 'error' : 'ready');
+  }, [repo, session, isDemoMode]);
 
   useEffect(() => {
-    fetchDraftRates();
-  }, [repo]);
+    setDraftResult(null);
+    setEditingRate(null);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    void fetchDraftRates();
+    return () => {
+      fetchSeqRef.current += 1;
+    };
+  }, [fetchDraftRates, session?.user_id, session?.mfa_verified]);
+
+  const draftState = useMemo(
+    () => resolveFounderRateDraftState(session, isDemoMode, draftResult),
+    [session, isDemoMode, draftResult],
+  );
+
+  const unexpectedEmptyIntegrityLock =
+    loadStatus === 'ready' && !draftState.locked && draftState.drafts.length === 0;
+  const editingLocked = draftState.locked || unexpectedEmptyIntegrityLock;
+
+  const groupedDrafts = useMemo(
+    () => groupFounderDraftsByCategory(draftState.drafts, catalog),
+    [draftState.drafts, catalog],
+  );
 
   const beginEditRate = (rate: RateOptionDTO) => {
+    if (editingLocked) return;
     setEditingRate(rate);
     setIsNullPrice(rate.price_minor === null);
     setPriceMajor(rate.price_minor !== null ? formatMinorToDecimalInput(rate.price_minor) : '');
@@ -253,7 +294,7 @@ export const AdminPricesPage: React.FC = () => {
 
   const handleSaveRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRate) return;
+    if (!editingRate || editingLocked || saving) return;
     setErrorMsg(null);
 
     let priceMinor: number | null = null;
@@ -277,6 +318,7 @@ export const AdminPricesPage: React.FC = () => {
       price_minor: priceMinor,
       active: activeFlag,
       source_release_status: releaseStatus,
+      expected_price_version: editingRate.price_version,
     });
     setSaving(false);
     if (res.error || !res.data) {
@@ -290,29 +332,14 @@ export const AdminPricesPage: React.FC = () => {
     await fetchDraftRates();
   };
 
-  const draftRateMap = useMemo(() => {
-    const map = new Map<string, RateOptionDTO>();
-    if (draftRates) {
-      for (const r of draftRates) {
-        map.set(r.id, r);
-      }
-    }
-    return map;
-  }, [draftRates]);
-
   const visibleCanonicalRates: RateOptionDTO[] = useMemo(() => {
-    if (!catalog) return [];
-    const baseRates =
-      categoryTab === 'core'
-        ? catalog.core_rate_options
-        : categoryTab === 'addons'
-          ? catalog.addons
-          : categoryTab === 'solutions'
-            ? catalog.solutions
-            : catalog.managed_plan_tiers;
-
-    return baseRates.map((r) => draftRateMap.get(r.id) ?? r);
-  }, [catalog, categoryTab, draftRateMap]);
+    if (editingLocked) return [];
+    if (categoryTab === 'core') return groupedDrafts.core;
+    if (categoryTab === 'addons') return groupedDrafts.addons;
+    if (categoryTab === 'solutions') return groupedDrafts.solutions;
+    if (categoryTab === 'plans') return groupedDrafts.plans;
+    return groupedDrafts.unknown;
+  }, [categoryTab, groupedDrafts, editingLocked]);
 
   return (
     <AdminLayout>
@@ -436,51 +463,95 @@ export const AdminPricesPage: React.FC = () => {
 
         {catalog && (
           <section className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {(
-                [
-                  ['core', `Core Rates (${catalog.core_rate_options.length})`],
-                  ['addons', `Add-ons (${catalog.addons.length})`],
-                  ['solutions', `Solutions (${catalog.solutions.length})`],
-                  ['plans', `Managed Plans (${catalog.managed_plan_tiers.length})`],
-                ] as const
-              ).map(([tabKey, label]) => (
-                <button
-                  key={tabKey}
-                  type="button"
-                  onClick={() => setCategoryTab(tabKey)}
-                  className={`rounded-lg border px-3 py-1.5 font-medium transition-colors ${
-                    categoryTab === tabKey
-                      ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {(
+                  [
+                    ['core', `Core Rates (${groupedDrafts.core.length})`],
+                    ['addons', `Add-ons (${groupedDrafts.addons.length})`],
+                    ['solutions', `Solutions (${groupedDrafts.solutions.length})`],
+                    ['plans', `Managed Plans (${groupedDrafts.plans.length})`],
+                    ...(groupedDrafts.unknown.length > 0
+                      ? ([['unknown', `Unmapped (${groupedDrafts.unknown.length})`]] as const)
+                      : []),
+                  ] as const
+                ).map(([tabKey, label]) => (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    disabled={editingLocked}
+                    onClick={() => setCategoryTab(tabKey)}
+                    className={`rounded-lg border px-3 py-1.5 font-medium transition-colors disabled:opacity-50 ${
+                      categoryTab === tabKey
+                        ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void fetchDraftRates()}
+                disabled={loadStatus === 'loading'}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[#C6A66D] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadStatus === 'loading' ? 'animate-spin' : ''}`} />
+                <span>Refresh Drafts</span>
+              </button>
             </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)] max-h-[420px] overflow-y-auto">
-              {visibleCanonicalRates.map((r) => (
-                <div key={r.id} className="p-3 flex items-center justify-between gap-3 text-xs">
-                  <span>
-                    <span className="font-tabular text-[#C6A66D] mr-2">{r.id}</span>
-                    {r.name_en}
-                  </span>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-tabular text-[var(--text-muted)]">
-                      {r.source_release_status} · {formatBDTMinor(r.price_minor, locale)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => beginEditRate(r)}
-                      className="rounded border border-[var(--border-hairline)] px-2 py-1 hover:border-[#C6A66D]"
-                    >
-                      Edit
-                    </button>
+
+            {loadStatus === 'loading' ? (
+              <ConsoleSkeleton variant="table" rows={5} />
+            ) : editingLocked ? (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-5 space-y-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-amber-200">
+                      Founder Draft Rate Governance Locked (Fail-Closed)
+                    </p>
+                    <p className="text-amber-100/90">
+                      {unexpectedEmptyIntegrityLock
+                        ? 'Integrity check: authorized draft query returned 0 records. Editing is locked to prevent accidental null overwrites.'
+                        : draftState.error?.message ?? 'Private founder rate drafts could not be verified.'}
+                    </p>
                   </div>
                 </div>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchDraftRates()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[var(--surface-canvas)] px-3 py-1.5 font-medium text-amber-200 hover:border-amber-300"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)] max-h-[420px] overflow-y-auto">
+                {visibleCanonicalRates.map((r) => (
+                  <div key={r.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                    <span>
+                      <span className="font-tabular text-[#C6A66D] mr-2">{r.id}</span>
+                      {r.name_en}
+                    </span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-tabular text-[var(--text-muted)]">
+                        {r.source_release_status} · {r.price_version} · {formatBDTMinor(r.price_minor, locale)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => beginEditRate(r)}
+                        className="rounded border border-[var(--border-hairline)] px-2 py-1 hover:border-[#C6A66D]"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </PageTransition>
@@ -596,24 +667,38 @@ export const AdminSettingsPage: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const activeMethodIdRef = useRef<string | null>(null);
+  const methodSeqRef = useRef(0);
+  const savingRef = useRef(false);
+
+  const closeEditor = () => {
+    methodSeqRef.current += 1;
+    activeMethodIdRef.current = null;
+    setEditingMethod(null);
+    setDestinationAccount('');
+    setQrObjectKey('');
+  };
 
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !editingMethod) return;
+    e.target.value = '';
+    if (!file || !editingMethod || uploadingQr || savingRef.current) return;
     const targetMethodId = editingMethod.id;
+    const reqSeq = methodSeqRef.current;
     setUploadingQr(true);
     setErrorMsg(null);
-    const res = await repo.adminUploadPaymentReceiverQr(targetMethodId, file);
+    const res = await repo.adminUploadPaymentQr(targetMethodId, file);
+    if (!isMethodScopedAsyncResultCurrent(activeMethodIdRef.current, methodSeqRef.current, targetMethodId, reqSeq)) {
+      setUploadingQr(false);
+      return;
+    }
     setUploadingQr(false);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Failed to upload QR image.');
       return;
     }
-    // Prevent race condition if user switched editing context while upload was in progress
-    if (editingMethod?.id === targetMethodId) {
-      setQrObjectKey(res.data.object_key);
-      setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
-    }
+    setQrObjectKey(res.data.object_key);
+    setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
   };
 
   const load = async () => {
@@ -626,14 +711,23 @@ export const AdminSettingsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    methodSeqRef.current += 1;
+    activeMethodIdRef.current = null;
+    setEditingMethod(null);
+    setDestinationAccount('');
+    setQrObjectKey('');
     if (session?.role === 'FOUNDER_ADMIN') {
-      load();
+      void load();
     } else {
+      setMethods([]);
       setLoading(false);
     }
-  }, [repo, session]);
+  }, [repo, session?.user_id, session?.role, session?.mfa_verified]);
 
   const beginEditMethod = (m: PaymentMethodAdminConfig) => {
+    if (!canSwitchEditingMethod(uploadingQr, saving)) return;
+    methodSeqRef.current += 1;
+    activeMethodIdRef.current = m.id;
     setEditingMethod(m);
     setAccountType(m.account_type ?? (m.id === 'pathao_pay_qr' ? 'PAYMENT_GATEWAY_QR' : 'MERCHANT'));
     setDestinationAccount(m.destination_account ?? '');
@@ -647,12 +741,16 @@ export const AdminSettingsPage: React.FC = () => {
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingMethod) return;
+    if (!editingMethod || savingRef.current || uploadingQr) return;
+    const targetMethodId = editingMethod.id;
+    const targetLabel = editingMethod.label_en;
+    const reqSeq = methodSeqRef.current;
+    savingRef.current = true;
     setSaving(true);
     setErrorMsg(null);
     setStatusMsg(null);
     const res = await repo.adminConfigurePaymentMethod({
-      method_id: editingMethod.id,
+      method_id: targetMethodId,
       account_type: accountType,
       destination_account: destinationAccount.trim(),
       account_hint_en: editingMethod.account_hint_en,
@@ -663,13 +761,18 @@ export const AdminSettingsPage: React.FC = () => {
       founder_terms_confirmed: termsConfirmed,
       enabled: editingMethod.enabled,
     });
+    savingRef.current = false;
+    if (!isMethodScopedAsyncResultCurrent(activeMethodIdRef.current, methodSeqRef.current, targetMethodId, reqSeq)) {
+      setSaving(false);
+      return;
+    }
     setSaving(false);
     if (res.error) {
       setErrorMsg(res.error.message);
       return;
     }
-    setStatusMsg(`Saved protected receiver configuration for ${editingMethod.label_en}.`);
-    setEditingMethod(null);
+    setStatusMsg(`Saved protected receiver configuration for ${targetLabel}.`);
+    closeEditor();
     await load();
   };
 
@@ -693,7 +796,12 @@ export const AdminSettingsPage: React.FC = () => {
                   <p className="font-semibold text-sm text-[var(--text-primary)]">
                     Configure Protected Receiver: {editingMethod.label_en}
                   </p>
-                  <button type="button" onClick={() => setEditingMethod(null)} className="text-[var(--text-muted)]">
+                  <button
+                    type="button"
+                    disabled={!canSwitchEditingMethod(uploadingQr, saving)}
+                    onClick={closeEditor}
+                    className="text-[var(--text-muted)] disabled:opacity-50"
+                  >
                     {t.common.cancel}
                   </button>
                 </div>
@@ -812,8 +920,9 @@ export const AdminSettingsPage: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
+                        disabled={!canSwitchEditingMethod(uploadingQr, saving)}
                         onClick={() => beginEditMethod(m)}
-                        className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs hover:border-[#C6A66D]"
+                        className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs hover:border-[#C6A66D] disabled:opacity-50"
                       >
                         Configure
                       </button>

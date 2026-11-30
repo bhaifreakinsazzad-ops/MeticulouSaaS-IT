@@ -202,6 +202,7 @@ export interface IRepository {
   ): Promise<ResultEnvelope<SubscriptionRecord>>;
   adminListRateDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>>;
+  /** @deprecated Compatibility alias — use adminListRateDrafts() */
   adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
@@ -211,6 +212,7 @@ export interface IRepository {
     file: File,
   ): Promise<ResultEnvelope<{ object_key: string; file_name: string }>>;
   adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>>;
+  /** @deprecated Compatibility alias — use adminUploadPaymentQr() */
   adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>>;
   adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>>;
   adminReplySupportThread(threadId: string, body: string): Promise<ResultEnvelope<SupportThreadRecord>>;

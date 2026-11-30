@@ -541,6 +541,7 @@ export interface AdminRateDraftInput {
   scope_en?: string;
   scope_bn?: string;
   draftBn?: boolean;
+  expected_price_version?: string;
 }
 
 export interface AdminServiceDraftInput {
