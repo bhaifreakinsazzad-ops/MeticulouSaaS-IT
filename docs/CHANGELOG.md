@@ -1,5 +1,14 @@
 # Changelog — MeticulouSaaS IT
 
+## [UNI-01 — Baseline Recovery, Fail-Closed Governance, Migration 0012 & Unified Discovery] (2026-11-30)
+Built forward-only on `main` (`6921ec7`) and integration branch `feat/uni01-unified-mvp` under CIO Master Execution Directive V11.0.
+
+### Fixed & Hardened
+- **UNI-00 Baseline Recovery (`6921ec7`)**: Consolidated duplicate `PAYMENT_QR` key in `src/domain/validation.ts`, restoring strict `tsc --noEmit` compilation on `main`.
+- **UNI-06 Fail-Closed Founder Governance (`ea34ce8`)**: Wired `resolveFounderRateDraftState`, `groupFounderDraftsByCategory` (with explicit `unknown[]` bucket), `fetchSeqRef` stale-request invalidation, integrity lock, and `expected_price_version` OCC into `AdminPricesPage` (removing public fallback); wired `isMethodScopedAsyncResultCurrent`, `canSwitchEditingMethod`, and `methodSeqRef` into `AdminSettingsPage`; consolidated `adminListRateDrafts()` and `adminUploadPaymentQr()`.
+- **UNI-07 / UNI-08 Migration `0012` & Exact Renewal (`3a5347d`)**: Added `0012_uni01_qr_binding_and_price_occ.sql` enforcing method-scoped QR keys (`payment-qr/<method_id>-...`), cross-method QR binding rejection, and `p_expected_price_version` OCC; strengthened `scripts/e2e-integration.ts` to assert exact `FIXED_30_DAYS` renewal intervals.
+- **UNI-02 / UNI-03 / UNI-04 / UNI-05 Unified Capabilities (`7e79558`)**: Added canonical `SolutionFinder` (`src/domain/solutionFinder.ts`, `SolutionFinder.tsx`) on `HomePage` & `SearchPage`, department-scoped brief fields in `QuoteNewPage`, `FOUNDER_DELIVERY_QA_ITEMS` in `AdminDeliveriesPage`, and project brief/scope summary in `OrderDetail.tsx`.
+
 ## [AG-04 — Final MVP Completion, Acceptance Traceability, Payment QR Hardening & Staging Audit] (2026-11-30)
 Built forward-only on branch `feat/ag03-complete-mvp-release` under CIO Master Execution Directive V8.0.
 
