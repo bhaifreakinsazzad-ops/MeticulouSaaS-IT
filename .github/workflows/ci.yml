@@ -105,20 +105,29 @@ jobs:
       - name: Serve & verify live Edge Functions (catalog-import & private-file-access)
         run: |
           eval "$(supabase status -o env)"
-          supabase functions serve --no-verify-jwt --env-file <(printf "ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n") &
+          printf "APP_URL=http://localhost:3000\nALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n" > /tmp/edge.env
+          supabase functions serve --no-verify-jwt --env-file /tmp/edge.env > /tmp/edge_serve.log 2>&1 &
           FN_PID=$!
-          trap "kill $FN_PID 2>/dev/null || true" EXIT
-          for i in $(seq 1 30); do
-            if curl -s -o /dev/null "${API_URL}/functions/v1/catalog-import"; then
+          trap "kill $FN_PID 2>/dev/null || true; rm -f /tmp/edge.env" EXIT
+          READY=0
+          for i in $(seq 1 45); do
+            CODE="$(curl -s -o /dev/null -w '%{http_code}' "${API_URL}/functions/v1/catalog-import" || true)"
+            if [ "$CODE" = "405" ]; then
+              READY=1
               break
             fi
             sleep 1
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "Edge functions failed to become ready (last HTTP $CODE)"
+            cat /tmp/edge_serve.log || true
+            exit 1
+          fi
           SUPABASE_URL="$API_URL" \
           SUPABASE_ANON_KEY="$ANON_KEY" \
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           EDGE_TEST_ORIGIN="http://localhost:3000" \
-          npm run test:edge
+          npm run test:edge || { cat /tmp/edge_serve.log || true; exit 1; }
 
   browser-e2e:
     name: Real Browser E2E, Performance, Accessibility, Responsive Layout & PWA Verification
