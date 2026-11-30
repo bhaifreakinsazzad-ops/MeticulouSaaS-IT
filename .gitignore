@@ -14,4 +14,3 @@ test-results/
 .vercel/
 supabase/.temp/
 package-lock.json
-.env*

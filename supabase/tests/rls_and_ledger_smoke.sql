@@ -56,6 +56,16 @@ BEGIN
   IF NOT v_denied THEN
     RAISE EXCEPTION 'anon must not read payment_method_secrets';
   END IF;
+
+  v_denied := false;
+  BEGIN
+    PERFORM count(*) FROM public.rate_options;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'anon must not read raw rate_options table directly (must read rate_options_public_view)';
+  END IF;
 END $$;
 
 RESET ROLE;
