@@ -69,8 +69,8 @@ DECLARE
 BEGIN
   INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
   VALUES
-    (v_founder_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-founder@example.invalid', crypt('SmokePass!123', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
-    (v_customer_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-customer@example.invalid', crypt('SmokePass!123', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
+    (v_founder_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-founder@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
+    (v_customer_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-customer@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
   ON CONFLICT (id) DO NOTHING;
 
   UPDATE public.founder_roles SET active = false WHERE active = true AND user_id <> v_founder_id;
@@ -184,7 +184,7 @@ BEGIN
 
   SELECT id INTO v_sub_id
   FROM public.subscriptions
-  WHERE origin_order_id = current_setting('msit.smoke_order_id')::uuid;
+  WHERE linked_order_id = current_setting('msit.smoke_order_id')::uuid;
   IF v_sub_id IS NULL THEN
     RAISE EXCEPTION 'Verified subscription order must provision a subscription row';
   END IF;
