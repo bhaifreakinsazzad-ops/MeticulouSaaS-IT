@@ -68,7 +68,20 @@ jobs:
       - name: Start local disposable Supabase stack (with Auth, Storage & Edge Runtime enabled)
         run: |
           supabase start --exclude realtime,imgproxy,inbucket,studio,logflare,vector,supavisor
+
+      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0009)
+        run: |
+          mkdir -p /tmp/msit_migs_06_09
+          mv supabase/migrations/0006_*.sql supabase/migrations/0007_*.sql supabase/migrations/0008_*.sql supabase/migrations/0009_*.sql /tmp/msit_migs_06_09/
           supabase db reset
+          mv /tmp/msit_migs_06_09/*.sql supabase/migrations/
+          rmdir /tmp/msit_migs_06_09
+          supabase migration up
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
+
+      - name: Reset to fresh 0001-0009 install
+        run: supabase db reset
 
       - name: Verify repeated seed.sql idempotency
         run: |
@@ -81,34 +94,6 @@ jobs:
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
 
-      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0009)
-        run: |
-          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
-          BASE_ADMIN_URL="${DB_URL%/*}/postgres"
-          UPGRADE_DB_URL="${DB_URL%/*}/msit_upgrade_check"
-          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS msit_upgrade_check;"
-          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE msit_upgrade_check TEMPLATE template0;"
-          # Mirror minimal auth & storage schemas from default Supabase template DB for realistic upgrade validation
-          pg_dump "$DB_URL" --schema=auth --schema=storage --schema-only | psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 >/dev/null
-          for f in \
-            supabase/migrations/0001_core_identity_and_businesses.sql \
-            supabase/migrations/0002_catalog_versioning_and_imports.sql \
-            supabase/migrations/0003_commerce_ledger_and_subscriptions.sql \
-            supabase/migrations/0004_fulfillment_support_audit_storage.sql \
-            supabase/migrations/0005_rpc_transactions.sql \
-            supabase/seed.sql; do
-            psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" >/dev/null
-          done
-          for f in \
-            supabase/migrations/0006_commerce_financial_hardening.sql \
-            supabase/migrations/0007_rls_privileges_and_storage_hardening.sql \
-            supabase/migrations/0008_atomic_idempotency_pricing_allocations.sql \
-            supabase/migrations/0009_rls_storage_and_receiver_hardening.sql; do
-            psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" >/dev/null
-          done
-          psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
-          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS msit_upgrade_check;"
-
       - name: Run multi-connection PostgreSQL concurrency test suite
         run: |
           eval "$(supabase status -o env)"
@@ -120,15 +105,29 @@ jobs:
       - name: Serve & verify live Edge Functions (catalog-import & private-file-access)
         run: |
           eval "$(supabase status -o env)"
-          supabase functions serve --no-verify-jwt --env-file <(printf "ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n") &
+          printf "APP_URL=http://localhost:3000\nALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n" > /tmp/edge.env
+          supabase functions serve --no-verify-jwt --env-file /tmp/edge.env > /tmp/edge_serve.log 2>&1 &
           FN_PID=$!
-          sleep 5
+          trap "kill $FN_PID 2>/dev/null || true; rm -f /tmp/edge.env" EXIT
+          READY=0
+          for i in $(seq 1 45); do
+            CODE="$(curl -s -o /dev/null -w '%{http_code}' "${API_URL}/functions/v1/catalog-import" || true)"
+            if [ "$CODE" = "405" ]; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Edge functions failed to become ready (last HTTP $CODE)"
+            cat /tmp/edge_serve.log || true
+            exit 1
+          fi
           SUPABASE_URL="$API_URL" \
           SUPABASE_ANON_KEY="$ANON_KEY" \
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           EDGE_TEST_ORIGIN="http://localhost:3000" \
-          npm run test:edge
-          kill $FN_PID || true
+          npm run test:edge || { cat /tmp/edge_serve.log || true; exit 1; }
 
   browser-e2e:
     name: Real Browser E2E, Performance, Accessibility, Responsive Layout & PWA Verification
@@ -160,9 +159,14 @@ jobs:
           npm run build
           npx vite preview --port 3000 --host 127.0.0.1 &
           SERVER_PID=$!
-          sleep 3
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null "http://127.0.0.1:3000/"; then
+              break
+            fi
+            sleep 1
+          done
           npm run test:e2e
-          kill $SERVER_PID || true
 
       - name: Upload browser E2E visual & performance artifacts
         if: always()

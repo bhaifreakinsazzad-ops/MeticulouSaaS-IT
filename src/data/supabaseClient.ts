@@ -3,9 +3,25 @@ import type { AuthCapabilities } from '../domain/types';
 
 function readEnv(key: string): string {
   try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    if (metaEnv && typeof metaEnv[key] === 'string') {
-      return metaEnv[key]!.trim();
+    let val: string | undefined;
+    switch (key) {
+      case 'VITE_SUPABASE_URL':
+        val = import.meta.env?.VITE_SUPABASE_URL;
+        break;
+      case 'VITE_SUPABASE_ANON_KEY':
+        val = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+        break;
+      case 'VITE_ENABLE_GOOGLE_OAUTH':
+        val = import.meta.env?.VITE_ENABLE_GOOGLE_OAUTH;
+        break;
+      case 'VITE_ENABLE_PHONE_OTP':
+        val = import.meta.env?.VITE_ENABLE_PHONE_OTP;
+        break;
+      default:
+        val = undefined;
+    }
+    if (typeof val === 'string') {
+      return val.trim();
     }
   } catch {
     // ignore non-Vite test runtime

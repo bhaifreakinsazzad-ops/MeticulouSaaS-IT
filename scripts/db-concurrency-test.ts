@@ -18,12 +18,21 @@ const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL |
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const ALLOW_BLOCKED = process.argv.includes('--allow-blocked');
+const ALLOW_DESTRUCTIVE_TEST_DB = process.env.ALLOW_DESTRUCTIVE_TEST_DB === 'true';
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error(
     '[BLOCKED] db-concurrency-test requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY pointing to a disposable local or staging Supabase instance.',
   );
   process.exit(ALLOW_BLOCKED ? 0 : 2);
+}
+
+const isLocalDisposable = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(SUPABASE_URL);
+if (!isLocalDisposable && !ALLOW_DESTRUCTIVE_TEST_DB) {
+  console.error(
+    `[BLOCKED] Refusing to run destructive synthetic concurrency fixtures against non-local SUPABASE_URL (${SUPABASE_URL}) without ALLOW_DESTRUCTIVE_TEST_DB=true.`,
+  );
+  process.exit(2);
 }
 
 const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -62,8 +71,8 @@ async function main(): Promise<void> {
   const rateVersion = `conc-v1-${Date.now()}`;
   const { error: rateErr } = await adminClient.from('rate_options').insert({
     id: rateId,
-    parent_id: 'W03',
-    kind: 'CORE',
+    parent_id: 'P01',
+    kind: 'PLAN_TIER',
     name_en: 'Concurrency Test Fixed Rate',
     name_bn: 'কনকারেন্সি টেস্ট রেট',
     mode: 'fixed',
@@ -85,14 +94,19 @@ async function main(): Promise<void> {
   const { error: pmSecretErr } = await adminClient.from('payment_method_secrets').upsert({
     method_id: 'bkash',
     account_type: 'MERCHANT',
-    destination_account: 'MERCH-CONC-001',
-    instructions_en: 'Disposable concurrency test channel',
-    instructions_bn: 'ডিসপোজেবল টেস্ট চ্যানেল',
+    destination_account: '01711000002',
+    destination_wallet_masked: '*******0002',
+    destination_instructions_en: 'Disposable concurrency test channel',
+    destination_instructions_bn: 'ডিসপোজেবল টেস্ট চ্যানেল',
     founder_terms_confirmed: true,
     founder_confirmed_at_utc: new Date().toISOString(),
   });
   assert.equal(pmSecretErr, null, `Failed to upsert payment secret: ${pmSecretErr?.message}`);
-  await adminClient.from('payment_methods').update({ enabled: true }).eq('id', 'bkash');
+  const { error: pmEnableErr } = await adminClient
+    .from('payment_method_configs')
+    .update({ enabled: true })
+    .eq('id', 'bkash');
+  assert.equal(pmEnableErr, null, `Failed to enable bkash config: ${pmEnableErr?.message}`);
 
   // 1. Concurrent rpc_create_order with identical idempotency key across two connections
   const idemOrderKey = `${runId}-order-idem`;
@@ -101,7 +115,7 @@ async function main(): Promise<void> {
       {
         item_id: '1',
         rate_id: rateId,
-        parent_id: 'W03',
+        parent_id: 'P01',
         requested_qty: 1,
         addons: [],
         snapshot_price_version: rateVersion,
@@ -137,15 +151,51 @@ async function main(): Promise<void> {
   assert.equal(orderCount, 1, `Expected exact 1 order row under concurrent idempotency race, found ${orderCount}`);
   console.log(`[PASS] Concurrent rpc_create_order atomic idempotency verified (1 order row: ${id1})`);
 
-  // 2. Concurrent rpc_submit_payment with cross-format duplicate TrxID across connections
+  // 2. Concurrent rpc_submit_payment with identical idempotency key -> exact 1 payment row
   const baseRef = `CONCREF${Date.now().toString().slice(-6)}`;
+  const idemPayKey = `${runId}-pay-idem`;
   const [p1, p2] = await Promise.all([
+    cust1.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: baseRef,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: idemPayKey,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+    cust2.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: baseRef,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: idemPayKey,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+  ]);
+
+  assert.equal(p1.error, null, `Concurrent payment 1 failed: ${p1.error?.message}`);
+  assert.equal(p2.error, null, `Concurrent payment 2 failed: ${p2.error?.message}`);
+  const payId1 = (p1.data as { id: string }).id;
+  const payId2 = (p2.data as { id: string }).id;
+  assert.equal(payId1, payId2, 'Concurrent identical payment idempotency keys must return the same payment ID');
+
+  // 3. Permanent normalized duplicate-reference lock blocks cross-format replays concurrently
+  await adminClient.from('verified_payment_references').insert({
+    method_id: 'bkash',
+    reference_normalized: baseRef,
+    payment_id: payId1,
+    order_id: id1,
+  });
+
+  const [d1, d2] = await Promise.all([
     cust1.rpc('rpc_submit_payment', {
       p_order_id: id1,
       p_method_id: 'bkash',
       p_reference_raw: `${baseRef.slice(0, 7)}-${baseRef.slice(7)}`,
       p_submitted_amount_minor: 150000,
-      p_idempotency_key: `${runId}-pay-1`,
+      p_idempotency_key: `${runId}-dup-1`,
       p_proof_object_key: null,
       p_proof_file_name: null,
     }),
@@ -154,20 +204,18 @@ async function main(): Promise<void> {
       p_method_id: 'bkash',
       p_reference_raw: `  ${baseRef.toLowerCase()}  `,
       p_submitted_amount_minor: 150000,
-      p_idempotency_key: `${runId}-pay-2`,
+      p_idempotency_key: `${runId}-dup-2`,
       p_proof_object_key: null,
       p_proof_file_name: null,
     }),
   ]);
 
-  const paySuccesses = [p1, p2].filter((r) => !r.error);
-  const payFailures = [p1, p2].filter((r) => Boolean(r.error));
-  assert.equal(paySuccesses.length, 1, `Expected exactly 1 payment submission to win duplicate-reference race; got ${paySuccesses.length}`);
-  assert.equal(payFailures.length, 1, 'Expected losing duplicate-reference submission to fail cleanly');
-  console.log(`[PASS] Concurrent duplicate payment reference serialized cleanly (winner=${(paySuccesses[0].data as { id: string }).id})`);
+  assert.ok(d1.error && d1.error.message.includes('DUPLICATE_REFERENCE'), `Expected DUPLICATE_REFERENCE for d1, got: ${d1.error?.message}`);
+  assert.ok(d2.error && d2.error.message.includes('DUPLICATE_REFERENCE'), `Expected DUPLICATE_REFERENCE for d2, got: ${d2.error?.message}`);
+  console.log(`[PASS] Concurrent payment idempotency & permanent duplicate-reference lock verified (payment=${payId1})`);
 
   // Cleanup disposable records so staging DB stays tidy
-  await adminClient.from('payment_methods').update({ enabled: false }).eq('id', 'bkash');
+  await adminClient.from('payment_method_configs').update({ enabled: false }).eq('id', 'bkash');
   await adminClient.from('rate_options').delete().eq('id', rateId);
   console.log('[PASS] C7 multi-connection concurrency test completed cleanly.');
 }

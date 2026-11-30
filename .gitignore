@@ -4,10 +4,13 @@ dist/
 coverage/
 .DS_Store
 *.log
+*.bak
 .env*
 !.env.example
 private/
 dev-dist/
 .playwright-cli/
 test-results/
-
+.vercel/
+supabase/.temp/
+package-lock.json
