@@ -68,6 +68,7 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
       price_minor: null,
       active: false,
       source_release_status: 'PILOT_GATE',
+      expected_price_version: 'v1',
     }),
     realRepository.getOrderPaymentInstructions('ord-1'),
     realRepository.adminListPaymentMethodConfigs(),

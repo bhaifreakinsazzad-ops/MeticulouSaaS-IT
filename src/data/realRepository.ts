@@ -1,5 +1,5 @@
 import { calculateAuthoritativePricing, type CatalogLookup } from '../domain/pricing';
-import { validatePrivateUploadFile } from '../domain/validation';
+import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -1128,6 +1128,9 @@ export class RealRepository implements IRepository {
   async adminUpdateRateDraft(input: AdminRateDraftInput) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<RateOptionDTO>();
+    if (!input.expected_price_version || !input.expected_price_version.trim()) {
+      return fail<RateOptionDTO>('VALIDATION', 'expected_price_version is required for founder rate updates.');
+    }
     const { data, error } = await client.rpc('rpc_admin_upsert_rate_draft', {
       p_rate_id: input.rate_id,
       p_price_minor: input.price_minor,
@@ -1136,7 +1139,7 @@ export class RealRepository implements IRepository {
       p_scope_en: input.scope_en ?? null,
       p_scope_bn: input.scope_bn ?? null,
       p_draft_bn: input.draftBn ?? null,
-      p_expected_price_version: input.expected_price_version ?? null,
+      p_expected_price_version: input.expected_price_version,
     });
     if (error || !data) return mapSupabaseError<RateOptionDTO>(error, 'Failed to update rate.');
     return ok(data as RateOptionDTO);
@@ -1213,6 +1216,9 @@ export class RealRepository implements IRepository {
     }
     const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return fail('VALIDATION', check.error, check.errorBn);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const magic = validateQrImageMagicBytes(bytes, file.type);
+    if (magic.ok === false) return fail('VALIDATION', magic.error, magic.errorBn);
 
     if (typeof crypto === 'undefined' || typeof crypto.randomUUID !== 'function') {
       return fail('VALIDATION', 'Cryptographic UUID generator is required for private QR uploads.');

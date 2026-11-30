@@ -8,7 +8,7 @@ import {
   normalizePaymentReference,
   reconcileLedgerTotals,
 } from '../domain/stateMachines';
-import { validatePrivateUploadFile } from '../domain/validation';
+import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -2126,10 +2126,13 @@ export class MockRepository implements IRepository {
       this.demoRates,
       this.demoPlans,
     ];
+    if (!input.expected_price_version || !input.expected_price_version.trim()) {
+      return err('VALIDATION', 'expected_price_version is required for founder rate updates.');
+    }
     for (const list of collections) {
       const target = list.find((r) => r.id === input.rate_id);
       if (target) {
-        if (input.expected_price_version !== undefined && target.price_version !== input.expected_price_version) {
+        if (target.price_version !== input.expected_price_version) {
           return err(
             'CONFLICT',
             `Rate draft ${target.id} was modified concurrently (expected ${input.expected_price_version}, current ${target.price_version}). Reload and retry.`,
@@ -2213,6 +2216,9 @@ export class MockRepository implements IRepository {
     if (!this.isOnlineProvider()) return err('OFFLINE', 'Upload requires internet connectivity.', 'ইন্টারনেট সংযোগ প্রয়োজন।');
     const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
     if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const magic = validateQrImageMagicBytes(bytes, file.type);
+    if (magic.ok === false) return err('VALIDATION', magic.error, magic.errorBn);
     const nonce =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()

@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0013 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0014 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -24,7 +24,16 @@ test('All forward-only SQL migrations 0001 through 0013 exist in monotonic seque
     '0011_public_catalog_security_boundary.sql',
     '0012_uni01_qr_binding_and_price_occ.sql',
     '0013_uni02_trusted_qr_and_occ.sql',
+    '0014_uni03_strict_qr_and_occ.sql',
   ]);
+});
+
+test('Migration 0014 enforces fail-closed QR storage metadata and mandatory expected_price_version OCC', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0014_uni03_strict_qr_and_occ.sql'), 'utf8');
+  assert.ok(sql.includes("IF v_qr_mime NOT IN ('image/png', 'image/jpeg', 'image/webp')"));
+  assert.ok(sql.includes("IF v_qr_size <= 0 OR v_qr_size > 5242880"));
+  assert.ok(sql.includes("VALIDATION: expected_price_version is required for founder rate updates."));
+  assert.equal(sql.includes("GREATEST(v_qr_size, 1)"), false);
 });
 
 test('Migration 0013 validates real storage.objects QR metadata and advances price_version on draft_bn', () => {

@@ -187,3 +187,78 @@ export function validatePrivateUploadFile(
 
   return { ok: true, safeFileName: safeBase || `upload${ext}` };
 }
+
+export function validateQrImageMagicBytes(
+  bytes: Uint8Array,
+  declaredMime?: string,
+): { ok: true; detectedMime: 'image/png' | 'image/jpeg' | 'image/webp' } | { ok: false; error: string; errorBn: string } {
+  const maxBytes = UPLOAD_RULES.PAYMENT_QR.maxBytes;
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+    return {
+      ok: false,
+      error: 'QR image must be between 1 byte and 5 MB.',
+      errorBn: 'কিউআর ছবির আকার ১ বাইট থেকে ৫ MB-এর মধ্যে হতে হবে।',
+    };
+  }
+
+  let detectedMime: 'image/png' | 'image/jpeg' | 'image/webp' | null = null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    detectedMime = 'image/png';
+  } else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    // JPEG: FF D8 FF
+    detectedMime = 'image/jpeg';
+  } else if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    // WEBP: RIFF....WEBP
+    detectedMime = 'image/webp';
+  }
+
+  if (!detectedMime) {
+    return {
+      ok: false,
+      error: 'Invalid QR image binary header. Only genuine PNG, JPEG, or WEBP images are allowed.',
+      errorBn: 'অবৈধ কিউআর ইমেজ ফাইল। শুধুমাত্র প্রকৃত PNG, JPEG বা WEBP ছবি অনুমোদিত।',
+    };
+  }
+
+  const normalizedDeclared = (declaredMime || '').trim().toLowerCase();
+  if (normalizedDeclared && normalizedDeclared !== detectedMime) {
+    return {
+      ok: false,
+      error: `QR file content (${detectedMime}) does not match declared MIME type (${normalizedDeclared}).`,
+      errorBn: `কিউআর ফাইলের প্রকৃত ধরন (${detectedMime}) ঘোষিত MIME ধরনের সাথে মিলছে না।`,
+    };
+  }
+
+  return { ok: true, detectedMime };
+}
+
+export function canSubmitQuoteRequest(opts: {
+  submitting: boolean;
+  isOnline: boolean;
+  cartLength: number;
+  briefNotes: string;
+}): boolean {
+  if (opts.submitting || !opts.isOnline) return false;
+  return opts.cartLength > 0 || opts.briefNotes.trim().length >= 5;
+}

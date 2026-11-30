@@ -706,10 +706,11 @@ export const AdminDeliveriesPage: React.FC = () => {
     contextKey: string;
   } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [fileSelectionSeq, setFileSelectionSeq] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const deliveryContextKey = `${session?.user_id ?? ''}|${selectedOrderId}|${versionLabel.trim()}|${deliveryFile ? `${deliveryFile.name}:${deliveryFile.size}:${deliveryFile.lastModified}` : fileName.trim()}|${notes.trim()}`;
+  const deliveryContextKey = `${session?.user_id ?? ''}|${selectedOrderId}|${versionLabel.trim()}|${fileSelectionSeq}|${deliveryFile ? `${deliveryFile.name}:${deliveryFile.size}:${deliveryFile.lastModified}` : fileName.trim()}|${notes.trim()}`;
 
   useEffect(() => {
     setQaChecks(createInitialQaState());
@@ -749,6 +750,7 @@ export const AdminDeliveriesPage: React.FC = () => {
     }
     setDeliveryFile(f);
     setFileName(validation.safeFileName);
+    setFileSelectionSeq((s) => s + 1);
   };
 
   const handleRequestPublish = (e: React.FormEvent) => {
