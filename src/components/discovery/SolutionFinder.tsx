@@ -250,6 +250,7 @@ export const SolutionFinder: React.FC = () => {
             </span>
             <AppLink
               to={quoteHref}
+              data-testid="solution-finder-quote-cta"
               className="font-semibold text-[#C6A66D] hover:underline whitespace-nowrap"
             >
               {locale === 'bn' ? 'কোটেশন অনুরোধ →' : 'Request Scoped Quote →'}

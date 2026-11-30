@@ -511,14 +511,25 @@ async function runModeC(): Promise<void> {
     assert.ok(bootCheck.overflowPx <= 1, `Horizontal overflow on Mode C home: ${bootCheck.overflowPx}px`);
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-home.png')}`);
 
-    // Verify Solution Finder -> canonical /quotes/new continuity
+    // Verify Solution Finder -> canonical /quotes/new continuity via scoped CTA click
     const finderQuotePath = await waitFor(() => {
       return evalJson<{ href: string | null }>(`
-        const link = Array.from(document.querySelectorAll('a')).find((a) => (a.getAttribute('href') || '').startsWith('/quotes/new'));
-        return link ? { href: link.getAttribute('href') } : null;
+        const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
+        if (!link) return null;
+        const href = link.getAttribute('href') || '';
+        return href.startsWith('/quotes/new') ? { href } : null;
       `);
-    }, 8000, 'Solution Finder /quotes/new link');
+    }, 8000, 'Solution Finder /quotes/new CTA');
     assert.ok(finderQuotePath.href && finderQuotePath.href.startsWith('/quotes/new?objective='), `Unexpected finder quote href: ${finderQuotePath.href}`);
+    evalJson(`
+      const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
+      link.click();
+      return true;
+    `);
+    await waitFor(() => {
+      const p = evalJson<{ path: string }>('return { path: window.location.pathname };').path;
+      return p === '/quotes/new' ? p : null;
+    }, 8000, 'Navigation to /quotes/new from Solution Finder CTA click');
 
     pw('goto', `${BASE_URL}/login`);
     const loginForm = await waitFor(() => {
@@ -562,7 +573,7 @@ async function runModeC(): Promise<void> {
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-customer-orders.png')}`);
 
     // Verify OrderDetail structured brief & scope card
-    pw('goto', `${BASE_URL}/app/orders/${orderRow!.id}`);
+    pw('goto', `${BASE_URL}/app/orders/${orderId}`);
     await waitFor(() => {
       const txt = evalJson<{ txt: string }>('return { txt: document.body.innerText };').txt;
       return txt.includes(orderCode) && (txt.includes('Project Brief & Purchased Scope') || txt.includes('প্রজেক্ট ব্রিফ ও স্কোপ'))
@@ -570,7 +581,15 @@ async function runModeC(): Promise<void> {
         : null;
     }, 10000, `Customer A order detail ${orderCode} structured brief card`);
 
-    // Verify authenticated Finder -> Quote Desk UI submission
+    // Verify authenticated Finder -> Quote Desk UI submission via real button click & DB assertion
+    const uniqueUiBrief = `Mode C browser UI structured quote ${runId}`;
+    const { data: preQuotes } = await adminClient
+      .from('quotes')
+      .select('id')
+      .eq('owner_id', custA.userId)
+      .ilike('brief_notes', `%${uniqueUiBrief}%`);
+    assert.equal((preQuotes ?? []).length, 0, 'Unique UI brief must not pre-exist before submission');
+
     pw('goto', `${BASE_URL}${finderQuotePath.href}`);
     await waitFor(() => {
       const hasBrief = evalJson<{ ok: boolean }>(`
@@ -583,33 +602,72 @@ async function runModeC(): Promise<void> {
     evalJson(`
       const ta = document.querySelector('#quote-brief');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-      setter?.call(ta, 'Mode C browser UI structured quote request from Solution Finder.');
+      setter?.call(ta, ${JSON.stringify(uniqueUiBrief)});
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       ta.dispatchEvent(new Event('change', { bubbles: true }));
-      ta.closest('form')?.requestSubmit();
+      return true;
+    `);
+    const submitBtnCheck = await waitFor(() => {
+      return evalJson<{ ready: boolean }>(`
+        const btn = document.querySelector('form button[type="submit"]');
+        return btn && !btn.disabled ? { ready: true } : null;
+      `);
+    }, 5000, 'Enabled quote submit button for empty-cart brief');
+    assert.equal(submitBtnCheck.ready, true, 'Submit button must be enabled when brief >= 5 chars');
+    evalJson(`
+      const btn = document.querySelector('form button[type="submit"]');
+      btn.click();
       return true;
     `);
     await waitFor(() => {
       const txt = evalJson<{ txt: string }>('return { txt: document.body.innerText };').txt;
-      return txt.includes('QT-') ? txt : null;
-    }, 10000, 'Submitted UI quote rendered in /quotes/new');
+      return txt.includes(uniqueUiBrief) ? txt : null;
+    }, 10000, 'Submitted unique UI quote rendered in /quotes/new');
 
-    // Verify PWA Cache Storage does not cache private Supabase API/Storage responses
-    const cacheAudit = await evalJson<{ leakedKeys: string[] }>(`
-      if (!('caches' in window)) return { leakedKeys: [] };
-      const names = await caches.keys();
-      const leaked = [];
-      for (const name of names) {
-        const cache = await caches.open(name);
-        const reqs = await cache.keys();
-        for (const r of reqs) {
-          if (r.url.includes('/rest/v1/') || r.url.includes('/auth/v1/') || r.url.includes('msit-private') || r.url.includes('payment-qr')) {
-            leaked.push(r.url);
-          }
-        }
+    const { data: persistedUiQuotes, error: uiQtErr } = await adminClient
+      .from('quotes')
+      .select('id, owner_id, state, brief_notes')
+      .eq('owner_id', custA.userId)
+      .ilike('brief_notes', `%${uniqueUiBrief}%`);
+    assert.equal(uiQtErr, null);
+    assert.equal((persistedUiQuotes ?? []).length, 1, 'Expected exactly 1 new persisted quote from UI');
+    assert.equal(persistedUiQuotes![0].state, 'REQUESTED');
+    assert.ok(persistedUiQuotes![0].brief_notes.includes('Objective:'), 'Persisted brief must retain Finder objective');
+
+    // Verify PWA Cache Storage asynchronously without caching private Supabase API/Storage responses
+    evalJson(`
+      window.__msitCacheAudit = { done: false, supported: 'caches' in window, leakedKeys: [], error: null };
+      if (!('caches' in window)) {
+        window.__msitCacheAudit.done = true;
+        return true;
       }
-      return { leakedKeys: leaked };
+      (async () => {
+        try {
+          const names = await caches.keys();
+          const leaked = [];
+          for (const name of names) {
+            const cache = await caches.open(name);
+            const reqs = await cache.keys();
+            for (const r of reqs) {
+              if (r.url.includes('/rest/v1/') || r.url.includes('/auth/v1/') || r.url.includes('msit-private') || r.url.includes('payment-qr')) {
+                leaked.push(r.url);
+              }
+            }
+          }
+          window.__msitCacheAudit = { done: true, supported: true, leakedKeys: leaked, error: null };
+        } catch (err) {
+          window.__msitCacheAudit = { done: true, supported: true, leakedKeys: [], error: String(err) };
+        }
+      })();
+      return true;
     `);
+    const cacheAudit = await waitFor(() => {
+      const state = evalJson<{ done: boolean; supported: boolean; leakedKeys: string[]; error: string | null }>(
+        'return window.__msitCacheAudit || { done: false, supported: false, leakedKeys: [], error: null };',
+      );
+      return state.done ? state : null;
+    }, 8000, 'Async PWA Cache Storage audit');
+    assert.equal(cacheAudit.error, null, `PWA cache audit threw error: ${cacheAudit.error}`);
     assert.deepEqual(cacheAudit.leakedKeys, [], 'PWA Cache Storage must never cache private Supabase API or Storage URLs');
 
     pw('goto', `${BASE_URL}/admin`);
