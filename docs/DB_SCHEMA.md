@@ -14,6 +14,7 @@
 11. `0011_published_rate_options_projection.sql` *(AG-03)*
 12. `0012_uni01_qr_binding_and_price_occ.sql` *(UNI-01 — method-scoped QR binding & `p_expected_price_version` OCC)*
 13. `0013_uni02_trusted_qr_and_occ.sql` *(UNI-02 — real `storage.objects` MIME/size validation & `draft_bn` OCC)*
+14. `0014_uni03_strict_qr_and_occ.sql` *(UNI-03 — fail-closed QR metadata & mandatory `expected_price_version` OCC)*
 
 ## Logical Entity Summary (41 RLS-Enabled Tables + 3 Public/Authorized Views)
 

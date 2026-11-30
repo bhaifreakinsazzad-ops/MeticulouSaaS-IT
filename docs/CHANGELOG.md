@@ -1,5 +1,13 @@
 # Changelog — MeticulouSaaS IT
 
+## [UNI-03 — CI Recovery, Quote Conversion, QR Magic-Byte Validation & Migration 0014] (2026-11-30)
+Built forward-only on `feat/uni03-final-mvp-recovery` (from `main` @ `9fb9ded`) under CIO Master Execution Directive V13.0.
+
+### Fixed & Hardened
+- **UNI3.1 / UNI3.3 CI & Browser Test Integrity (`d5975c1`)**: Fixed undefined `orderRow` -> `orderId` in `scripts/e2e-integration.ts`; scoped Solution Finder CTA (`data-testid="solution-finder-quote-cta"`), replaced `requestSubmit()` with real submit button click + unique `runId` DB assertion, and fixed async PWA Cache Storage audit.
+- **UNI3.2 Quote Conversion & Guest Continuity**: Added shared `canSubmitQuoteRequest` helper fixing empty-cart submit button state in `QuoteNewPage.tsx`, validated URL query params, and added `sessionStorage` guest draft continuity cleared on login/submit.
+- **UNI3.4 / UNI3.5 Migration `0014` & Binary QR Validation**: Added `validateQrImageMagicBytes` (PNG/JPEG/WEBP header checks), `AdminSettingsPage` local QR preview, `fileSelectionSeq` QA context guard, and forward-only `0014_uni03_strict_qr_and_occ.sql` enforcing fail-closed `storage.objects` metadata and mandatory `expected_price_version` OCC.
+
 ## [UNI-02 — Security Closure, Finder/Quote Continuity, QA Context & Migration 0013] (2026-11-30)
 Built forward-only on `feat/uni02-mvp-launch-closure` (from `main` @ `0cee184`) under CIO Master Execution Directive V12.0.
 
