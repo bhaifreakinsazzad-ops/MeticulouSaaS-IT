@@ -735,15 +735,21 @@ async function runModeC(): Promise<void> {
     // Complete a real guest discovery -> cart -> authentication-continuity -> checkout -> proof submission.
     pw('goto', `${BASE_URL}/services/${serviceSlug}`);
     await waitFor(() => {
-      const state = evalJson<{ rateVisible: boolean; addReady: boolean }>(`
-        const text = document.body.innerText;
+      return evalJson<boolean>(`
+        return Boolean(document.querySelector(${JSON.stringify(`[data-testid="service-rate-${fixedRateId}"]`)}));
+      `);
+    }, 10000, 'Synthetic approved service in visible storefront');
+    browserClick(`[data-testid="service-rate-${fixedRateId}"]`);
+    await waitFor(() => {
+      const state = evalJson<{ selected: boolean; addReady: boolean }>(`
+        const rate = document.querySelector(${JSON.stringify(`[data-testid="service-rate-${fixedRateId}"]`)});
         const add = document.querySelector('[data-testid="service-add-to-cart"]');
         return {
-          rateVisible: text.includes(${JSON.stringify(fixedRateId)}),
+          selected: rate?.getAttribute('aria-pressed') === 'true',
           addReady: Boolean(add) && !add.disabled,
         };
       `);
-      return state.rateVisible && state.addReady ? state : null;
+      return state.selected && state.addReady ? state : null;
     }, 10000, 'Synthetic approved service in visible storefront');
     browserFill('[data-testid="service-quantity"]', '2');
     browserClick('[data-testid="service-add-to-cart"]');
