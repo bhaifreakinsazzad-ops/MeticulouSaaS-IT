@@ -1181,6 +1181,27 @@ export class RealRepository implements IRepository {
     return ok(data as PaymentMethodAdminConfig);
   }
 
+  async adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>> {
+    if (!isOnline()) return fail<{ object_key: string }>('OFFLINE', 'Upload disabled while offline.');
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<{ object_key: string }>();
+    const sess = await this.getSession();
+    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
+      return fail<{ object_key: string }>('FORBIDDEN', 'Founder admin privileges required.');
+    }
+    const check = validatePrivateUploadFile(file, 'PROOF');
+    if (check.ok === false) return fail<{ object_key: string }>('VALIDATION', check.error, check.errorBn);
+
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase() || '.png';
+    const objectKey = `payment-qr/${methodId}-${Date.now()}${ext}`;
+    const { error } = await client.storage.from(PRIVATE_BUCKET).upload(objectKey, file, {
+      contentType: file.type || 'image/png',
+      upsert: true,
+    });
+    if (error) return mapSupabaseError<{ object_key: string }>(error, 'Payment QR upload failed.');
+    return ok({ object_key: objectKey });
+  }
+
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<PaymentMethodConfig[]>();

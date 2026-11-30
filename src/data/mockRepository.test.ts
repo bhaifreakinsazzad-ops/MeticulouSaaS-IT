@@ -474,6 +474,14 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   assert.equal(enableWithTerms.error, null);
   assert.equal(enableWithTerms.data!.enabled, true);
 
+  // Admin QR upload & format validation
+  const badQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['bad'], 'exploit.svg', { type: 'image/svg+xml' }));
+  assert.equal(badQrUpload.error?.code, 'VALIDATION');
+
+  const goodQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['valid png data'], 'bkash-qr.png', { type: 'image/png' }));
+  assert.equal(goodQrUpload.error, null);
+  assert.ok(goodQrUpload.data!.object_key.startsWith('payment-qr/bkash-'));
+
   await repo.demoSignIn('CUSTOMER');
   const instructions = await repo.getOrderPaymentInstructions(subOrder.data!.id);
   assert.equal(instructions.error, null);

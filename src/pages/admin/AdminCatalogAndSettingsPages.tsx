@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Edit3, Check } from 'lucide-react';
+import { Edit3, Check, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
@@ -565,9 +565,25 @@ export const AdminSettingsPage: React.FC = () => {
   const [instructionsBn, setInstructionsBn] = useState('');
   const [termsConfirmed, setTermsConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingQr, setUploadingQr] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editingMethod) return;
+    setUploadingQr(true);
+    setErrorMsg(null);
+    const res = await repo.adminUploadPaymentReceiverQr(editingMethod.id, file);
+    setUploadingQr(false);
+    if (res.error || !res.data) {
+      setErrorMsg(res.error?.message ?? 'Failed to upload QR image.');
+      return;
+    }
+    setQrObjectKey(res.data.object_key);
+    setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
+  };
 
   const load = async () => {
     setLoading(true);
@@ -681,13 +697,26 @@ export const AdminSettingsPage: React.FC = () => {
                   <label className="block text-[var(--text-secondary)] mb-1">
                     Private QR Storage Object Key (Optional — e.g. payment-qr/pathao.png)
                   </label>
-                  <input
-                    type="text"
-                    value={qrObjectKey}
-                    onChange={(e) => setQrObjectKey(e.target.value)}
-                    placeholder="payment-qr/method-qr.png"
-                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
-                  />
+                  <div className="flex gap-2 items-center">
+                    <input
+                      type="text"
+                      value={qrObjectKey}
+                      onChange={(e) => setQrObjectKey(e.target.value)}
+                      placeholder="payment-qr/method-qr.png"
+                      className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                    />
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 hover:border-[#C6A66D] cursor-pointer text-xs shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#C6A66D]" />
+                      <span>{uploadingQr ? 'Uploading...' : 'Upload QR'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        disabled={uploadingQr}
+                        onChange={handleQrUpload}
+                      />
+                    </label>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
