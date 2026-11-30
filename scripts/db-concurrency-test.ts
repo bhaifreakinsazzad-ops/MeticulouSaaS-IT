@@ -19,20 +19,25 @@ const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPA
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const ALLOW_BLOCKED = process.argv.includes('--allow-blocked');
 const ALLOW_DESTRUCTIVE_TEST_DB = process.env.ALLOW_DESTRUCTIVE_TEST_DB === 'true';
+const EXPECTED_PROJECT_REF = process.env.EXPECTED_SUPABASE_PROJECT_REF || '';
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error(
-    '[BLOCKED] db-concurrency-test requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY pointing to a disposable local or staging Supabase instance.',
+    '[BLOCKED] db-concurrency-test requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY pointing to a disposable local or designated synthetic Supabase instance.',
   );
   process.exit(ALLOW_BLOCKED ? 0 : 2);
 }
 
 const isLocalDisposable = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(SUPABASE_URL);
-if (!isLocalDisposable && !ALLOW_DESTRUCTIVE_TEST_DB) {
-  console.error(
-    `[BLOCKED] Refusing to run destructive synthetic concurrency fixtures against non-local SUPABASE_URL (${SUPABASE_URL}) without ALLOW_DESTRUCTIVE_TEST_DB=true.`,
-  );
-  process.exit(2);
+if (!isLocalDisposable) {
+  const hostMatch = SUPABASE_URL.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co/i);
+  const actualRef = hostMatch?.[1] ?? '';
+  if (!ALLOW_DESTRUCTIVE_TEST_DB || !EXPECTED_PROJECT_REF || actualRef !== EXPECTED_PROJECT_REF) {
+    console.error(
+      `[BLOCKED] Refusing to run destructive synthetic concurrency fixtures against non-local SUPABASE_URL (${SUPABASE_URL}) without ALLOW_DESTRUCTIVE_TEST_DB=true and matching EXPECTED_SUPABASE_PROJECT_REF.`,
+    );
+    process.exit(2);
+  }
 }
 
 const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {

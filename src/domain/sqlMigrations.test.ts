@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { scanBundleContent } from '../../scripts/verify-assets';
 
 const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
@@ -159,4 +160,34 @@ test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist
   assert.ok(catalogFn.includes("msg.includes('VALIDATION:')"), 'catalog-import must map VALIDATION errors to HTTP 400');
   assert.ok(fileFn.includes('Cache-Control'), 'private-file-access must set Cache-Control: no-store');
   assert.ok(fileFn.includes('PAYMENT_QR'), 'private-file-access must support authorized PAYMENT_QR access');
+});
+
+function makeSyntheticJwt(payload: Record<string, unknown>): string {
+  const hdr = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `${hdr}.${body}.syntheticsig123456`;
+}
+
+test('Bundle scanner rejects service_role, session, and unrecognized JWTs while allowing configured anon key', () => {
+  const configuredAnon = makeSyntheticJwt({ iss: 'supabase', role: 'anon', ref: 'local' });
+  const otherAnon = makeSyntheticJwt({ iss: 'supabase', role: 'anon', ref: 'other' });
+  const serviceRole = makeSyntheticJwt({ iss: 'supabase', role: 'service_role' });
+  const userSession = makeSyntheticJwt({ iss: 'supabase', role: 'authenticated', sub: 'user-123' });
+
+  assert.equal(
+    scanBundleContent(`const k="${configuredAnon}"`, 'app.js', { demoMode: false, expectedAnonKey: configuredAnon }).length,
+    0,
+  );
+  assert.ok(
+    scanBundleContent(`const k="${otherAnon}"`, 'app.js', { demoMode: false, expectedAnonKey: configuredAnon }).length > 0,
+  );
+  assert.ok(
+    scanBundleContent(`const k="${serviceRole}"`, 'app.js', { demoMode: false, expectedAnonKey: configuredAnon }).length > 0,
+  );
+  assert.ok(
+    scanBundleContent(`const k="${userSession}"`, 'app.js', { demoMode: false, expectedAnonKey: configuredAnon }).length > 0,
+  );
+  assert.ok(
+    scanBundleContent('const s="sb_secret_1234567890abcdef"', 'app.js', { demoMode: false }).length > 0,
+  );
 });
