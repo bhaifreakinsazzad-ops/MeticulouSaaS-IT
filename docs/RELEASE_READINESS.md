@@ -12,6 +12,8 @@ The local production-mode build, typecheck, 45 tests, catalog dry-run and asset 
 
 ## Commercial release decision
 
+**HOLD — commercial launch paused by founder direction on 30 November 2026.** Keep the existing Vercel project on `w9h-engineering`; do not transfer it to the expired Pro team or promote the candidate to production. Resume release planning only when an eligible commercial hosting plan and the remaining gates below are resolved.
+
 Both production domains returned HTTP 200 in Chromium after the project was returned to `w9h-engineering`. The founder-approved transfer of this same project to `db-x-codex` caused both domains to return `402 DEPLOYMENT_DISABLED` because that team's Pro billing status is `expired`. The project was transferred back and both domains recovered. The current team is Hobby. Supabase lists zero physical backups and PITR is disabled. The branch preview opened without sign-in. Before promotion, resolve commercial hosting billing, protected staging, founder UAT, restore readiness, approved receivers, prices, subscription terms and policy. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
 
 ## Companion UNI-02 & UNI-01 Documents

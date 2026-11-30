@@ -28,4 +28,4 @@
 ## Phase 6: Founder Operational UAT Walkthrough (20-Step Runbook)
 - [ ] Complete the 20-step Founder UAT walkthrough documented in `docs/AG04_RELEASE_REPORT.md` (Guest exploration -> Cart -> Checkout -> Order payment instructions -> Proof upload -> Founder AAL2 verification -> 1 Receipt & Ledger entry -> Deliverable upload -> Signed download -> Bounded revision request -> Subscription cycle 2 renewal -> Partial refund underfunding reconciliation -> Support thread).
 - [ ] Confirm mobile responsiveness on physical Android and iOS devices.
-- [ ] Record formal written release decision: promote to production or remain on `HOLD`.
+- [x] Founder decision on 30 November 2026: keep the existing Vercel project on `w9h-engineering` and pause commercial launch on `HOLD`. No candidate production promotion or transfer to the expired Pro team is authorized.
