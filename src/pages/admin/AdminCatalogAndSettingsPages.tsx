@@ -665,6 +665,7 @@ export const AdminSettingsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [uploadingQr, setUploadingQr] = useState(false);
   const [showAdvancedQrPath, setShowAdvancedQrPath] = useState(false);
+  const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -672,9 +673,26 @@ export const AdminSettingsPage: React.FC = () => {
   const methodSeqRef = useRef(0);
   const savingRef = useRef(false);
 
+  const revokePreview = () => {
+    setQrPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      setQrPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+    };
+  }, []);
+
   const closeEditor = () => {
     methodSeqRef.current += 1;
     activeMethodIdRef.current = null;
+    revokePreview();
     setEditingMethod(null);
     setDestinationAccount('');
     setQrObjectKey('');
@@ -698,8 +716,10 @@ export const AdminSettingsPage: React.FC = () => {
       setErrorMsg(res.error?.message ?? 'Failed to upload QR image.');
       return;
     }
+    revokePreview();
+    setQrPreviewUrl(URL.createObjectURL(file));
     setQrObjectKey(res.data.object_key);
-    setStatusMsg(`Uploaded receiver QR asset (${res.data.object_key}).`);
+    setStatusMsg(`Uploaded & validated receiver QR asset (${res.data.object_key}).`);
   };
 
   const load = async () => {
@@ -729,6 +749,7 @@ export const AdminSettingsPage: React.FC = () => {
     if (!canSwitchEditingMethod(uploadingQr, saving)) return;
     methodSeqRef.current += 1;
     activeMethodIdRef.current = m.id;
+    revokePreview();
     setEditingMethod(m);
     setAccountType(m.account_type ?? (m.id === 'pathao_pay_qr' ? 'PAYMENT_GATEWAY_QR' : 'MERCHANT'));
     setDestinationAccount(m.destination_account ?? '');
@@ -862,6 +883,21 @@ export const AdminSettingsPage: React.FC = () => {
                       {qrObjectKey ? `Linked: ${qrObjectKey}` : 'No QR image attached'}
                     </span>
                   </div>
+                  {qrPreviewUrl && (
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 flex items-center gap-3">
+                      <img
+                        src={qrPreviewUrl}
+                        alt={`QR preview for ${editingMethod.label_en}`}
+                        className="h-20 w-20 rounded border border-[var(--border-hairline)] object-contain bg-white p-1"
+                      />
+                      <div className="text-xs space-y-0.5">
+                        <p className="font-medium text-[var(--text-primary)]">Validated Local QR Preview</p>
+                        <p className="text-[var(--text-muted)]">
+                          Stored privately in msit-private; visible only to eligible unpaid orders after save.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {showAdvancedQrPath && (
                     <input
                       type="text"

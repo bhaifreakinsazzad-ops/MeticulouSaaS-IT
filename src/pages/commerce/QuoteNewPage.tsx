@@ -2,19 +2,39 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
+import { canSubmitQuoteRequest } from '../../domain/validation';
 import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
+const VALID_FINDER_OBJECTIVES = new Set([
+  'LAUNCH_PRESENCE',
+  'SCALE_COMMERCE',
+  'AUTOMATE_AI',
+  'BRAND_CREATIVE',
+  'GROWTH_MARKETING',
+  'STRATEGY_INTEL',
+  'DOCS_PITCH',
+]);
+const VALID_FINDER_MODES = new Set(['ONE_TIME', 'MANAGED', 'EITHER']);
+const VALID_FINDER_COMPLEXITY = new Set(['STARTER', 'STANDARD', 'ENTERPRISE']);
+const GUEST_QUOTE_DRAFT_KEY = 'msit_guest_quote_draft_v1';
+
 export const QuoteNewPage: React.FC = () => {
   const { cart, catalog, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate, search } = useRouter();
   const params = new URLSearchParams(search);
-  const finderObjective = params.get('objective') ?? '';
-  const finderMode = params.get('mode') ?? '';
-  const finderComplexity = params.get('complexity') ?? '';
-  const finderServiceId = params.get('service') ?? '';
+  const rawObjective = params.get('objective') ?? '';
+  const rawMode = params.get('mode') ?? '';
+  const rawComplexity = params.get('complexity') ?? '';
+  const rawServiceId = params.get('service') ?? '';
+
+  const finderObjective = VALID_FINDER_OBJECTIVES.has(rawObjective) ? rawObjective : '';
+  const finderMode = VALID_FINDER_MODES.has(rawMode) ? rawMode : '';
+  const finderComplexity = VALID_FINDER_COMPLEXITY.has(rawComplexity) ? rawComplexity : '';
+  const recommendedService = catalog?.services.find((s) => s.id === rawServiceId && s.publication !== 'ARCHIVED');
+  const finderServiceId = recommendedService ? recommendedService.id : '';
 
   const initialTrack: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION' =
     finderObjective === 'BRAND_CREATIVE'
@@ -25,9 +45,18 @@ export const QuoteNewPage: React.FC = () => {
           ? 'DOCUMENTATION'
           : 'ENGINEERING';
 
-  const recommendedService = catalog?.services.find((s) => s.id === finderServiceId);
-
-  const [briefNotes, setBriefNotes] = useState('');
+  const [briefNotes, setBriefNotes] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(GUEST_QUOTE_DRAFT_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { briefNotes?: string };
+        if (typeof parsed.briefNotes === 'string') return parsed.briefNotes;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return '';
+  });
   const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>(initialTrack);
   const [scopeFocus, setScopeFocus] = useState(() =>
     finderServiceId
@@ -52,10 +81,35 @@ export const QuoteNewPage: React.FC = () => {
   useEffect(() => {
     if (session) {
       loadQuotes();
+      try {
+        sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
     } else {
       setLoading(false);
     }
-  }, [session]);
+  }, [session?.user_id]);
+
+  useEffect(() => {
+    if (!session) {
+      try {
+        sessionStorage.setItem(
+          GUEST_QUOTE_DRAFT_KEY,
+          JSON.stringify({ briefNotes: briefNotes.slice(0, 2000), scopeTrack, scopeFocus: scopeFocus.slice(0, 200) }),
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }, [session, briefNotes, scopeTrack, scopeFocus]);
+
+  const canSubmit = canSubmitQuoteRequest({
+    submitting,
+    isOnline,
+    cartLength: cart.length,
+    briefNotes,
+  });
 
   const handleSubmitQuote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +118,7 @@ export const QuoteNewPage: React.FC = () => {
       navigate(`/login?redirect=${encodeURIComponent(`/quotes/new${search}`)}`);
       return;
     }
-    if (cart.length === 0 && briefNotes.trim().length < 5) {
+    if (!canSubmit) {
       setErrorMsg(
         locale === 'bn'
           ? 'কার্টে সেবা যোগ করুন অথবা প্রজেক্ট ব্রিফে কমপক্ষে ৫ অক্ষরের বিবরণ লিখুন।'
@@ -244,7 +298,7 @@ export const QuoteNewPage: React.FC = () => {
           </div>
           <button
             type="submit"
-            disabled={submitting || !isOnline || cart.length === 0}
+            disabled={!canSubmit}
             className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
           >
             {t.cart.submitQuote}

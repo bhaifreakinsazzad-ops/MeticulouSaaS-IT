@@ -171,7 +171,19 @@ BEGIN
     RAISE EXCEPTION 'payment_method_secret_history must record receiver configuration changes';
   END IF;
 
-  v_rate_json := public.rpc_admin_upsert_rate_draft('P01-PRESENCE', 500000, true, 'APPROVED');
+  DECLARE v_cur_ver text; v_occ_blocked boolean := false;
+  BEGIN
+    SELECT price_version INTO v_cur_ver FROM public.rate_options WHERE id = 'P01-PRESENCE';
+    BEGIN
+      PERFORM public.rpc_admin_upsert_rate_draft('P01-PRESENCE', 500000, true, 'APPROVED', NULL, NULL, NULL, NULL);
+    EXCEPTION WHEN OTHERS THEN
+      v_occ_blocked := true;
+    END;
+    IF NOT v_occ_blocked THEN
+      RAISE EXCEPTION 'rpc_admin_upsert_rate_draft must reject missing expected_price_version';
+    END IF;
+    v_rate_json := public.rpc_admin_upsert_rate_draft('P01-PRESENCE', 500000, true, 'APPROVED', NULL, NULL, NULL, v_cur_ver);
+  END;
   PERFORM set_config('msit.smoke_rate_ver', v_rate_json ->> 'price_version', true);
 END $$;
 

@@ -416,18 +416,30 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   );
   assert.equal(restoreCancelled.error?.code, 'INVALID_TRANSITION');
 
-  // Monotonic price_version generation within same millisecond (CIO-010)
+  // Monotonic price_version generation within same millisecond (CIO-010) & mandatory OCC
+  const preDrafts = await repo.adminListRateDrafts();
+  const demoDraft = preDrafts.data!.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE')!;
+  const missingOcc = await repo.adminUpdateRateDraft({
+    rate_id: 'DEMO-APPROVED-LAUNCHSITE',
+    price_minor: 150000,
+    active: true,
+    source_release_status: 'APPROVED',
+  });
+  assert.equal(missingOcc.error?.code, 'VALIDATION');
+
   const u1 = await repo.adminUpdateRateDraft({
     rate_id: 'DEMO-APPROVED-LAUNCHSITE',
     price_minor: 150000,
     active: true,
     source_release_status: 'APPROVED',
+    expected_price_version: demoDraft.price_version,
   });
   const u2 = await repo.adminUpdateRateDraft({
     rate_id: 'DEMO-APPROVED-LAUNCHSITE',
     price_minor: 155000,
     active: true,
     source_release_status: 'APPROVED',
+    expected_price_version: u1.data!.price_version,
   });
   assert.equal(u1.error, null);
   assert.equal(u2.error, null);
@@ -499,7 +511,11 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   assert.equal(custQrUpload.error?.code, 'FORBIDDEN');
   await repo.demoSignIn('FOUNDER_ADMIN');
 
-  const goodQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['valid png data'], 'bkash-qr.png', { type: 'image/png' }));
+  const fakePngUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File(['not a real png'], 'fake.png', { type: 'image/png' }));
+  assert.equal(fakePngUpload.error?.code, 'VALIDATION');
+
+  const validPngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const goodQrUpload = await repo.adminUploadPaymentReceiverQr('bkash', new File([validPngBytes], 'bkash-qr.png', { type: 'image/png' }));
   assert.equal(goodQrUpload.error, null);
   assert.ok(goodQrUpload.data!.object_key.startsWith('payment-qr/bkash-'));
 
@@ -533,7 +549,7 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   await repo.demoSignIn('CUSTOMER');
   const custDraftsBlocked = await repo.adminListRateDrafts();
   assert.equal(custDraftsBlocked.error?.code, 'FORBIDDEN');
-  const fakePng = new File([new Uint8Array([137, 80, 78, 71])], 'qr.png', { type: 'image/png' });
+  const fakePng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'qr.png', { type: 'image/png' });
   const custQrBlocked = await repo.adminUploadPaymentQr('pathao_pay_qr', fakePng);
   assert.equal(custQrBlocked.error?.code, 'FORBIDDEN');
 
