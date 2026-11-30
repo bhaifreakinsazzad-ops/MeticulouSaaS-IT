@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Canonical Brand Book Tokens */
+  --msit-obsidian: #101114;
+  --msit-ivory: #F6F2E8;
+  --msit-gold: #C6A66D;
+  --msit-blue: #2459E0;
+  --msit-blue-hover: #1D49BD;
+  --msit-logo-black: #000000;
+  --msit-silver: #D7D9E0;
+
+  /* Light Mode Surface Tokens (Ivory Dominant) */
+  --surface-canvas: #F6F2E8;
+  --surface-elevated: #FFFDF8;
+  --surface-subtle: #EDE7D8;
+  --text-primary: #101114;
+  --text-secondary: #434752;
+  --text-muted: #5E626F;
+  --border-hairline: rgba(16, 17, 20, 0.12);
+  --border-gold: rgba(198, 166, 109, 0.45);
+  --accent-primary: #2459E0;
+  --accent-primary-text: #FFFFFF;
+
+  /* Typography */
+  --font-display: 'Noto Serif Display', 'Noto Serif Bengali', Georgia, serif;
+  --font-sans: 'Inter', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.dark {
+  /* Dark Mode Surface Tokens (Obsidian Dominant) */
+  --surface-canvas: #101114;
+  --surface-elevated: #17191E;
+  --surface-subtle: #1D2027;
+  --text-primary: #F6F2E8;
+  --text-secondary: #D7D9E0;
+  --text-muted: #9FA4B2;
+  --border-hairline: rgba(215, 217, 224, 0.12);
+  --border-gold: rgba(198, 166, 109, 0.38);
+  --accent-primary: #2459E0;
+  --accent-primary-text: #FFFFFF;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--msit-blue);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.font-sans-ui {
+  font-family: var(--font-sans);
+}
+
+.font-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

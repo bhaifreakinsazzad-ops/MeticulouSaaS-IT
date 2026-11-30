@@ -1,0 +1,529 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Check, FlaskConical, Lock, Minus, Plus } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { calculateCartPricing, formatBDTMinor } from '../../domain/pricing';
+import type { AddonDTO, CartItemInput, RateOptionDTO, ServiceFamilyDTO } from '../../domain/types';
+import { AppLink, useRouter } from '../../router';
+import { PageTransition } from '../../components/ui/MotionPrimitives';
+import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
+
+export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
+  const { catalog, demoRates, demoAddons, demoPlans, locale, t, repo, addToCart, isDemoMode } = useApp();
+  const { navigate } = useRouter();
+
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [service, setService] = useState<ServiceFamilyDTO | null>(null);
+  const [sourceRates, setSourceRates] = useState<RateOptionDTO[]>([]);
+  const [compatibleSourceAddons, setCompatibleSourceAddons] = useState<AddonDTO[]>([]);
+
+  const [useDemoSynthetic, setUseDemoSynthetic] = useState(true);
+  const [selectedRateId, setSelectedRateId] = useState<string>('');
+  const [requestedQty, setRequestedQty] = useState<number>(1);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
+  const [incompatibleTestId, setIncompatibleTestId] = useState<string>('');
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [submittingQuote, setSubmittingQuote] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    repo.getServiceBySlug(slug).then((res) => {
+      if (!active) return;
+      if (res.error || !res.data) {
+        setNotFound(true);
+        setLoading(false);
+        return;
+      }
+      setService(res.data.service);
+      setSourceRates(res.data.rates);
+      setCompatibleSourceAddons(res.data.compatibleAddons);
+
+      const serviceDemoRates = demoRates.filter((r) => r.parent_id === res.data!.service.id);
+      if (serviceDemoRates.length > 0 && isDemoMode) {
+        setSelectedRateId(serviceDemoRates[0].id);
+        setRequestedQty(serviceDemoRates[0].quote_basis_qty || 1);
+      } else if (res.data.rates.length > 0) {
+        setSelectedRateId(res.data.rates[0].id);
+        setRequestedQty(res.data.rates[0].quote_basis_qty || 1);
+      }
+      setSelectedAddonIds([]);
+      setActionMessage(null);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [slug, repo, demoRates, isDemoMode]);
+
+  const serviceDemoRates = useMemo(
+    () => (service && isDemoMode ? demoRates.filter((r) => r.parent_id === service.id) : []),
+    [service, demoRates, isDemoMode],
+  );
+
+  const serviceDemoAddons = useMemo(
+    () => (service && isDemoMode ? demoAddons.filter((a) => a.compatible_parent_ids.includes(service.id)) : []),
+    [service, demoAddons, isDemoMode],
+  );
+
+  const displayedRates = useMemo(
+    () => (useDemoSynthetic && serviceDemoRates.length > 0 ? [...serviceDemoRates, ...sourceRates] : sourceRates),
+    [useDemoSynthetic, serviceDemoRates, sourceRates],
+  );
+
+  const displayedAddons = useMemo(
+    () =>
+      useDemoSynthetic && serviceDemoAddons.length > 0
+        ? [...serviceDemoAddons, ...compatibleSourceAddons]
+        : compatibleSourceAddons,
+    [useDemoSynthetic, serviceDemoAddons, compatibleSourceAddons],
+  );
+
+  const selectedRate = useMemo(
+    () => displayedRates.find((r) => r.id === selectedRateId) ?? displayedRates[0] ?? null,
+    [displayedRates, selectedRateId],
+  );
+
+  // Build pure preview calculation
+  const previewCalc = useMemo(() => {
+    if (!catalog || !service || !selectedRate) return null;
+    const allRates = [
+      ...catalog.core_rate_options,
+      ...catalog.solutions,
+      ...catalog.managed_plan_tiers,
+      ...demoRates,
+      ...demoPlans,
+    ];
+    const allAddons = [...catalog.addons, ...demoAddons];
+    const lookup = {
+      ratesById: new Map(allRates.map((r) => [r.id, r])),
+      addonsById: new Map(allAddons.map((a) => [a.id, a])),
+    };
+
+    const addonsList = selectedAddonIds.map((id) => ({ addon_id: id, requested_qty: 1 }));
+    if (incompatibleTestId) {
+      addonsList.push({ addon_id: incompatibleTestId, requested_qty: 1 });
+    }
+
+    const item: CartItemInput = {
+      item_id: 'preview-item',
+      rate_id: selectedRate.id,
+      parent_id: service.id,
+      requested_qty: requestedQty,
+      addons: addonsList,
+      snapshot_price_version: selectedRate.price_version,
+      snapshot_unit_price_minor: selectedRate.price_minor,
+      is_demo_rate: Boolean(selectedRate.is_demo_synthetic),
+    };
+    return calculateCartPricing([item], lookup);
+  }, [catalog, service, selectedRate, requestedQty, selectedAddonIds, incompatibleTestId, demoRates, demoAddons, demoPlans]);
+
+  if (loading) return <LoadingView />;
+  if (notFound || !service) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12 space-y-4">
+        <ErrorView
+          code="NOT_FOUND"
+          title={t.common.notFoundTitle}
+          message={`${t.common.notFoundDesc} (${slug})`}
+        />
+        <AppLink to="/services" className="inline-flex items-center gap-2 text-sm text-[#2459E0] hover:underline">
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t.serviceDetail.backToCatalog}</span>
+        </AppLink>
+      </div>
+    );
+  }
+
+  const toggleAddon = (id: string) => {
+    setSelectedAddonIds((prev) => (prev.includes(id) ? prev.filter((a) => a !== id) : [...prev, id]));
+  };
+
+  const handleAddToCart = () => {
+    if (!selectedRate) return;
+    addToCart({
+      item_id: `ci-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      rate_id: selectedRate.id,
+      parent_id: service.id,
+      requested_qty: requestedQty,
+      addons: selectedAddonIds.map((id) => ({ addon_id: id, requested_qty: 1 })),
+      snapshot_price_version: selectedRate.price_version,
+      snapshot_unit_price_minor: selectedRate.price_minor,
+      is_demo_rate: Boolean(selectedRate.is_demo_synthetic),
+      demo_label: selectedRate.is_demo_synthetic ? 'DEMO_SYNTHETIC' : undefined,
+    });
+    setActionMessage(
+      locale === 'bn'
+        ? `${selectedRate.id} কার্টে যোগ করা হয়েছে।`
+        : `Added ${selectedRate.id} to cart.`,
+    );
+  };
+
+  const handleDirectQuoteRequest = async () => {
+    if (!selectedRate) return;
+    setSubmittingQuote(true);
+    const res = await repo.requestQuote(
+      [
+        {
+          item_id: `qi-${Date.now().toString(36)}`,
+          rate_id: selectedRate.id,
+          parent_id: service.id,
+          requested_qty: requestedQty,
+          addons: selectedAddonIds.map((id) => ({ addon_id: id, requested_qty: 1 })),
+          snapshot_price_version: selectedRate.price_version,
+          snapshot_unit_price_minor: selectedRate.price_minor,
+          is_demo_rate: Boolean(selectedRate.is_demo_synthetic),
+        },
+      ],
+      `Quote requested from ${service.id} (${selectedRate.id}) configurator.`,
+    );
+    setSubmittingQuote(false);
+    if (res.error) {
+      if (res.error.code === 'UNAUTHENTICATED') {
+        navigate(`/login?redirect=${encodeURIComponent(`/services/${slug}`)}`);
+      } else {
+        setActionMessage(res.error.message);
+      }
+      return;
+    }
+    setActionMessage(
+      locale === 'bn'
+        ? `কোটেশন ${res.data?.quote_code} তৈরি হয়েছে।`
+        : `Quote request ${res.data?.quote_code} submitted.`,
+    );
+  };
+
+  return (
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <AppLink
+          to="/services"
+          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t.serviceDetail.backToCatalog}</span>
+        </AppLink>
+
+        {service.id === 'W03' && (
+          <AppLink
+            to="/preview/launchsite"
+            className="text-sm font-medium text-[#C6A66D] hover:underline"
+          >
+            {t.tryPreviewCta} →
+          </AppLink>
+        )}
+      </div>
+
+      {/* Header Scope Card */}
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="font-tabular text-xs font-semibold text-[#C6A66D]">
+            {service.id} · DEPT {service.department_id}
+          </span>
+          <StatusLabel
+            tone={service.availability === 'PILOT_GATE' ? 'gold' : 'neutral'}
+            icon="lock"
+            label={service.availability === 'PILOT_GATE' ? t.marketplace.pilotNotice : t.marketplace.draftNotice}
+          />
+        </div>
+        <h1 className="font-display text-2xl sm:text-4xl font-semibold text-[var(--text-primary)]">
+          {locale === 'bn' ? service.name_bn : service.name_en}
+        </h1>
+        <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-3xl leading-relaxed">
+          {locale === 'bn' ? service.summary_bn : service.summary_en}
+        </p>
+      </div>
+
+      {/* Demo Synthetic Toggle Bar */}
+      {isDemoMode && (
+        <div className="rounded-xl border border-[#C6A66D]/40 bg-[var(--surface-elevated)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <FlaskConical className="w-5 h-5 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-[var(--text-primary)]">{t.serviceDetail.demoModeToggle}</p>
+              <p className="text-xs text-[var(--text-secondary)]">{t.serviceDetail.demoModeDesc}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={useDemoSynthetic}
+            onClick={() => setUseDemoSynthetic((v) => !v)}
+            className={`rounded-lg px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              useDemoSynthetic
+                ? 'bg-[#C6A66D] text-[#101114]'
+                : 'border border-[var(--border-hairline)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {useDemoSynthetic
+              ? locale === 'bn'
+                ? 'ডেমো প্রিভিউ সক্রিয়'
+                : 'Synthetic DEMO On'
+              : locale === 'bn'
+                ? 'ডেমো প্রিভিউ বন্ধ'
+                : 'Synthetic DEMO Off'}
+          </button>
+        </div>
+      )}
+
+      {/* Main Split: Rate Options & Add-ons (Left) + Live Configurator (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-7 space-y-6">
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+              {t.serviceDetail.ratesTitle} ({displayedRates.length})
+            </h2>
+            <div className="space-y-3">
+              {displayedRates.map((rate) => {
+                const isSelected = selectedRate?.id === rate.id;
+                return (
+                  <button
+                    key={rate.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRateId(rate.id);
+                      setRequestedQty(rate.quote_basis_qty || 1);
+                      setIncompatibleTestId('');
+                    }}
+                    className={`w-full text-left rounded-xl border p-5 transition-colors space-y-2 ${
+                      isSelected
+                        ? 'border-[#2459E0] bg-[var(--surface-elevated)] ring-1 ring-[#2459E0]'
+                        : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[#C6A66D]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-tabular text-xs font-semibold text-[#C6A66D]">
+                        {rate.id} · {t.modes[rate.mode]}
+                      </span>
+                      <span className="text-xs font-medium text-[var(--text-muted)]">
+                        {rate.is_demo_synthetic ? t.common.demoBadge : rate.source_release_status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                        {locale === 'bn' ? rate.name_bn : rate.name_en}
+                      </h3>
+                      <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                        {formatBDTMinor(rate.price_minor, locale)}
+                        {rate.price_minor !== null ? ` / ${locale === 'bn' ? rate.unit_bn : rate.unit}` : ''}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {locale === 'bn' ? rate.scope_bn : rate.scope_en}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+              {t.serviceDetail.addonsTitle} ({displayedAddons.length})
+            </h2>
+            {displayedAddons.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">{t.serviceDetail.noAddons}</p>
+            ) : (
+              <div className="space-y-2.5">
+                {displayedAddons.map((addon) => {
+                  const checked = selectedAddonIds.includes(addon.id);
+                  return (
+                    <label
+                      key={addon.id}
+                      className={`flex items-start gap-3 rounded-xl border p-4 cursor-pointer transition-colors ${
+                        checked
+                          ? 'border-[#C6A66D] bg-[var(--surface-elevated)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[#C6A66D]/60'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleAddon(addon.id)}
+                        className="mt-1 h-4 w-4 rounded border-[var(--border-hairline)] accent-[#2459E0]"
+                      />
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-[var(--text-primary)]">
+                            {addon.id} · {locale === 'bn' ? addon.name_bn : addon.name_en}
+                          </span>
+                          <span className="font-tabular text-xs font-semibold text-[var(--text-primary)]">
+                            {formatBDTMinor(addon.price_minor, locale)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {locale === 'bn' ? addon.scope_bn : addon.scope_en}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Compatibility Boundary Check Demo (Negative check when not T05) */}
+            {isDemoMode && service.id !== 'T05' && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIncompatibleTestId((v) => (v ? '' : 'DEMO-AD012'))}
+                  className="text-xs text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
+                >
+                  {incompatibleTestId
+                    ? locale === 'bn'
+                      ? 'অসামঞ্জস্যপূর্ণ অ্যাড-অন পরীক্ষা সরান'
+                      : 'Clear incompatible add-on check (DEMO-AD012)'
+                    : locale === 'bn'
+                      ? 'সামঞ্জস্যতা যাচাই পরীক্ষা: T05-নির্দিষ্ট DEMO-AD012 যোগ করে দেখুন'
+                      : 'Test compatibility guard: try adding T05-only DEMO-AD012'}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Sticky Configurator Breakdown Panel */}
+        <aside className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-5">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t.serviceDetail.configuratorTitle}</h2>
+            {selectedRate?.is_demo_synthetic && (
+              <p className="text-xs font-medium text-[#C6A66D]">{t.serviceDetail.illustrativeWarning}</p>
+            )}
+          </div>
+
+          {!selectedRate ? (
+            <p className="text-sm text-[var(--text-secondary)]">{t.serviceDetail.selectRatePrompt}</p>
+          ) : (
+            <>
+              <div className="space-y-1 border-b border-[var(--border-hairline)] pb-4">
+                <p className="font-tabular text-xs text-[var(--text-muted)]">{selectedRate.id}</p>
+                <p className="text-base font-semibold text-[var(--text-primary)]">
+                  {locale === 'bn' ? selectedRate.name_bn : selectedRate.name_en}
+                </p>
+              </div>
+
+              {/* Quantity Controls */}
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-sm text-[var(--text-secondary)]">
+                  {t.serviceDetail.quantityLabel} ({locale === 'bn' ? selectedRate.unit_bn : selectedRate.unit})
+                </span>
+                <div className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)]">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => setRequestedQty((q) => Math.max(1, q - 1))}
+                    className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-l-lg"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    aria-label={t.serviceDetail.quantityLabel}
+                    value={requestedQty}
+                    onChange={(e) => setRequestedQty(Math.max(1, Math.min(10000, Number(e.target.value) || 1)))}
+                    className="w-16 bg-transparent text-center font-tabular text-sm text-[var(--text-primary)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() => setRequestedQty((q) => Math.min(10000, q + 1))}
+                    className="p-2 text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] rounded-r-lg"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {previewCalc && (
+                <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 text-sm">
+                  {previewCalc.lines.map((line) => (
+                    <div key={line.rate_id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[var(--text-primary)] font-medium truncate">{line.name_en}</span>
+                        <span className="font-tabular text-[var(--text-primary)] shrink-0">
+                          {formatBDTMinor(line.line_total_minor, locale)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-tabular">
+                        <span>
+                          {t.serviceDetail.includedAllowance}: {line.included_qty} · {t.serviceDetail.billableQty}:{' '}
+                          {line.billable_qty}
+                        </span>
+                        <span>{t.modes[line.mode]}</span>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between font-semibold">
+                    <span className="text-[var(--text-primary)]">{t.cart.oneTimeTotal}</span>
+                    <span className="font-tabular text-[#C6A66D]">
+                      {previewCalc.can_instant_checkout || previewCalc.one_time_total_minor > 0
+                        ? formatBDTMinor(previewCalc.one_time_total_minor, locale)
+                        : formatBDTMinor(null, locale)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Validation / Unapproved / Incompatibility Messages */}
+              {previewCalc && previewCalc.errors.length > 0 && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 space-y-1.5">
+                  {previewCalc.errors.map((errItem, idx) => (
+                    <div key={`${errItem.code}-${idx}`} className="flex items-start gap-2 text-xs text-rose-300">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{locale === 'bn' && errItem.messageBn ? errItem.messageBn : errItem.message}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!selectedRate.active || selectedRate.price_minor === null ? (
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                  <Lock className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{t.serviceDetail.rateLockedMsg}</span>
+                </div>
+              ) : null}
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(previewCalc?.errors.some((e) => e.code === 'INCOMPATIBLE_ADDON'))}
+                  onClick={handleAddToCart}
+                  className="w-full rounded-lg bg-[#2459E0] px-4 py-3 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50 transition-colors"
+                >
+                  {t.serviceDetail.addToCart}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={submittingQuote}
+                  onClick={handleDirectQuoteRequest}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D] transition-colors"
+                >
+                  {t.serviceDetail.requestQuote}
+                </button>
+              </div>
+
+              {actionMessage && (
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-center justify-between gap-2 text-xs text-emerald-300">
+                  <span className="flex items-center gap-1.5">
+                    <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{actionMessage}</span>
+                  </span>
+                  <AppLink to="/cart" className="font-semibold underline whitespace-nowrap">
+                    {t.nav.cart} →
+                  </AppLink>
+                </div>
+              )}
+            </>
+          )}
+        </aside>
+      </div>
+    </PageTransition>
+  );
+};

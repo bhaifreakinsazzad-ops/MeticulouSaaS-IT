@@ -1,0 +1,108 @@
+import React from 'react';
+import { useApp } from '../../context/AppContext';
+import { AppLink } from '../../router';
+import { OfficialLogoTile } from '../brand/OfficialLogoTile';
+
+export const Footer: React.FC = () => {
+  const { t, locale, isDemoMode } = useApp();
+
+  return (
+    <footer className="border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)] mt-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
+        <div className="md:col-span-5 space-y-4">
+          <div className="flex items-center gap-4">
+            <OfficialLogoTile sizeClassName="w-16 shrink-0" />
+            <div className="space-y-1 min-w-0">
+              <p className="font-display text-lg font-semibold text-[var(--text-primary)]">{t.brandName}</p>
+              <p className="text-xs text-[#C6A66D]">{t.tagline}</p>
+              <p className="text-xs text-[var(--text-muted)]">{t.signature}</p>
+            </div>
+          </div>
+          <p className="text-sm text-[var(--text-secondary)] max-w-md">{t.promise}</p>
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+            {locale === 'bn'
+              ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও অফিশিয়াল যোগাযোগ মাধ্যম প্রোডাকশন অনবোর্ডিংয়ে যুক্ত হবে।'
+              : 'Release status: FRONTEND DEMO / BACKEND INTEGRATION PENDING. Verified legal registration and official contact channels are pending production onboarding.'}
+          </p>
+        </div>
+
+        <div className="md:col-span-3 space-y-2.5 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {locale === 'bn' ? 'পাবলিক মার্কেটপ্লেস' : 'Public Marketplace'}
+          </p>
+          <ul className="space-y-2 text-[var(--text-secondary)]">
+            <li>
+              <AppLink to="/services" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.services} (39)
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/solutions" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.solutions} (14)
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/plans" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.plans} (9 / 10)
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/search" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.search}
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/preview/launchsite" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.preview} — LaunchSite
+              </AppLink>
+            </li>
+          </ul>
+        </div>
+
+        <div className="md:col-span-4 space-y-2.5 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {locale === 'bn' ? 'অ্যাকাউন্ট ও কনসোল' : 'Workspace & Governance'}
+          </p>
+          <ul className="space-y-2 text-[var(--text-secondary)]">
+            <li>
+              <AppLink to="/cart" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.cart}
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/quotes/new" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.cart.submitQuote}
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/login" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.signIn}
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/app" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.workspace}
+              </AppLink>
+            </li>
+            <li>
+              <AppLink to="/admin" className="hover:text-[var(--text-primary)] transition-colors">
+                {t.nav.admin}
+              </AppLink>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div className="border-t border-[var(--border-hairline)]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+          <span>
+            © {new Date().getFullYear()} {t.brandName}. {t.marketStrategy}
+          </span>
+          <span className="font-tabular">
+            {isDemoMode ? 'DEMO-ADAPTER · NO REAL PAYMENTS' : 'FAIL-CLOSED PRODUCTION STUB'}
+          </span>
+        </div>
+      </div>
+    </footer>
+  );
+};

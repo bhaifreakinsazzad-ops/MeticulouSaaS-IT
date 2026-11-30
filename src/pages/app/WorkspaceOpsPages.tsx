@@ -1,0 +1,398 @@
+import React, { useEffect, useState } from 'react';
+import { Bell, Send } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
+import type {
+  NotificationRecord,
+  OrderRecord,
+  ReceiptRecord,
+  SubscriptionRecord,
+  SupportThreadRecord,
+} from '../../domain/types';
+import { AppLink, useRouter } from '../../router';
+import { PageTransition } from '../../components/ui/MotionPrimitives';
+import { EmptyView, LoadingView } from '../../components/ui/StateViews';
+import { WorkspaceLayout } from './WorkspaceLayout';
+
+export const SubscriptionsPage: React.FC = () => {
+  const { repo, session, locale, t } = useApp();
+  const [subs, setSubs] = useState<SubscriptionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    const res = await repo.listSubscriptions();
+    if (res.data) setSubs(res.data);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (session) load();
+  }, [session]);
+
+  return (
+    <WorkspaceLayout>
+      <PageTransition className="space-y-6">
+        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
+        {loading ? (
+          <LoadingView />
+        ) : subs.length === 0 ? (
+          <EmptyView title={locale === 'bn' ? 'কোনো সাবস্ক্রিপশন নেই' : 'No subscriptions yet'} />
+        ) : (
+          <div className="space-y-4">
+            {subs.map((sub) => (
+              <div
+                key={sub.id}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-tabular text-xs text-[#C6A66D]">
+                      {sub.plan_id} · {t.subscriptionStates[sub.status]}
+                    </p>
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                      {locale === 'bn' ? sub.plan_name_bn : sub.plan_name_en}
+                    </h2>
+                  </div>
+                  <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / mo
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {locale === 'bn' ? sub.allowance_summary_bn : sub.allowance_summary_en}
+                </p>
+                {sub.period_end_utc && (
+                  <p className="text-xs font-tabular text-[var(--text-muted)]">
+                    Period end: {formatDhakaTime(sub.period_end_utc, locale)}
+                  </p>
+                )}
+                {sub.status !== 'PENDING' && !sub.renewal_requested && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await repo.requestSubscriptionRenewal(sub.id);
+                      await load();
+                    }}
+                    className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+                  >
+                    {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অনুরোধ করুন' : 'Request Manual Renewal'}
+                  </button>
+                )}
+                {sub.renewal_requested && (
+                  <p className="text-xs font-medium text-[#C6A66D]">
+                    {locale === 'bn' ? 'নবায়ন অনুরোধ প্রক্রিয়াধীন' : 'Manual renewal request submitted'}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </PageTransition>
+    </WorkspaceLayout>
+  );
+};
+
+export const BillingPage: React.FC = () => {
+  const { repo, session, locale, t } = useApp();
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      setLoading(true);
+      const ordRes = await repo.listOrders();
+      const allOrders = ordRes.data ?? [];
+      setOrders(allOrders);
+      const details = await Promise.all(allOrders.map((o) => repo.getOrder(o.id)));
+      const allReceipts: ReceiptRecord[] = [];
+      for (const d of details) {
+        if (d.data) allReceipts.push(...d.data.receipts);
+      }
+      setReceipts(allReceipts);
+      setLoading(false);
+    })();
+  }, [repo, session]);
+
+  return (
+    <WorkspaceLayout>
+      <PageTransition className="space-y-6">
+        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.billing}</h1>
+        {loading ? (
+          <LoadingView />
+        ) : (
+          <div className="space-y-6">
+            <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                {locale === 'bn' ? 'রসিদসমূহ (ডেমো)' : 'Watermarked Receipts'} ({receipts.length})
+              </h2>
+              {receipts.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">No receipts issued yet.</p>
+              ) : (
+                receipts.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-lg border border-emerald-500/40 bg-[var(--surface-canvas)] p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-tabular font-semibold text-emerald-400">{r.receipt_number}</p>
+                      <p className="text-[var(--text-muted)] font-tabular">{r.watermark}</p>
+                    </div>
+                    <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                      {formatBDTMinor(r.verified_amount_minor, locale)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                {locale === 'bn' ? 'অর্ডার ব্যালেন্স' : 'Order Balances'}
+              </h2>
+              {orders.map((o) => (
+                <AppLink
+                  key={o.id}
+                  to={`/app/orders/${o.id}`}
+                  className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs hover:border-[#C6A66D]"
+                >
+                  <span className="font-tabular text-[#C6A66D]">{o.order_code}</span>
+                  <span className="font-tabular text-[var(--text-primary)]">
+                    Balance: {formatBDTMinor(o.balance_due_minor, locale)}
+                  </span>
+                </AppLink>
+              ))}
+            </section>
+          </div>
+        )}
+      </PageTransition>
+    </WorkspaceLayout>
+  );
+};
+
+export const FilesPage: React.FC = () => {
+  const { repo, session, locale, t } = useApp();
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!session) return;
+    repo.listOrders().then((res) => {
+      if (res.data) setOrders(res.data);
+      setLoading(false);
+    });
+  }, [repo, session]);
+
+  const publishedDeliveries = orders.flatMap((o) =>
+    o.deliveries.filter((d) => d.published).map((d) => ({ order: o, delivery: d })),
+  );
+
+  return (
+    <WorkspaceLayout>
+      <PageTransition className="space-y-6">
+        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.files}</h1>
+        {loading ? (
+          <LoadingView />
+        ) : publishedDeliveries.length === 0 ? (
+          <EmptyView title={locale === 'bn' ? 'কোনো প্রকাশিত ফাইল নেই' : 'No published deliverables available'} />
+        ) : (
+          <div className="space-y-3">
+            {publishedDeliveries.map(({ order, delivery }) => (
+              <AppLink
+                key={delivery.id}
+                to={`/app/orders/${order.id}`}
+                className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 hover:border-[#C6A66D]"
+              >
+                <div>
+                  <p className="font-tabular text-xs text-[#C6A66D]">
+                    {order.order_code} · {delivery.version_label}
+                  </p>
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">{delivery.file_name}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">{delivery.notes}</p>
+                </div>
+                <span className="text-xs font-medium text-[#2459E0] dark:text-sky-400">
+                  {locale === 'bn' ? 'রিভিউ ও ডাউনলোড →' : 'Review & Export →'}
+                </span>
+              </AppLink>
+            ))}
+          </div>
+        )}
+      </PageTransition>
+    </WorkspaceLayout>
+  );
+};
+
+export const SupportPage: React.FC = () => {
+  const { repo, session, locale, t } = useApp();
+  const [threads, setThreads] = useState<SupportThreadRecord[]>([]);
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [replyMap, setReplyMap] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    const res = await repo.listSupportThreads();
+    if (res.data) setThreads(res.data);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (session) load();
+  }, [session]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subject.trim() || !body.trim()) return;
+    await repo.createSupportThread(subject.trim(), body.trim());
+    setSubject('');
+    setBody('');
+    await load();
+  };
+
+  return (
+    <WorkspaceLayout>
+      <PageTransition className="space-y-6">
+        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.support}</h1>
+        <form
+          onSubmit={handleCreate}
+          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3 text-sm"
+        >
+          <input
+            type="text"
+            required
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder={locale === 'bn' ? 'টিকিটের বিষয়' : 'Ticket subject'}
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+          />
+          <textarea
+            rows={2}
+            required
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder={locale === 'bn' ? 'বিস্তারিত লিখুন (অ্যাসিঙ্ক সাপোর্ট)' : 'Describe your question (async inbox)...'}
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+          />
+          <button type="submit" className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white">
+            {locale === 'bn' ? 'টিকিট পাঠান' : 'Send Support Ticket'}
+          </button>
+        </form>
+
+        {loading ? (
+          <LoadingView />
+        ) : (
+          <div className="space-y-4">
+            {threads.map((th) => (
+              <div
+                key={th.id}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-sm text-[var(--text-primary)]">{th.subject}</span>
+                  <span className="font-tabular text-[#C6A66D]">{th.status}</span>
+                </div>
+                <div className="space-y-2">
+                  {th.messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs space-y-1"
+                    >
+                      <p className="font-semibold text-[var(--text-primary)]">{m.sender_name}</p>
+                      <p className="text-[var(--text-secondary)]">{m.body}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={replyMap[th.id] ?? ''}
+                    onChange={(e) => setReplyMap({ ...replyMap, [th.id]: e.target.value })}
+                    placeholder={locale === 'bn' ? 'উত্তর লিখুন...' : 'Reply...'}
+                    className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Send reply"
+                    onClick={async () => {
+                      const txt = replyMap[th.id]?.trim();
+                      if (!txt) return;
+                      await repo.replySupportThread(th.id, txt);
+                      setReplyMap({ ...replyMap, [th.id]: '' });
+                      await load();
+                    }}
+                    className="rounded-lg bg-[var(--surface-subtle)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </PageTransition>
+    </WorkspaceLayout>
+  );
+};
+
+export const NotificationsPage: React.FC = () => {
+  const { repo, session, locale, t, refreshNotificationsCount } = useApp();
+  const { navigate } = useRouter();
+  const [items, setItems] = useState<NotificationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    const res = await repo.listNotifications();
+    if (res.data) setItems(res.data);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (session) load();
+  }, [session]);
+
+  return (
+    <WorkspaceLayout>
+      <PageTransition className="space-y-6">
+        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.notifications}</h1>
+        {loading ? (
+          <LoadingView />
+        ) : items.length === 0 ? (
+          <EmptyView title={locale === 'bn' ? 'কোনো বিজ্ঞপ্তি নেই' : 'No notifications'} />
+        ) : (
+          <div className="space-y-3">
+            {items.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={async () => {
+                  await repo.markNotificationRead(n.id);
+                  await refreshNotificationsCount();
+                  navigate(n.target_route);
+                }}
+                className={`w-full text-left rounded-xl border p-4 transition-colors flex items-start gap-3 ${
+                  n.read_at_utc
+                    ? 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] opacity-80'
+                    : 'border-[#C6A66D]/60 bg-[var(--surface-elevated)]'
+                }`}
+              >
+                <Bell className={`w-4 h-4 mt-1 shrink-0 ${n.read_at_utc ? 'text-[var(--text-muted)]' : 'text-[#C6A66D]'}`} />
+                <div className="space-y-1 flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">
+                    {locale === 'bn' ? n.title_bn : n.title_en}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">{locale === 'bn' ? n.body_bn : n.body_en}</p>
+                  <p className="text-[11px] font-tabular text-[var(--text-muted)]">
+                    {formatDhakaTime(n.created_at_utc, locale)}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </PageTransition>
+    </WorkspaceLayout>
+  );
+};

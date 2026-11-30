@@ -1,0 +1,408 @@
+export type Locale = 'bn' | 'en';
+export type ThemeMode = 'dark' | 'light';
+
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'VALIDATION'
+  | 'RATE_NOT_APPROVED'
+  | 'PRICE_CHANGED'
+  | 'INCOMPATIBLE_ADDON'
+  | 'DUPLICATE_REFERENCE'
+  | 'INVALID_TRANSITION'
+  | 'OFFLINE'
+  | 'NOT_CONFIGURED'
+  | 'CONFLICT';
+
+export interface ApiError {
+  code: ErrorCode;
+  message: string;
+  messageBn?: string;
+  details?: Record<string, unknown>;
+}
+
+export interface ResultEnvelope<T> {
+  data: T | null;
+  error: ApiError | null;
+  request_id: string;
+}
+
+export type ReleaseStatus = 'PRE_RELEASE' | 'PILOT_GATE' | 'APPROVED' | 'DEMO_SYNTHETIC' | 'DEMO_APPROVED_FIXTURE';
+export type PublicationState = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type PricingMode = 'fixed' | 'unit' | 'hourly' | 'from' | 'quote' | 'linked' | 'pass_through';
+
+export interface DepartmentDTO {
+  id: string;
+  sequence: number;
+  name_en: string;
+  name_bn: string;
+  description_en: string;
+  description_bn: string;
+  draftBn: boolean;
+  service_ids: string[];
+}
+
+export interface ServiceFamilyDTO {
+  id: string;
+  department_id: string;
+  name_en: string;
+  name_bn: string;
+  summary_en: string;
+  summary_bn: string;
+  draftBn: boolean;
+  availability: 'UNAPPROVED' | 'PILOT_GATE' | 'ACTIVE';
+  publication: PublicationState;
+  slug: string;
+}
+
+export interface RateOptionDTO {
+  id: string;
+  parent_id: string;
+  name_en: string;
+  name_bn: string;
+  mode: PricingMode;
+  unit: string;
+  unit_bn: string;
+  quote_basis_qty: number;
+  scope_en: string;
+  scope_bn: string;
+  draftBn: boolean;
+  source_release_status: ReleaseStatus;
+  active: boolean;
+  price_minor: number | null;
+  currency: 'BDT';
+  price_version: string;
+  is_recurring?: boolean;
+  billing_period?: 'month' | 'one_time';
+  included_qty?: number;
+  is_demo_synthetic?: boolean;
+  alias_of?: string;
+}
+
+export interface AddonDTO extends RateOptionDTO {
+  compatible_parent_ids: string[];
+}
+
+export interface SolutionDTO extends RateOptionDTO {
+  source_component_expression: string;
+  component_rate_ids: string[];
+  scope_keys: string[];
+}
+
+export interface ManagedPlanDTO extends RateOptionDTO {
+  allowance_summary_en: string;
+  allowance_summary_bn: string;
+}
+
+export interface CatalogSummary {
+  departments: DepartmentDTO[];
+  services: ServiceFamilyDTO[];
+  core_rate_options: RateOptionDTO[];
+  addons: AddonDTO[];
+  solutions: SolutionDTO[];
+  managed_plan_tiers: ManagedPlanDTO[];
+  plan_family_ids: string[];
+  counts: {
+    departments: number;
+    services: number;
+    core_rate_options: number;
+    addons: number;
+    solutions: number;
+    managed_plan_tiers: number;
+    managed_plan_families: number;
+    unique_rates: number;
+  };
+}
+
+export interface CartAddonSelection {
+  addon_id: string;
+  requested_qty: number;
+}
+
+export interface CartItemInput {
+  item_id: string;
+  rate_id: string;
+  parent_id: string;
+  requested_qty: number;
+  addons: CartAddonSelection[];
+  discount_percent?: number;
+  external_cost_minor?: number;
+  tax_minor?: number;
+  snapshot_price_version: string;
+  snapshot_unit_price_minor: number | null;
+  scope_key?: string;
+  is_demo_rate?: boolean;
+  demo_label?: string;
+}
+
+export interface PricedLineBreakdown {
+  rate_id: string;
+  name_en: string;
+  mode: PricingMode;
+  unit: string;
+  requested_qty: number;
+  included_qty: number;
+  billable_qty: number;
+  unit_price_minor: number | null;
+  discount_minor: number;
+  service_amount_minor: number | null;
+  external_cost_minor: number;
+  tax_minor: number;
+  line_total_minor: number | null;
+  is_recurring: boolean;
+  instant_checkout_eligible: boolean;
+  requires_quote: boolean;
+  price_version: string;
+  stale_price_detected: boolean;
+  warnings: string[];
+}
+
+export interface CartCalculationResult {
+  lines: PricedLineBreakdown[];
+  one_time_total_minor: number;
+  recurring_monthly_total_minor: number;
+  external_costs_total_minor: number;
+  tax_total_minor: number;
+  grand_initial_payable_minor: number;
+  can_instant_checkout: boolean;
+  requires_quote: boolean;
+  has_stale_prices: boolean;
+  errors: ApiError[];
+}
+
+export type OrderState =
+  | 'DRAFT'
+  | 'AWAITING_PAYMENT'
+  | 'PAYMENT_REVIEW'
+  | 'CONFIRMED'
+  | 'IN_PROGRESS'
+  | 'CLIENT_REVIEW'
+  | 'REVISION_REQUESTED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type PaymentState = 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REFUNDED';
+export type QuoteState = 'REQUESTED' | 'OFFERED' | 'ACCEPTED' | 'EXPIRED';
+export type SubscriptionState = 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+
+export type PaymentMethodId = 'bkash' | 'nagad' | 'upay' | 'rocket' | 'pathao_pay_qr';
+
+export interface PaymentMethodConfig {
+  id: PaymentMethodId;
+  label_en: string;
+  label_bn: string;
+  enabled: boolean;
+  account_hint_en: string;
+  account_hint_bn: string;
+  is_demo_placeholder: boolean;
+}
+
+export interface OrderEventRecord {
+  id: string;
+  order_id: string;
+  from_state: OrderState | null;
+  to_state: OrderState;
+  actor_role: 'CUSTOMER' | 'FOUNDER_ADMIN' | 'SYSTEM';
+  reason: string;
+  created_at_utc: string;
+}
+
+export interface DeliveryVersionRecord {
+  id: string;
+  order_id: string;
+  version_label: string;
+  file_name: string;
+  file_size_label: string;
+  notes: string;
+  published: boolean;
+  published_at_utc: string | null;
+  customer_status: 'PENDING_REVIEW' | 'APPROVED' | 'REVISION_REQUESTED';
+  customer_feedback?: string;
+}
+
+export interface PaymentSubmissionRecord {
+  id: string;
+  order_id: string;
+  owner_id: string;
+  method_id: PaymentMethodId;
+  reference_raw: string;
+  reference_normalized: string;
+  submitted_amount_minor: number;
+  expected_amount_minor: number;
+  proof_file_name?: string;
+  status: PaymentState;
+  duplicate_warning: boolean;
+  amount_mismatch_warning: boolean;
+  mismatch_type?: 'UNDERPAYMENT' | 'OVERPAYMENT' | 'EXACT';
+  submitted_at_utc: string;
+  reviewed_at_utc?: string;
+  review_note?: string;
+  idempotency_key: string;
+}
+
+export interface ReceiptRecord {
+  id: string;
+  receipt_number: string;
+  order_id: string;
+  payment_id: string;
+  owner_id: string;
+  verified_amount_minor: number;
+  currency: 'BDT';
+  issued_at_utc: string;
+  watermark: 'DEMO_NON_LEGAL_RECEIPT';
+}
+
+export interface OrderRecord {
+  id: string;
+  order_code: string;
+  owner_id: string;
+  business_name: string;
+  state: OrderState;
+  lines: PricedLineBreakdown[];
+  one_time_total_minor: number;
+  recurring_monthly_total_minor: number;
+  total_payable_minor: number;
+  verified_paid_minor: number;
+  balance_due_minor: number;
+  policy_version: string;
+  policy_accepted_at_utc: string;
+  brief_summary: string;
+  is_demo: boolean;
+  created_at_utc: string;
+  updated_at_utc: string;
+  events: OrderEventRecord[];
+  deliveries: DeliveryVersionRecord[];
+  revision_allowance: number;
+  revisions_used: number;
+}
+
+export interface QuoteRecord {
+  id: string;
+  quote_code: string;
+  owner_id: string;
+  business_name: string;
+  state: QuoteState;
+  items: CartItemInput[];
+  brief_notes: string;
+  offered_amount_minor: number | null;
+  offer_notes?: string;
+  expires_at_utc: string;
+  created_at_utc: string;
+  is_demo: boolean;
+}
+
+export interface SubscriptionRecord {
+  id: string;
+  owner_id: string;
+  plan_id: string;
+  plan_name_en: string;
+  plan_name_bn: string;
+  status: SubscriptionState;
+  monthly_amount_minor: number;
+  period_start_utc: string | null;
+  period_end_utc: string | null;
+  allowance_summary_en: string;
+  allowance_summary_bn: string;
+  linked_order_id?: string;
+  renewal_requested: boolean;
+  is_demo: boolean;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipient_id: string;
+  event_id: string;
+  type: 'ORDER' | 'PAYMENT' | 'DELIVERY' | 'SUBSCRIPTION' | 'SUPPORT';
+  title_en: string;
+  title_bn: string;
+  body_en: string;
+  body_bn: string;
+  target_route: string;
+  read_at_utc: string | null;
+  created_at_utc: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  sender_role: 'CUSTOMER' | 'FOUNDER_ADMIN';
+  sender_name: string;
+  body: string;
+  created_at_utc: string;
+}
+
+export interface SupportThreadRecord {
+  id: string;
+  owner_id: string;
+  subject: string;
+  related_order_id?: string;
+  status: 'OPEN' | 'REPLIED' | 'CLOSED';
+  updated_at_utc: string;
+  messages: SupportMessage[];
+}
+
+export interface BusinessProfileRecord {
+  id: string;
+  owner_id: string;
+  business_name: string;
+  industry: string;
+  short_description: string;
+  contact_email_placeholder: string;
+  contact_phone_placeholder: string;
+  brand_primary_hex: string;
+  brand_accent_hex: string;
+  logo_preview_data_url?: string;
+  updated_at_utc: string;
+}
+
+export interface BusinessProductRecord {
+  id: string;
+  owner_id: string;
+  name: string;
+  sku: string;
+  price_minor: number;
+  currency: 'BDT';
+  short_note: string;
+  image_preview_url?: string;
+  is_synthetic: boolean;
+}
+
+export interface BusinessAssetRecord {
+  id: string;
+  owner_id: string;
+  file_name: string;
+  mime_type: string;
+  size_kb: number;
+  category: 'LOGO' | 'PRODUCT_PHOTO' | 'BRIEF_DOC' | 'OTHER';
+  uploaded_at_utc: string;
+}
+
+export interface UserSession {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: 'CUSTOMER' | 'FOUNDER_ADMIN';
+  is_demo_account: boolean;
+  mfa_verified?: boolean;
+}
+
+export interface AuditEventRecord {
+  id: string;
+  actor_id: string;
+  actor_role: 'CUSTOMER' | 'FOUNDER_ADMIN' | 'SYSTEM';
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  created_at_utc: string;
+}
+
+export interface ContentSettingsRecord {
+  hero_headline_bn: string;
+  hero_headline_en: string;
+  featured_solution_ids: string[];
+  launchsite_preview_enabled: boolean;
+  universal_policy_version: string;
+  universal_policy_summary_en: string;
+  universal_policy_summary_bn: string;
+}
