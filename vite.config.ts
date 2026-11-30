@@ -153,6 +153,40 @@ export default defineConfig(() => {
     ],
     build: {
       sourcemap: false,
+      chunkSizeWarningLimit: 650,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 40,
+              },
+              {
+                name: 'vendor-supabase',
+                test: /node_modules[\\/]@supabase[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-motion',
+                test: /node_modules[\\/](motion|framer-motion|animejs)[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-three',
+                test: /node_modules[\\/]three[\\/]/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
     },
     resolve: {
       alias: {

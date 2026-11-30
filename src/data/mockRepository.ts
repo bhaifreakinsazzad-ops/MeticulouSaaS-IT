@@ -1210,15 +1210,26 @@ export class MockRepository implements IRepository {
     return ok(deepClone(this.subscriptions.filter((s) => s.owner_id === user.user_id)));
   }
 
-  async requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>> {
+  async requestSubscriptionRenewal(
+    subscriptionId: string,
+    input: { policy_accepted: boolean; policy_version: string; idempotency_key?: string },
+  ): Promise<ResultEnvelope<SubscriptionRecord>> {
     if (!this.checkOnline()) {
       return err('OFFLINE', 'Renewal request disabled while offline.', 'অফলাইন অবস্থায় নবায়ন অনুরোধ বন্ধ।');
     }
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+    if (input.policy_accepted !== true) {
+      return err('VALIDATION', 'Explicit policy consent is required before creating a renewal order.', 'নবায়ন অর্ডারের জন্য নীতিমালা সম্মতি প্রয়োজন।');
+    }
+    if (input.policy_version !== this.contentSettings.universal_policy_version) {
+      return err('PRICE_CHANGED', 'Active policy version mismatch for subscription renewal.', 'সক্রিয় নীতিমালা সংস্করণ মেলেনি।');
+    }
 
-    const idem = this.checkIdempotency<SubscriptionRecord>(user.user_id, 'request_renewal', idempotencyKey, {
+    const idem = this.checkIdempotency<SubscriptionRecord>(user.user_id, 'request_renewal', input.idempotency_key, {
       subscriptionId,
+      policy_accepted: input.policy_accepted,
+      policy_version: input.policy_version,
     });
     if (idem.hit) return idem.result;
 
@@ -1780,6 +1791,27 @@ export class MockRepository implements IRepository {
     }
     order.updated_at_utc = now;
 
+    // Reconcile linked subscription billing cycles if refund underfunds recurring coverage
+    const recurringAvail = Math.max(0, order.verified_paid_minor - order.one_time_total_minor);
+    const linkedCycles = this.subscriptions.flatMap((s) =>
+      (s.cycles ?? [])
+        .filter((c) => c.linked_order_id === order.id && !c.is_free_intro && (c.status === 'PAID_READY' || c.status === 'ACTIVE'))
+        .map((c) => ({ sub: s, cycle: c })),
+    );
+    const totalNeeded = linkedCycles.reduce((sum, item) => sum + item.cycle.amount_minor, 0);
+    if (totalNeeded > 0 && recurringAvail < totalNeeded) {
+      for (const { sub, cycle } of linkedCycles) {
+        if (cycle.status === 'PAID_READY') {
+          cycle.status = 'PENDING_PAYMENT';
+          this.appendAudit(admin, 'SUBSCRIPTION_CYCLE_UNFUNDED', 'SUBSCRIPTION', sub.id, `Cycle #${cycle.cycle_number} reverted to PENDING_PAYMENT after refund`);
+        } else if (cycle.status === 'ACTIVE') {
+          sub.entitlement_status = 'UNDERFUNDED_REVIEW';
+          sub.entitlement_note = `Linked order ${order.order_code} became underfunded after refund (${reason.trim()}). Founder review required.`;
+          this.appendAudit(admin, 'SUBSCRIPTION_UNDERFUNDED_REVIEW', 'SUBSCRIPTION', sub.id, `Active subscription flagged UNDERFUNDED_REVIEW after refund`);
+        }
+      }
+    }
+
     const evtId = uid('evt');
     order.events.push({
       id: evtId,
@@ -1999,6 +2031,8 @@ export class MockRepository implements IRepository {
     readyCycle.activated_at_utc = nowIso;
 
     sub.status = 'ACTIVE';
+    sub.entitlement_status = 'ACTIVE';
+    sub.entitlement_note = '';
     sub.period_start_utc = sub.period_start_utc ?? startIso;
     sub.period_end_utc = endIso;
     sub.renewal_requested = false;
@@ -2020,6 +2054,48 @@ export class MockRepository implements IRepository {
     this.appendAudit(admin, 'SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION', sub.id, `Activated cycle #${readyCycle.cycle_number} for ${sub.plan_id}`);
 
     this.recordIdempotency(idem.scopeKey, idem.payloadHash, sub);
+    return ok(deepClone(sub));
+  }
+
+  async adminReconcileSubscriptionEntitlement(
+    subscriptionId: string,
+    action: 'APPROVE_EXCEPTION' | 'SUSPEND_ACCESS' | 'CANCEL_SUBSCRIPTION' | 'RESTORE_ACTIVE',
+    reason: string,
+  ): Promise<ResultEnvelope<SubscriptionRecord>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    if (reason.trim().length < 5) {
+      return err('VALIDATION', 'Reconciliation reason required (min 5 chars).', 'কারণ লিখুন (ন্যূনতম ৫ অক্ষর)।');
+    }
+    const sub = this.subscriptions.find((s) => s.id === subscriptionId);
+    if (!sub) return err('NOT_FOUND', 'Subscription not found.', 'পাওয়া যায়নি।');
+
+    if (action === 'APPROVE_EXCEPTION') {
+      sub.entitlement_status = 'EXCEPTION_APPROVED';
+      sub.entitlement_note = reason.trim();
+    } else if (action === 'SUSPEND_ACCESS') {
+      sub.entitlement_status = 'SUSPENDED';
+      sub.entitlement_note = reason.trim();
+    } else if (action === 'CANCEL_SUBSCRIPTION') {
+      sub.status = 'CANCELLED';
+      sub.entitlement_status = 'CANCELLED';
+      sub.entitlement_note = reason.trim();
+      sub.renewal_requested = false;
+      sub.pending_renewal_order_id = null;
+      for (const c of sub.cycles ?? []) {
+        if (c.status === 'PENDING_PAYMENT' || c.status === 'PAID_READY' || c.status === 'ACTIVE') {
+          c.status = 'CANCELLED';
+        }
+      }
+    } else if (action === 'RESTORE_ACTIVE') {
+      if (sub.status === 'CANCELLED') {
+        return err('INVALID_TRANSITION', 'Cancelled subscriptions cannot be restored.', 'বাতিলকৃত সাবস্ক্রিপশন পুনরায় চালু করা যাবে না।');
+      }
+      sub.entitlement_status = 'ACTIVE';
+      sub.entitlement_note = reason.trim();
+    }
+
+    this.appendAudit(admin, `SUBSCRIPTION_ENTITLEMENT_${action}`, 'SUBSCRIPTION', sub.id, reason.trim());
     return ok(deepClone(sub));
   }
 
@@ -2101,6 +2177,69 @@ export class MockRepository implements IRepository {
     return ok(list);
   }
 
+  private validatePaymentReceiverFormat(
+    methodId: PaymentMethodConfig['id'],
+    accountType: ConfigurePaymentMethodInput['account_type'],
+    dest: string,
+    qr: string | null,
+  ): string | null {
+    const cleanDest = dest.trim();
+    const cleanQr = qr?.trim() || '';
+    const digitsOnly = cleanDest.replace(/\D/g, '');
+    const lower = cleanDest.toLowerCase();
+
+    if (cleanDest) {
+      if (
+        lower === 'test' ||
+        lower === 'placeholder' ||
+        lower === 'dummy' ||
+        lower === 'n/a' ||
+        /^1234+$/.test(cleanDest) ||
+        /^0+$/.test(cleanDest) ||
+        /^(\+?88)?01[3-9]0{8}$/.test(cleanDest) ||
+        /^(\+?88)?01[3-9]1{8}$/.test(cleanDest)
+      ) {
+        return 'Placeholder or trivial test payment destination is not permitted.';
+      }
+    }
+
+    if (cleanQr) {
+      if (
+        cleanQr.includes('..') ||
+        !cleanQr.startsWith('payment-qr/') ||
+        !/\.(png|jpg|jpeg|webp)$/i.test(cleanQr)
+      ) {
+        return 'QR object key must be a valid image under payment-qr/ without path traversal.';
+      }
+    }
+
+    if (methodId === 'bkash' || methodId === 'nagad' || methodId === 'rocket' || methodId === 'upay') {
+      if (!cleanDest) {
+        return `${methodId} requires a valid destination wallet number or merchant account code.`;
+      }
+      if (accountType === 'BANK') {
+        if (cleanDest.length < 8 || digitsOnly.length < 6) {
+          return 'Bank destination must include a valid bank account number (minimum 8 characters and 6 digits).';
+        }
+      } else {
+        const isBdMobile = /^(\+?88)?01[3-9]\d{8,9}$/.test(cleanDest);
+        const isMerchantCode =
+          accountType === 'MERCHANT' &&
+          /^[A-Za-z0-9][A-Za-z0-9._-]{5,39}$/.test(cleanDest) &&
+          digitsOnly.length >= 3;
+        if (!isBdMobile && !isMerchantCode) {
+          return `${methodId} destination must be an 11-digit BD mobile wallet (12-digit for Rocket) or a structured merchant account code.`;
+        }
+      }
+    } else if (methodId === 'pathao_pay_qr') {
+      const hasValidDest = cleanDest.length >= 6 && digitsOnly.length >= 3;
+      if (!cleanQr && !hasValidDest) {
+        return 'Pathao Pay QR requires either a private payment-qr/ image or a valid merchant destination code.';
+      }
+    }
+    return null;
+  }
+
   async adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
@@ -2123,6 +2262,13 @@ export class MockRepository implements IRepository {
         'A destination account or private QR object key is required before enabling a payment channel.',
         'পেমেন্ট চ্যানেল চালু করার আগে অ্যাকাউন্ট নম্বর বা QR অবজেক্ট কী প্রদান করতে হবে।',
       );
+    }
+
+    if (input.enabled || dest || qr) {
+      const fmtError = this.validatePaymentReceiverFormat(input.method_id, input.account_type, dest, qr);
+      if (fmtError) {
+        return err('VALIDATION', fmtError, 'পেমেন্ট রিসিভারের ফরম্যাট বৈধ নয়।');
+      }
     }
 
     if (input.account_hint_en) method.account_hint_en = input.account_hint_en.trim();
@@ -2170,6 +2316,15 @@ export class MockRepository implements IRepository {
           'Configure receiver destination/QR and confirm founder commercial terms before enabling this payment method.',
           'এই পেমেন্ট মাধ্যম সক্রিয় করার আগে রিসিভার অ্যাকাউন্ট/QR এবং ফাউন্ডার শর্তাবলী নিশ্চিত করুন।',
         );
+      }
+      const fmtError = this.validatePaymentReceiverFormat(
+        methodId,
+        secret.account_type,
+        secret.destination_account ?? '',
+        secret.qr_object_key,
+      );
+      if (fmtError) {
+        return err('VALIDATION', fmtError, 'পেমেন্ট রিসিভারের ফরম্যাট বৈধ নয়।');
       }
     }
     method.enabled = enabled;

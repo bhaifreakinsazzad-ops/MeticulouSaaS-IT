@@ -364,6 +364,26 @@ export interface AcceptQuoteInput {
   idempotency_key?: string;
 }
 
+export type SubscriptionEntitlementStatus =
+  | 'PENDING'
+  | 'ACTIVE'
+  | 'UNDERFUNDED_REVIEW'
+  | 'SUSPENDED'
+  | 'EXCEPTION_APPROVED'
+  | 'CANCELLED';
+
+export type SubscriptionReconcileAction =
+  | 'APPROVE_EXCEPTION'
+  | 'SUSPEND_ACCESS'
+  | 'CANCEL_SUBSCRIPTION'
+  | 'RESTORE_ACTIVE';
+
+export interface RequestRenewalInput {
+  policy_accepted: boolean;
+  policy_version: string;
+  idempotency_key?: string;
+}
+
 export interface SubscriptionBillingCycleRecord {
   id: string;
   subscription_id: string;
@@ -371,6 +391,7 @@ export interface SubscriptionBillingCycleRecord {
   cycle_type: 'INITIAL' | 'RENEWAL';
   billing_basis: 'FIXED_30_DAYS';
   amount_minor: number;
+  allocated_minor?: number;
   linked_order_id?: string | null;
   allocated_payment_id?: string | null;
   is_free_intro: boolean;
@@ -387,6 +408,8 @@ export interface SubscriptionRecord {
   plan_name_en: string;
   plan_name_bn: string;
   status: SubscriptionState;
+  entitlement_status?: SubscriptionEntitlementStatus;
+  entitlement_note?: string;
   monthly_amount_minor: number;
   period_start_utc: string | null;
   period_end_utc: string | null;

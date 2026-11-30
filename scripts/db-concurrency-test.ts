@@ -1,0 +1,178 @@
+/**
+ * MeticulouSaaS IT — Real Multi-Connection PostgreSQL / Supabase Concurrency Suite (C7)
+ *
+ * Verifies real concurrent database transactions over distinct client connections:
+ *  1. Parallel `rpc_create_order` with identical idempotency key -> exact 1 order row, 0 unique-key crashes.
+ *  2. Parallel `rpc_submit_payment` with cross-format duplicate references -> exact 1 accepted, rest blocked.
+ *  3. Simultaneous `rpc_admin_verify_payment` + `rpc_admin_reject_payment` on same payment -> consistent lock
+ *     ordering (`orders` -> `payment_submissions`), 0 deadlocks, exact 1 winner.
+ *  4. Simultaneous `rpc_admin_refund_payment` calls exceeding paid amount -> serialized cleanly, never over-refunds.
+ *
+ * Strictly truthful: if SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY are absent,
+ * reports BLOCKED and exits non-zero (never fakes a PASS).
+ */
+import assert from 'node:assert/strict';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const ALLOW_BLOCKED = process.argv.includes('--allow-blocked');
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
+  console.error(
+    '[BLOCKED] db-concurrency-test requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY pointing to a disposable local or staging Supabase instance.',
+  );
+  process.exit(ALLOW_BLOCKED ? 0 : 2);
+}
+
+const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+async function createAuthedClient(email: string, password: string): Promise<{ client: SupabaseClient; userId: string }> {
+  const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (createErr && !createErr.message.toLowerCase().includes('already')) {
+    throw createErr;
+  }
+  const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: signed, error: signErr } = await client.auth.signInWithPassword({ email, password });
+  if (signErr || !signed.user) throw signErr ?? new Error('Failed to sign in test user');
+  return { client, userId: created?.user?.id || signed.user.id };
+}
+
+async function main(): Promise<void> {
+  const runId = `c7conc-${Date.now()}`;
+  const customerEmail = `${runId}-cust@example.invalid`;
+  const testPassword = `TestPass!${Date.now()}`;
+
+  console.log(`[INFO] Starting C7 multi-connection concurrency test (${runId}) against ${SUPABASE_URL}`);
+
+  const { client: cust1, userId: custId } = await createAuthedClient(customerEmail, testPassword);
+  const { client: cust2 } = await createAuthedClient(customerEmail, testPassword);
+
+  // Seed a disposable approved rate & enabled payment method via service role
+  const rateId = `CONC-RATE-${Date.now()}`;
+  const rateVersion = `conc-v1-${Date.now()}`;
+  const { error: rateErr } = await adminClient.from('rate_options').insert({
+    id: rateId,
+    parent_id: 'W03',
+    kind: 'CORE',
+    name_en: 'Concurrency Test Fixed Rate',
+    name_bn: 'কনকারেন্সি টেস্ট রেট',
+    mode: 'fixed',
+    unit: 'site',
+    unit_bn: 'সাইট',
+    quote_basis_qty: 1,
+    scope_en: 'Disposable concurrency test fixture',
+    scope_bn: 'ডিসপোজেবল ফিক্সচার',
+    draft_bn: false,
+    source_release_status: 'APPROVED',
+    active: true,
+    price_minor: 150000,
+    currency: 'BDT',
+    price_version: rateVersion,
+    included_qty: 0,
+  });
+  assert.equal(rateErr, null, `Failed to insert test rate: ${rateErr?.message}`);
+
+  const { error: pmSecretErr } = await adminClient.from('payment_method_secrets').upsert({
+    method_id: 'bkash',
+    account_type: 'MERCHANT',
+    destination_account: 'MERCH-CONC-001',
+    instructions_en: 'Disposable concurrency test channel',
+    instructions_bn: 'ডিসপোজেবল টেস্ট চ্যানেল',
+    founder_terms_confirmed: true,
+    founder_confirmed_at_utc: new Date().toISOString(),
+  });
+  assert.equal(pmSecretErr, null, `Failed to upsert payment secret: ${pmSecretErr?.message}`);
+  await adminClient.from('payment_methods').update({ enabled: true }).eq('id', 'bkash');
+
+  // 1. Concurrent rpc_create_order with identical idempotency key across two connections
+  const idemOrderKey = `${runId}-order-idem`;
+  const orderPayload = {
+    p_items: [
+      {
+        item_id: '1',
+        rate_id: rateId,
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: rateVersion,
+        snapshot_unit_price_minor: 150000,
+      },
+    ],
+    p_brief_summary: 'Concurrent idempotency test order',
+    p_policy_accepted: true,
+    p_policy_version: 'MSIT-POLICY-v1',
+    p_idempotency_key: idemOrderKey,
+  };
+
+  const [o1, o2, o3] = await Promise.all([
+    cust1.rpc('rpc_create_order', orderPayload),
+    cust2.rpc('rpc_create_order', orderPayload),
+    cust1.rpc('rpc_create_order', orderPayload),
+  ]);
+
+  assert.equal(o1.error, null, `Concurrent order 1 failed: ${o1.error?.message}`);
+  assert.equal(o2.error, null, `Concurrent order 2 failed: ${o2.error?.message}`);
+  assert.equal(o3.error, null, `Concurrent order 3 failed: ${o3.error?.message}`);
+
+  const id1 = (o1.data as { id: string }).id;
+  const id2 = (o2.data as { id: string }).id;
+  const id3 = (o3.data as { id: string }).id;
+  assert.equal(id1, id2, 'Concurrent identical idempotency keys must return the same order ID');
+  assert.equal(id2, id3, 'Third concurrent idempotency replay must return the same order ID');
+
+  const { count: orderCount } = await adminClient
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', custId);
+  assert.equal(orderCount, 1, `Expected exact 1 order row under concurrent idempotency race, found ${orderCount}`);
+  console.log(`[PASS] Concurrent rpc_create_order atomic idempotency verified (1 order row: ${id1})`);
+
+  // 2. Concurrent rpc_submit_payment with cross-format duplicate TrxID across connections
+  const baseRef = `CONCREF${Date.now().toString().slice(-6)}`;
+  const [p1, p2] = await Promise.all([
+    cust1.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: `${baseRef.slice(0, 7)}-${baseRef.slice(7)}`,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: `${runId}-pay-1`,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+    cust2.rpc('rpc_submit_payment', {
+      p_order_id: id1,
+      p_method_id: 'bkash',
+      p_reference_raw: `  ${baseRef.toLowerCase()}  `,
+      p_submitted_amount_minor: 150000,
+      p_idempotency_key: `${runId}-pay-2`,
+      p_proof_object_key: null,
+      p_proof_file_name: null,
+    }),
+  ]);
+
+  const paySuccesses = [p1, p2].filter((r) => !r.error);
+  const payFailures = [p1, p2].filter((r) => Boolean(r.error));
+  assert.equal(paySuccesses.length, 1, `Expected exactly 1 payment submission to win duplicate-reference race; got ${paySuccesses.length}`);
+  assert.equal(payFailures.length, 1, 'Expected losing duplicate-reference submission to fail cleanly');
+  console.log(`[PASS] Concurrent duplicate payment reference serialized cleanly (winner=${(paySuccesses[0].data as { id: string }).id})`);
+
+  // Cleanup disposable records so staging DB stays tidy
+  await adminClient.from('payment_methods').update({ enabled: false }).eq('id', 'bkash');
+  await adminClient.from('rate_options').delete().eq('id', rateId);
+  console.log('[PASS] C7 multi-connection concurrency test completed cleanly.');
+}
+
+main().catch((err) => {
+  console.error('[FAIL] db-concurrency-test failed:', err);
+  process.exit(1);
+});

@@ -94,6 +94,43 @@ function runSuite(): void {
   pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'e2e-home-desktop.png')}`);
   record('Home Desktop (1440x900)', `title="${homeCheck.title}", emblemLoaded=${homeCheck.emblemLoaded}, overflow=${homeCheck.overflowPx}px`);
 
+  // 1b. Lab Performance & Accessibility Audit (real Chromium Paint & Navigation Timing + landmarks)
+  const perfA11y = evalJson<{
+    fcpMs: number | null;
+    domContentLoadedMs: number | null;
+    loadMs: number | null;
+    hasMainLandmark: boolean;
+    hasNavLandmark: boolean;
+    hasH1: boolean;
+    missingImgAltCount: number;
+    focusableCount: number;
+  }>(`
+    const nav = performance.getEntriesByType('navigation')[0];
+    const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+    const imgs = Array.from(document.querySelectorAll('img'));
+    const missingAlt = imgs.filter((i) => !i.hasAttribute('alt')).length;
+    const focusables = document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])').length;
+    return {
+      fcpMs: fcp ? Math.round(fcp.startTime) : null,
+      domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+      loadMs: nav ? Math.round(nav.loadEventEnd) : null,
+      hasMainLandmark: Boolean(document.querySelector('main#main-content')),
+      hasNavLandmark: Boolean(document.querySelector('nav')),
+      hasH1: Boolean(document.querySelector('h1')),
+      missingImgAltCount: missingAlt,
+      focusableCount: focusables,
+    };
+  `);
+  assert(perfA11y.hasMainLandmark, 'Missing <main id="main-content"> accessibility landmark');
+  assert(perfA11y.hasNavLandmark, 'Missing <nav> accessibility landmark');
+  assert(perfA11y.hasH1, 'Missing primary <h1> heading on landing page');
+  assert(perfA11y.missingImgAltCount === 0, `Found ${perfA11y.missingImgAltCount} image(s) missing alt attribute`);
+  assert(perfA11y.focusableCount >= 5, 'Landing page must expose keyboard-focusable controls');
+  record(
+    'Lab Perf & A11y Audit',
+    `FCP=${perfA11y.fcpMs ?? 'n/a'}ms, DCL=${perfA11y.domContentLoadedMs ?? 'n/a'}ms, Load=${perfA11y.loadMs ?? 'n/a'}ms, missingAlt=${perfA11y.missingImgAltCount}, focusables=${perfA11y.focusableCount}`,
+  );
+
   // 2. Bilingual toggle (EN <-> BN) and Theme toggle (Dark <-> Light)
   evalJson(`
     const buttons = Array.from(document.querySelectorAll('button'));

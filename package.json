@@ -12,6 +12,9 @@
     "typecheck": "tsc --noEmit",
     "test": "npx tsx --test src/domain/pricing.test.ts src/domain/catalog.test.ts src/domain/sqlMigrations.test.ts src/data/mockRepository.test.ts src/data/realRepository.test.ts",
     "test:e2e": "npx tsx scripts/e2e-verify.ts",
+    "test:e2e:integration": "npx tsx scripts/e2e-integration.ts",
+    "test:db:concurrency": "npx tsx scripts/db-concurrency-test.ts",
+    "test:edge": "npx tsx scripts/edge-runtime-test.ts",
     "verify:assets": "npx tsx scripts/verify-assets.ts",
     "import:catalog": "npx tsx scripts/import-catalog.ts"
   },

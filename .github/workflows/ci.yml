@@ -44,29 +44,94 @@ jobs:
         run: npm run verify:assets
 
   db-integration:
-    name: Disposable PostgreSQL Migration & RLS/Ledger Smoke Suite
+    name: Disposable PostgreSQL Fresh + Upgrade Migrations, Smoke, Concurrency & Edge Runtime
     runs-on: ubuntu-latest
     needs: verify
     steps:
       - uses: actions/checkout@v4
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+
+      - name: Install dependencies from frozen bun.lock
+        run: bun install --frozen-lockfile
+
       - uses: supabase/setup-cli@v1
         with:
           version: '2.22.6'
 
-      - name: Start local disposable Supabase stack & apply migrations 0001-0007
+      - name: Start local disposable Supabase stack (with Auth, Storage & Edge Runtime enabled)
         run: |
-          supabase init --force || true
-          supabase start --exclude realtime,storage,imgproxy,inbucket,studio,edge-runtime,logflare,vector,supavisor
+          supabase start --exclude realtime,imgproxy,inbucket,studio,logflare,vector,supavisor
           supabase db reset
 
-      - name: Execute transactional RLS & ledger smoke assertions
+      - name: Verify repeated seed.sql idempotency
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
+
+      - name: Verify transactional RLS, anon, storage, receiver & ledger smoke assertions
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
 
+      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0009)
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
+          BASE_ADMIN_URL="${DB_URL%/*}/postgres"
+          UPGRADE_DB_URL="${DB_URL%/*}/msit_upgrade_check"
+          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS msit_upgrade_check;"
+          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE msit_upgrade_check TEMPLATE template0;"
+          # Mirror minimal auth & storage schemas from default Supabase template DB for realistic upgrade validation
+          pg_dump "$DB_URL" --schema=auth --schema=storage --schema-only | psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 >/dev/null
+          for f in \
+            supabase/migrations/0001_core_identity_and_businesses.sql \
+            supabase/migrations/0002_catalog_versioning_and_imports.sql \
+            supabase/migrations/0003_commerce_ledger_and_subscriptions.sql \
+            supabase/migrations/0004_fulfillment_support_audit_storage.sql \
+            supabase/migrations/0005_rpc_transactions.sql \
+            supabase/seed.sql; do
+            psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+          done
+          for f in \
+            supabase/migrations/0006_commerce_financial_hardening.sql \
+            supabase/migrations/0007_rls_privileges_and_storage_hardening.sql \
+            supabase/migrations/0008_atomic_idempotency_pricing_allocations.sql \
+            supabase/migrations/0009_rls_storage_and_receiver_hardening.sql; do
+            psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+          done
+          psql "$UPGRADE_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
+          psql "$BASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS msit_upgrade_check;"
+
+      - name: Run multi-connection PostgreSQL concurrency test suite
+        run: |
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_ANON_KEY="$ANON_KEY" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          npm run test:db:concurrency
+
+      - name: Serve & verify live Edge Functions (catalog-import & private-file-access)
+        run: |
+          eval "$(supabase status -o env)"
+          supabase functions serve --no-verify-jwt --env-file <(printf "ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n") &
+          FN_PID=$!
+          sleep 5
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_ANON_KEY="$ANON_KEY" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          EDGE_TEST_ORIGIN="http://localhost:3000" \
+          npm run test:edge
+          kill $FN_PID || true
+
   browser-e2e:
-    name: Real Browser E2E, Responsive Layout & PWA Verification
+    name: Real Browser E2E, Performance, Accessibility, Responsive Layout & PWA Verification
     runs-on: ubuntu-latest
     needs: verify
     steps:
@@ -98,3 +163,11 @@ jobs:
           sleep 3
           npm run test:e2e
           kill $SERVER_PID || true
+
+      - name: Upload browser E2E visual & performance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-artifacts
+          path: .playwright-cli/
+          if-no-files-found: ignore

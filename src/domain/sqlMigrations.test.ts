@@ -7,7 +7,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0007 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0009 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -17,6 +17,8 @@ test('All forward-only SQL migrations 0001 through 0007 exist in monotonic seque
     '0005_rpc_transactions.sql',
     '0006_commerce_financial_hardening.sql',
     '0007_rls_privileges_and_storage_hardening.sql',
+    '0008_atomic_idempotency_pricing_allocations.sql',
+    '0009_rls_storage_and_receiver_hardening.sql',
   ]);
 });
 
@@ -68,16 +70,78 @@ test('Migration 0007 closes direct draft rate_options leak, enforces append-only
   }
 });
 
-test('SQL smoke suite requires disposable DB guard and covers CIO-001 through CIO-010 assertions', () => {
+test('Migration 0008 implements atomic advisory-lock idempotency, lock ordering, pricing FOR SHARE locking, bidirectional alias/package overlap, collision reporting, cycle allocations, and entitlement reconciliation', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0008_atomic_idempotency_pricing_allocations.sql'), 'utf8');
+  const requiredTokens = [
+    'pg_advisory_xact_lock',
+    'msit_acquire_idempotency',
+    'msit_store_idempotency',
+    'CREATE TABLE IF NOT EXISTS public.migration_conflict_reports',
+    'CREATE TABLE IF NOT EXISTS public.subscription_cycle_allocations',
+    'entitlement_status',
+    'UNDERFUNDED_REVIEW',
+    'FOR SHARE',
+    'v_seen_canonicals',
+    'v_this_sol_comps',
+    'rpc_admin_reject_payment',
+    'rpc_admin_reconcile_subscription_entitlement',
+    'p_policy_accepted boolean DEFAULT false',
+    'REVOKE ALL ON FUNCTION public.rpc_admin_reconcile_subscription_entitlement',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected C7 SQL definition in 0008: ${token}`);
+  }
+});
+
+test('Migration 0009 splits anon/founder RLS cleanly, blocks deleting referenced storage objects, verifies storage object existence, and enforces payment receiver validation + secret history', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0009_rls_storage_and_receiver_hardening.sql'), 'utf8');
+  const requiredTokens = [
+    'CREATE POLICY services_founder_read_all ON public.service_families',
+    'CREATE POLICY policy_versions_founder_read_all ON public.policy_versions',
+    'CREATE OR REPLACE FUNCTION public.msit_is_storage_object_referenced',
+    'CREATE OR REPLACE FUNCTION public.msit_storage_object_exists',
+    'NOT public.msit_is_storage_object_referenced(name)',
+    'CREATE TABLE IF NOT EXISTS public.payment_method_secret_history',
+    'CREATE OR REPLACE FUNCTION public.msit_validate_payment_receiver_format',
+    'rpc_admin_publish_delivery',
+    'rpc_admin_toggle_payment_method',
+    'REVOKE ALL ON TABLE public.payment_method_secret_history FROM PUBLIC, anon',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected C7 SQL definition in 0009: ${token}`);
+  }
+});
+
+test('SQL smoke suite enforces disposable DB guard, never runs unguarded direct UPDATE on rate_options under authenticated, and verifies C7 regressions', () => {
   const sql = fs.readFileSync(SMOKE_SQL_PATH, 'utf8');
   assert.ok(sql.includes("current_setting('msit.allow_smoke_test', true)"), 'Smoke SQL must enforce disposable DB opt-in guard');
   assert.ok(sql.includes('DUPLICATE_REFERENCE'), 'Smoke SQL must assert normalized/permanent duplicate reference locking');
   assert.ok(sql.includes('PARTIALLY_REFUNDED'), 'Smoke SQL must assert partial refund workflow');
   assert.ok(sql.includes('rpc_request_subscription_renewal'), 'Smoke SQL must assert paid renewal workflow');
   assert.ok(sql.includes('rate_options_public_view'), 'Smoke SQL must assert sanitized public catalog view');
+  assert.ok(sql.includes('SET LOCAL ROLE anon'), 'Smoke SQL must explicitly test anon RLS reads');
+  assert.ok(sql.includes('UNDERFUNDED_REVIEW'), 'Smoke SQL must test refund-triggered subscription underfunding');
+  assert.ok(sql.includes('rpc_admin_reconcile_subscription_entitlement'), 'Smoke SQL must test founder entitlement reconciliation');
+  assert.ok(sql.includes('payment_method_secret_history'), 'Smoke SQL must test payment receiver secret history');
+
+  // C7.0 regression guard: only ONE direct SQL UPDATE statement on public.rate_options may exist (inside the negative insufficient_privilege test block)
+  const updateMatches = sql.match(/^\s*UPDATE\s+public\.rate_options\b/gim) || [];
+  assert.equal(
+    updateMatches.length,
+    1,
+    `Smoke SQL must only contain the single negative-test UPDATE public.rate_options statement (found ${updateMatches.length})`,
+  );
+  assert.ok(
+    sql.includes('EXCEPTION WHEN insufficient_privilege THEN'),
+    'The sole UPDATE public.rate_options in smoke SQL must assert insufficient_privilege',
+  );
+  assert.ok(
+    !sql.includes('msit_hydrate_subscription_json('),
+    'Smoke SQL must not call revoked helper msit_hydrate_subscription_json under ROLE authenticated',
+  );
 });
 
-test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist, and no wildcard CORS', () => {
+test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist, semantic 400/403 status mapping, and no wildcard CORS', () => {
   const catalogFn = fs.readFileSync(path.join(FUNCTIONS_DIR, 'catalog-import/index.ts'), 'utf8');
   const fileFn = fs.readFileSync(path.join(FUNCTIONS_DIR, 'private-file-access/index.ts'), 'utf8');
 
@@ -92,6 +156,7 @@ test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist
 
   assert.ok(catalogFn.includes('rpc_admin_apply_catalog_import'), 'catalog-import must delegate transactional apply to RPC');
   assert.ok(catalogFn.includes('dry_run'), 'catalog-import must support dry_run preview mode');
+  assert.ok(catalogFn.includes("msg.includes('VALIDATION:')"), 'catalog-import must map VALIDATION errors to HTTP 400');
   assert.ok(fileFn.includes('Cache-Control'), 'private-file-access must set Cache-Control: no-store');
   assert.ok(fileFn.includes('PAYMENT_QR'), 'private-file-access must support authorized PAYMENT_QR access');
 });

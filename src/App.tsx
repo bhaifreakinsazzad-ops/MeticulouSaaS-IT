@@ -7,24 +7,48 @@ import { OfflineBanner } from './components/ui/OfflineBanner';
 import { Footer } from './components/ui/Footer';
 import { ConsoleSkeleton } from './components/ui/Skeleton';
 
-// Public Pages
+// Eager Landing Page (kept in initial bundle for fast LCP)
 import { HomePage } from './pages/public/HomePage';
-import { ServicesPage } from './pages/public/ServicesPage';
-import { ServiceDetailPage } from './pages/public/ServiceDetailPage';
-import {
-  LaunchSitePreviewPage,
-  NotFoundPage,
-  PlansPage,
-  SearchPage,
-  SolutionsPage,
-} from './pages/public/SolutionsPlansSearchPages';
 
-// Commerce & Auth Pages
-import { CartPage } from './pages/commerce/CartPage';
-import { QuoteNewPage } from './pages/commerce/QuoteNewPage';
-import { CheckoutPage } from './pages/commerce/CheckoutPage';
-import { PaymentSubmissionPage } from './pages/commerce/PaymentSubmissionPage';
-import { LoginPage } from './pages/commerce/AuthPages';
+// Lazy-loaded Secondary Public Pages (Route code splitting)
+const ServicesPage = React.lazy(() =>
+  import('./pages/public/ServicesPage').then((m) => ({ default: m.ServicesPage })),
+);
+const ServiceDetailPage = React.lazy(() =>
+  import('./pages/public/ServiceDetailPage').then((m) => ({ default: m.ServiceDetailPage })),
+);
+const SolutionsPage = React.lazy(() =>
+  import('./pages/public/SolutionsPlansSearchPages').then((m) => ({ default: m.SolutionsPage })),
+);
+const PlansPage = React.lazy(() =>
+  import('./pages/public/SolutionsPlansSearchPages').then((m) => ({ default: m.PlansPage })),
+);
+const SearchPage = React.lazy(() =>
+  import('./pages/public/SolutionsPlansSearchPages').then((m) => ({ default: m.SearchPage })),
+);
+const LaunchSitePreviewPage = React.lazy(() =>
+  import('./pages/public/SolutionsPlansSearchPages').then((m) => ({ default: m.LaunchSitePreviewPage })),
+);
+const NotFoundPage = React.lazy(() =>
+  import('./pages/public/SolutionsPlansSearchPages').then((m) => ({ default: m.NotFoundPage })),
+);
+
+// Lazy-loaded Commerce & Auth Pages (Route code splitting)
+const CartPage = React.lazy(() =>
+  import('./pages/commerce/CartPage').then((m) => ({ default: m.CartPage })),
+);
+const QuoteNewPage = React.lazy(() =>
+  import('./pages/commerce/QuoteNewPage').then((m) => ({ default: m.QuoteNewPage })),
+);
+const CheckoutPage = React.lazy(() =>
+  import('./pages/commerce/CheckoutPage').then((m) => ({ default: m.CheckoutPage })),
+);
+const PaymentSubmissionPage = React.lazy(() =>
+  import('./pages/commerce/PaymentSubmissionPage').then((m) => ({ default: m.PaymentSubmissionPage })),
+);
+const LoginPage = React.lazy(() =>
+  import('./pages/commerce/AuthPages').then((m) => ({ default: m.LoginPage })),
+);
 
 // Lazy-loaded Customer Workspace Pages (Route code splitting)
 const WorkspaceOverview = React.lazy(() =>
@@ -143,60 +167,6 @@ const RouteView: React.FC = () => {
   const clean = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
   if (clean === '/') return <HomePage />;
-  if (clean === '/services') return <ServicesPage />;
-  if (clean.startsWith('/services/')) {
-    const slug = decodeURIComponent(clean.slice('/services/'.length));
-    if (slug && !slug.includes('/')) return <ServiceDetailPage slug={slug} />;
-  }
-  if (clean === '/solutions') return <SolutionsPage />;
-  if (clean === '/plans') return <PlansPage />;
-  if (clean === '/search') return <SearchPage />;
-  if (clean === '/preview/launchsite') return <LaunchSitePreviewPage />;
-
-  if (clean === '/cart') return <CartPage />;
-  if (clean === '/quotes/new') return <QuoteNewPage />;
-  if (clean === '/checkout') return <CheckoutPage />;
-  if (clean.startsWith('/checkout/')) {
-    const orderId = decodeURIComponent(clean.slice('/checkout/'.length));
-    if (orderId && !orderId.includes('/')) return <PaymentSubmissionPage orderId={orderId} />;
-  }
-
-  if (clean === '/login') return <LoginPage mode="login" />;
-  if (clean === '/register') return <LoginPage mode="register" />;
-  if (clean === '/reset') return <LoginPage mode="reset" />;
-  if (clean === '/auth/callback') return <LoginPage mode="callback" />;
-
-  if (clean.startsWith('/app')) {
-    return (
-      <Suspense fallback={<LazyFallback />}>
-        {clean === '/app' ? (
-          <WorkspaceOverview />
-        ) : clean === '/app/business' ? (
-          <BusinessProfilePage />
-        ) : clean === '/app/products' ? (
-          <BusinessProductsPage />
-        ) : clean === '/app/assets' ? (
-          <BusinessAssetsPage />
-        ) : clean === '/app/orders' ? (
-          <CustomerOrdersPage />
-        ) : clean.startsWith('/app/orders/') && !clean.slice('/app/orders/'.length).includes('/') ? (
-          <OrderDetailPage orderId={decodeURIComponent(clean.slice('/app/orders/'.length))} />
-        ) : clean === '/app/subscriptions' ? (
-          <SubscriptionsPage />
-        ) : clean === '/app/billing' ? (
-          <BillingPage />
-        ) : clean === '/app/files' ? (
-          <FilesPage />
-        ) : clean === '/app/support' ? (
-          <SupportPage />
-        ) : clean === '/app/notifications' ? (
-          <NotificationsPage />
-        ) : (
-          <NotFoundPage />
-        )}
-      </Suspense>
-    );
-  }
 
   if (clean.startsWith('/admin')) {
     return (
@@ -232,7 +202,63 @@ const RouteView: React.FC = () => {
     );
   }
 
-  return <NotFoundPage />;
+  return (
+    <Suspense fallback={<LazyFallback />}>
+      {clean === '/services' ? (
+        <ServicesPage />
+      ) : clean.startsWith('/services/') && !clean.slice('/services/'.length).includes('/') ? (
+        <ServiceDetailPage slug={decodeURIComponent(clean.slice('/services/'.length))} />
+      ) : clean === '/solutions' ? (
+        <SolutionsPage />
+      ) : clean === '/plans' ? (
+        <PlansPage />
+      ) : clean === '/search' ? (
+        <SearchPage />
+      ) : clean === '/preview/launchsite' ? (
+        <LaunchSitePreviewPage />
+      ) : clean === '/cart' ? (
+        <CartPage />
+      ) : clean === '/quotes/new' ? (
+        <QuoteNewPage />
+      ) : clean === '/checkout' ? (
+        <CheckoutPage />
+      ) : clean.startsWith('/checkout/') && !clean.slice('/checkout/'.length).includes('/') ? (
+        <PaymentSubmissionPage orderId={decodeURIComponent(clean.slice('/checkout/'.length))} />
+      ) : clean === '/login' ? (
+        <LoginPage mode="login" />
+      ) : clean === '/register' ? (
+        <LoginPage mode="register" />
+      ) : clean === '/reset' ? (
+        <LoginPage mode="reset" />
+      ) : clean === '/auth/callback' ? (
+        <LoginPage mode="callback" />
+      ) : clean === '/app' ? (
+        <WorkspaceOverview />
+      ) : clean === '/app/business' ? (
+        <BusinessProfilePage />
+      ) : clean === '/app/products' ? (
+        <BusinessProductsPage />
+      ) : clean === '/app/assets' ? (
+        <BusinessAssetsPage />
+      ) : clean === '/app/orders' ? (
+        <CustomerOrdersPage />
+      ) : clean.startsWith('/app/orders/') && !clean.slice('/app/orders/'.length).includes('/') ? (
+        <OrderDetailPage orderId={decodeURIComponent(clean.slice('/app/orders/'.length))} />
+      ) : clean === '/app/subscriptions' ? (
+        <SubscriptionsPage />
+      ) : clean === '/app/billing' ? (
+        <BillingPage />
+      ) : clean === '/app/files' ? (
+        <FilesPage />
+      ) : clean === '/app/support' ? (
+        <SupportPage />
+      ) : clean === '/app/notifications' ? (
+        <NotificationsPage />
+      ) : (
+        <NotFoundPage />
+      )}
+    </Suspense>
+  );
 };
 
 export default function App() {

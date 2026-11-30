@@ -816,13 +816,18 @@ export class RealRepository implements IRepository {
     return ok(mapped);
   }
 
-  async requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string) {
+  async requestSubscriptionRenewal(
+    subscriptionId: string,
+    input: { policy_accepted: boolean; policy_version: string; idempotency_key?: string },
+  ) {
     if (!isOnline()) return fail<SubscriptionRecord>('OFFLINE', 'Renewal request disabled offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<SubscriptionRecord>();
     const { data, error } = await client.rpc('rpc_request_subscription_renewal', {
       p_subscription_id: subscriptionId,
-      p_idempotency_key: idempotencyKey ?? null,
+      p_policy_accepted: input.policy_accepted,
+      p_policy_version: input.policy_version,
+      p_idempotency_key: input.idempotency_key ?? null,
     });
     if (error || !data) return mapSupabaseError<SubscriptionRecord>(error, 'Failed to request renewal.');
     return ok(data as SubscriptionRecord);
@@ -978,12 +983,13 @@ export class RealRepository implements IRepository {
     return ok(data as { payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord });
   }
 
-  async adminRejectPayment(paymentId: string, reason: string) {
+  async adminRejectPayment(paymentId: string, reason: string, idempotencyKey?: string) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ payment: PaymentSubmissionRecord; order: OrderRecord }>();
     const { data, error } = await client.rpc('rpc_admin_reject_payment', {
       p_payment_id: paymentId,
       p_reason: reason.trim(),
+      p_idempotency_key: idempotencyKey ?? null,
     });
     if (error || !data) return mapSupabaseError<{ payment: PaymentSubmissionRecord; order: OrderRecord }>(error, 'Failed to reject payment.');
     return ok(data as { payment: PaymentSubmissionRecord; order: OrderRecord });
@@ -1068,6 +1074,22 @@ export class RealRepository implements IRepository {
       p_idempotency_key: idempotencyKey ?? null,
     });
     if (error || !data) return mapSupabaseError<SubscriptionRecord>(error, 'Failed to activate subscription.');
+    return ok(data as SubscriptionRecord);
+  }
+
+  async adminReconcileSubscriptionEntitlement(
+    subscriptionId: string,
+    action: 'APPROVE_EXCEPTION' | 'SUSPEND_ACCESS' | 'CANCEL_SUBSCRIPTION' | 'RESTORE_ACTIVE',
+    reason: string,
+  ) {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<SubscriptionRecord>();
+    const { data, error } = await client.rpc('rpc_admin_reconcile_subscription_entitlement', {
+      p_subscription_id: subscriptionId,
+      p_action: action,
+      p_reason: reason.trim(),
+    });
+    if (error || !data) return mapSupabaseError<SubscriptionRecord>(error, 'Failed to reconcile subscription entitlement.');
     return ok(data as SubscriptionRecord);
   }
 

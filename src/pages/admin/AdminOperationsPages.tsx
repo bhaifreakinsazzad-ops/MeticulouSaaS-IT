@@ -759,10 +759,17 @@ export const AdminSubscriptionsPage: React.FC = () => {
     if (session?.role === 'FOUNDER_ADMIN') load();
   }, [session]);
 
+  const [reconcileReasonMap, setReconcileReasonMap] = useState<Record<string, string>>({});
+
   return (
     <AdminLayout>
       <PageTransition className="space-y-6">
-        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.subscriptions}</h1>
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.subscriptions}</h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            Provisional billing basis: FIXED_30_DAYS (30 fixed days per paid cycle, manually activated). Financial refunds are reconciled explicitly via entitlement controls.
+          </p>
+        </div>
         {errorMsg && <ErrorView message={errorMsg} />}
         {!queues ? (
           <ConsoleSkeleton variant="list" rows={3} />
@@ -770,6 +777,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
           <div className="space-y-3">
             {queues.subscriptions.map((sub) => {
               const readyCycle = sub.cycles?.find((c) => c.status === 'PAID_READY');
+              const reconcileReason = reconcileReasonMap[sub.id] ?? '';
               return (
                 <div
                   key={sub.id}
@@ -779,12 +787,16 @@ export const AdminSubscriptionsPage: React.FC = () => {
                     <div>
                       <p className="font-tabular text-xs text-[#C6A66D]">
                         {sub.plan_id} · {t.subscriptionStates[sub.status]}
+                        {sub.entitlement_status ? ` · Entitlement: ${sub.entitlement_status}` : ''}
                       </p>
                       <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.plan_name_en}</p>
                       <p className="font-tabular text-xs text-[var(--text-muted)]">
-                        {formatBDTMinor(sub.monthly_amount_minor, locale)} / month
+                        {formatBDTMinor(sub.monthly_amount_minor, locale)} / 30d ({sub.billing_policy ?? 'FIXED_30_DAYS'})
                         {sub.period_end_utc ? ` · Ends ${sub.period_end_utc.slice(0, 10)}` : ''}
                       </p>
+                      {sub.entitlement_note && (
+                        <p className="mt-1 text-xs text-amber-300">{sub.entitlement_note}</p>
+                      )}
                     </div>
                     <div className="text-xs font-tabular">
                       {readyCycle ? (
@@ -803,7 +815,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                           onChange={(e) => setConfirmSubMap({ ...confirmSubMap, [sub.id]: e.target.checked })}
                           className="accent-[#2459E0]"
                         />
-                        <span>Confirm manual +30 day activation for paid cycle #{readyCycle.cycle_number}</span>
+                        <span>Confirm manual +30 day (FIXED_30_DAYS) activation for paid cycle #{readyCycle.cycle_number}</span>
                       </label>
                       <button
                         type="button"
@@ -820,6 +832,59 @@ export const AdminSubscriptionsPage: React.FC = () => {
                         className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
                       >
                         {sub.status === 'PENDING' ? 'Activate 30-Day Period' : 'Manual Renew +30 Days'}
+                      </button>
+                    </div>
+                  )}
+                  {sub.status !== 'CANCELLED' && (sub.entitlement_status === 'UNDERFUNDED_REVIEW' || sub.status === 'ACTIVE') && (
+                    <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        aria-label={`Entitlement reconciliation reason for ${sub.plan_id}`}
+                        value={reconcileReason}
+                        onChange={(e) => setReconcileReasonMap({ ...reconcileReasonMap, [sub.id]: e.target.value })}
+                        placeholder="Founder audit reason (min 5 chars)..."
+                        className="min-w-[220px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                      />
+                      {sub.entitlement_status === 'UNDERFUNDED_REVIEW' && (
+                        <button
+                          type="button"
+                          disabled={reconcileReason.trim().length < 5}
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'APPROVE_EXCEPTION', reconcileReason);
+                            if (res.error) setErrorMsg(res.error.message);
+                            else await load();
+                          }}
+                          className="rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs font-medium text-emerald-300 disabled:opacity-40"
+                        >
+                          Approve Exception
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={reconcileReason.trim().length < 5}
+                        onClick={async () => {
+                          setErrorMsg(null);
+                          const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'SUSPEND_ACCESS', reconcileReason);
+                          if (res.error) setErrorMsg(res.error.message);
+                          else await load();
+                        }}
+                        className="rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 disabled:opacity-40"
+                      >
+                        Suspend Access
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reconcileReason.trim().length < 5}
+                        onClick={async () => {
+                          setErrorMsg(null);
+                          const res = await repo.adminReconcileSubscriptionEntitlement(sub.id, 'CANCEL_SUBSCRIPTION', reconcileReason);
+                          if (res.error) setErrorMsg(res.error.message);
+                          else await load();
+                        }}
+                        className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs font-medium text-rose-300 disabled:opacity-40"
+                      >
+                        Cancel Subscription
                       </button>
                     </div>
                   )}

@@ -152,7 +152,10 @@ export interface IRepository {
     deliveryId: string,
   ): Promise<ResultEnvelope<{ url: string; fileName: string; isSampleOnly: boolean }>>;
   listSubscriptions(): Promise<ResultEnvelope<SubscriptionRecord[]>>;
-  requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>>;
+  requestSubscriptionRenewal(
+    subscriptionId: string,
+    input: { policy_accepted: boolean; policy_version: string; idempotency_key?: string },
+  ): Promise<ResultEnvelope<SubscriptionRecord>>;
   listNotifications(): Promise<ResultEnvelope<NotificationRecord[]>>;
   markNotificationRead(notificationId: string): Promise<ResultEnvelope<NotificationRecord>>;
   listSupportThreads(): Promise<ResultEnvelope<SupportThreadRecord[]>>;
@@ -173,6 +176,7 @@ export interface IRepository {
   adminRejectPayment(
     paymentId: string,
     reason: string,
+    idempotencyKey?: string,
   ): Promise<ResultEnvelope<{ payment: PaymentSubmissionRecord; order: OrderRecord }>>;
   adminRefundPayment(
     paymentId: string,
@@ -191,6 +195,11 @@ export interface IRepository {
     idempotencyKey?: string,
   ): Promise<ResultEnvelope<DeliveryVersionRecord>>;
   adminActivatePlan(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>>;
+  adminReconcileSubscriptionEntitlement(
+    subscriptionId: string,
+    action: 'APPROVE_EXCEPTION' | 'SUSPEND_ACCESS' | 'CANCEL_SUBSCRIPTION' | 'RESTORE_ACTIVE',
+    reason: string,
+  ): Promise<ResultEnvelope<SubscriptionRecord>>;
   adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;

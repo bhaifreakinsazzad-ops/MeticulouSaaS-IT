@@ -18,14 +18,19 @@ import { WorkspaceLayout } from './WorkspaceLayout';
 export const SubscriptionsPage: React.FC = () => {
   const { repo, session, locale, t } = useApp();
   const [subs, setSubs] = useState<SubscriptionRecord[]>([]);
+  const [policyVersion, setPolicyVersion] = useState('MSIT-POLICY-v1');
+  const [renewalConsent, setRenewalConsent] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
-    const res = await repo.listSubscriptions();
+    const [res, settingsRes] = await Promise.all([repo.listSubscriptions(), repo.getContentSettings()]);
     if (res.data) setSubs(res.data);
     if (res.error) setErrorMsg(res.error.message);
+    if (settingsRes.data?.universal_policy_version) {
+      setPolicyVersion(settingsRes.data.universal_policy_version);
+    }
     setLoading(false);
   };
 
@@ -36,7 +41,14 @@ export const SubscriptionsPage: React.FC = () => {
   return (
     <WorkspaceLayout>
       <PageTransition className="space-y-6">
-        <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            {locale === 'bn'
+              ? 'সাবস্ক্রিপশন মেয়াদ: প্রতি সক্রিয় চক্রের জন্য নির্ধারিত ৩০ দিন (FIXED_30_DAYS) — ম্যানুয়াল পেমেন্ট যাচাইয়ের পর ফাউন্ডার দ্বারা সক্রিয় হয়।'
+              : 'Billing basis: Fixed 30-day cycles (FIXED_30_DAYS, provisional policy) activated manually after payment verification.'}
+          </p>
+        </div>
         {errorMsg && <ErrorView message={errorMsg} />}
         {loading ? (
           <ConsoleSkeleton variant="list" rows={2} />
@@ -53,21 +65,29 @@ export const SubscriptionsPage: React.FC = () => {
                   <div>
                     <p className="font-tabular text-xs text-[#C6A66D]">
                       {sub.plan_id} · {t.subscriptionStates[sub.status]}
+                      {sub.entitlement_status && sub.entitlement_status !== sub.status ? ` · ${sub.entitlement_status}` : ''}
                     </p>
                     <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                       {locale === 'bn' ? sub.plan_name_bn : sub.plan_name_en}
                     </h2>
                   </div>
                   <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
-                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / mo
+                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / 30d
                   </span>
                 </div>
+                {sub.entitlement_status === 'UNDERFUNDED_REVIEW' && (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    {locale === 'bn'
+                      ? 'এই সাবস্ক্রিপশনের সংশ্লিষ্ট অর্ডারে রিফান্ড রেকর্ড হওয়ায় ফাউন্ডার রিভিউ চলমান রয়েছে।'
+                      : sub.entitlement_note || 'Funding status is under founder review following a payment refund.'}
+                  </div>
+                )}
                 <p className="text-xs text-[var(--text-secondary)]">
                   {locale === 'bn' ? sub.allowance_summary_bn : sub.allowance_summary_en}
                 </p>
                 {sub.period_end_utc && (
                   <p className="text-xs font-tabular text-[var(--text-muted)]">
-                    Period end: {formatDhakaTime(sub.period_end_utc, locale)}
+                    Period end (30-day cycle): {formatDhakaTime(sub.period_end_utc, locale)}
                   </p>
                 )}
                 {sub.cycles && sub.cycles.length > 0 && (
@@ -75,7 +95,7 @@ export const SubscriptionsPage: React.FC = () => {
                     {sub.cycles.map((c) => (
                       <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]">
                         <span>
-                          Cycle #{c.cycle_number} · {c.status}
+                          Cycle #{c.cycle_number} ({c.billing_basis}) · {c.status}
                         </span>
                         {c.period_end_utc && <span>→ {c.period_end_utc.slice(0, 10)}</span>}
                       </div>
@@ -83,18 +103,41 @@ export const SubscriptionsPage: React.FC = () => {
                   </div>
                 )}
                 {sub.status !== 'PENDING' && sub.status !== 'CANCELLED' && !sub.renewal_requested && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setErrorMsg(null);
-                      const res = await repo.requestSubscriptionRenewal(sub.id);
-                      if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
-                      else await load();
-                    }}
-                    className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
-                  >
-                    {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অর্ডার তৈরি করুন' : 'Create Manual Renewal Order'}
-                  </button>
+                  <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2.5">
+                    <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(renewalConsent[sub.id])}
+                        onChange={(e) => setRenewalConsent((prev) => ({ ...prev, [sub.id]: e.target.checked }))}
+                        className="mt-0.5 accent-[#2459E0]"
+                      />
+                      <span>
+                        {locale === 'bn'
+                          ? `আমি পরবর্তী নির্ধারিত ৩০-দিনের নবায়ন চক্রের জন্য সক্রিয় নীতিমালা (${policyVersion}) স্বীকার করছি।`
+                          : `I explicitly accept active policy (${policyVersion}) for a manual fixed 30-day renewal order.`}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!renewalConsent[sub.id]}
+                      onClick={async () => {
+                        setErrorMsg(null);
+                        const res = await repo.requestSubscriptionRenewal(sub.id, {
+                          policy_accepted: Boolean(renewalConsent[sub.id]),
+                          policy_version: policyVersion,
+                          idempotency_key: `ren-${sub.id}-${Date.now()}`,
+                        });
+                        if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+                        else {
+                          setRenewalConsent((prev) => ({ ...prev, [sub.id]: false }));
+                          await load();
+                        }
+                      }}
+                      className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D] disabled:opacity-50"
+                    >
+                      {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অর্ডার তৈরি করুন' : 'Create Manual Renewal Order'}
+                    </button>
+                  </div>
                 )}
                 {sub.renewal_requested && (
                   <div className="flex flex-wrap items-center gap-3">

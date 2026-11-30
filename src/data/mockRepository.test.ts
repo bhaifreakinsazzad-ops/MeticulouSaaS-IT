@@ -323,9 +323,19 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   const infiniteReuseBlocked = await repo.adminActivatePlan(linkedSub!.id);
   assert.equal(infiniteReuseBlocked.error?.code, 'CONFLICT');
 
-  // Customer requests renewal -> creates payable renewal order & cycle #2
+  // Customer requests renewal -> requires explicit policy consent (C7)
   await repo.demoSignIn('CUSTOMER');
-  const renewReq = await repo.requestSubscriptionRenewal(linkedSub!.id);
+  const renewNoConsent = await repo.requestSubscriptionRenewal(linkedSub!.id, {
+    policy_accepted: false,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+  });
+  assert.equal(renewNoConsent.error?.code, 'VALIDATION');
+
+  const renewReq = await repo.requestSubscriptionRenewal(linkedSub!.id, {
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+    idempotency_key: 'renew-req-idem-1',
+  });
   assert.equal(renewReq.error, null);
   assert.ok(renewReq.data!.pending_renewal_order_id);
   const renewalOrderId = renewReq.data!.pending_renewal_order_id!;
@@ -374,8 +384,39 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   const rev2Blocked = await repo.submitDeliveryFeedback(subOrder.data!.id, del2.data!.id, 'REVISION_REQUESTED', 'Another change.');
   assert.equal(rev2Blocked.error?.code, 'CONFLICT');
 
-  // Monotonic price_version generation within same millisecond (CIO-010)
+  // C7: Partial refund on paid renewal order flags ACTIVE subscription for UNDERFUNDED_REVIEW -> founder reconciles
   await repo.demoSignIn('FOUNDER_ADMIN');
+  const subRefund = await repo.adminRefundPayment(payRenewal.data!.id, 4000, 'Partial renewal refund', 'RF-SUB-1');
+  assert.equal(subRefund.error, null);
+  const queuesAfterRefund = await repo.adminListQueues();
+  const underfunded = queuesAfterRefund.data!.subscriptions.find((s) => s.id === linkedSub!.id);
+  assert.equal(underfunded?.entitlement_status, 'UNDERFUNDED_REVIEW');
+
+  const excRes = await repo.adminReconcileSubscriptionEntitlement(
+    linkedSub!.id,
+    'APPROVE_EXCEPTION',
+    'Grace period granted while balance is re-settled',
+  );
+  assert.equal(excRes.error, null);
+  assert.equal(excRes.data!.entitlement_status, 'EXCEPTION_APPROVED');
+
+  const cancelSubRes = await repo.adminReconcileSubscriptionEntitlement(
+    linkedSub!.id,
+    'CANCEL_SUBSCRIPTION',
+    'Terminated after refund settlement',
+  );
+  assert.equal(cancelSubRes.error, null);
+  assert.equal(cancelSubRes.data!.status, 'CANCELLED');
+  assert.equal(cancelSubRes.data!.entitlement_status, 'CANCELLED');
+
+  const restoreCancelled = await repo.adminReconcileSubscriptionEntitlement(
+    linkedSub!.id,
+    'RESTORE_ACTIVE',
+    'Should not allow restoring cancelled subscription',
+  );
+  assert.equal(restoreCancelled.error?.code, 'INVALID_TRANSITION');
+
+  // Monotonic price_version generation within same millisecond (CIO-010)
   const u1 = await repo.adminUpdateRateDraft({
     rate_id: 'DEMO-APPROVED-LAUNCHSITE',
     price_minor: 150000,
@@ -392,7 +433,20 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   assert.equal(u2.error, null);
   assert.notEqual(u1.data!.price_version, u2.data!.price_version);
 
-  // Payment receiver configuration gate (CIO-012)
+  // Payment receiver configuration gate & provider format validation (CIO-012 / C7)
+  const badReceiver = await repo.adminConfigurePaymentMethod({
+    method_id: 'rocket',
+    account_type: 'MERCHANT',
+    destination_account: '1234',
+    account_hint_en: 'Rocket hint',
+    account_hint_bn: 'রকেট নির্দেশনা',
+    instructions_en: 'Send exact BDT amount.',
+    instructions_bn: 'সঠিক টাকা পাঠান।',
+    founder_terms_confirmed: true,
+    enabled: true,
+  });
+  assert.equal(badReceiver.error?.code, 'VALIDATION');
+
   const enableWithoutTerms = await repo.adminConfigurePaymentMethod({
     method_id: 'rocket',
     account_type: 'MERCHANT',

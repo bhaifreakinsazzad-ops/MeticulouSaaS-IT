@@ -286,14 +286,16 @@ Deno.serve(async (req: Request) => {
   });
 
   if (rpcErr || !rpcData) {
+    const msg = rpcErr?.message ?? 'Transactional catalog import failed.';
+    const status = msg.includes('FORBIDDEN:') ? 403 : msg.includes('VALIDATION:') ? 400 : 500;
     return new Response(
       JSON.stringify({
-        error: 'IMPORT_TRANSACTION_FAILED',
-        message: rpcErr?.message ?? 'Transactional catalog import failed.',
+        error: status === 400 ? 'VALIDATION_FAILED' : status === 403 ? 'FORBIDDEN' : 'IMPORT_TRANSACTION_FAILED',
+        message: msg,
         checksum,
       }),
       {
-        status: 500,
+        status,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       },
     );

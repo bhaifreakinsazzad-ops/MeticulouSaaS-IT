@@ -86,6 +86,13 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
       policy_accepted: true,
       policy_version: 'MSIT-POLICY-v1',
     }),
+    realRepository.requestSubscriptionRenewal('sub-1', {
+      policy_accepted: true,
+      policy_version: 'MSIT-POLICY-v1',
+      idempotency_key: 'renew-1',
+    }),
+    realRepository.adminRejectPayment('pay-1', 'Mismatch', 'rej-1'),
+    realRepository.adminReconcileSubscriptionEntitlement('sub-1', 'APPROVE_EXCEPTION', 'Founder grace'),
   ]);
 
   for (const res of checks) {

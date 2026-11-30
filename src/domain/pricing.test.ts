@@ -599,4 +599,82 @@ test('C6 hardening: method-aware normalization, ledger reconciliation, cart max 
   assert.ok(maxRes.errors.some((e) => e.code === 'VALIDATION' && e.message.includes(`${MAX_CART_ITEMS}`)));
 });
 
+import { MAX_ADDONS_PER_ITEM, MAX_TOTAL_LINES } from './pricing';
+import { buildSharedCommercialLookup, SHARED_COMMERCIAL_VECTORS } from './commercialFixtures';
+
+test('C7 shared commercial vectors: bidirectional aliases, two-package overlap, package-addon overlap, recurring split, and overflow cap', () => {
+  const lookup = buildSharedCommercialLookup();
+  for (const vec of SHARED_COMMERCIAL_VECTORS) {
+    const res = calculateAuthoritativePricing(vec.items, lookup);
+    assert.equal(
+      res.can_instant_checkout,
+      vec.expected.can_instant_checkout,
+      `[${vec.id}] ${vec.description} — expected can_instant_checkout=${vec.expected.can_instant_checkout}, got ${res.can_instant_checkout} (errors: ${JSON.stringify(res.errors)})`,
+    );
+    if (vec.expected.requires_quote !== undefined) {
+      assert.equal(res.requires_quote, vec.expected.requires_quote, `[${vec.id}] requires_quote mismatch`);
+    }
+    if (vec.expected.one_time_total_minor !== undefined) {
+      assert.equal(res.one_time_total_minor, vec.expected.one_time_total_minor, `[${vec.id}] one_time_total_minor mismatch`);
+    }
+    if (vec.expected.recurring_monthly_total_minor !== undefined) {
+      assert.equal(
+        res.recurring_monthly_total_minor,
+        vec.expected.recurring_monthly_total_minor,
+        `[${vec.id}] recurring_monthly_total_minor mismatch`,
+      );
+    }
+    if (vec.expected.error_code) {
+      assert.ok(
+        res.errors.some(
+          (e) =>
+            e.code === vec.expected.error_code &&
+            (!vec.expected.error_substring || e.message.toLowerCase().includes(vec.expected.error_substring.toLowerCase())),
+        ),
+        `[${vec.id}] expected error code=${vec.expected.error_code} substring=${vec.expected.error_substring ?? '*'}, got ${JSON.stringify(res.errors)}`,
+      );
+    }
+  }
+});
+
+test('C7 boundary caps enforce MAX_ADDONS_PER_ITEM and MAX_TOTAL_LINES', () => {
+  const lookup = buildSharedCommercialLookup();
+  // Create 26 addons on 1 item -> exceeds MAX_ADDONS_PER_ITEM (25)
+  const manyAddons = Array.from({ length: MAX_ADDONS_PER_ITEM + 1 }, (_, i) => ({
+    addon_id: `FIX-ADDON-${i}`,
+    requested_qty: 1,
+  }));
+  const addonCapRes = calculateAuthoritativePricing(
+    [
+      {
+        item_id: 'i1',
+        rate_id: 'FIX-FIXED-A',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: manyAddons,
+        snapshot_price_version: 'fix-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(addonCapRes.can_instant_checkout, false);
+  assert.ok(addonCapRes.errors.some((e) => e.code === 'VALIDATION' && e.message.includes(`${MAX_ADDONS_PER_ITEM}`)));
+
+  // 10 items x 10 addons = 110 total lines > MAX_TOTAL_LINES (100)
+  const itemsExceedingTotalLines = Array.from({ length: 10 }, (_, idx) => ({
+    item_id: `i-${idx}`,
+    rate_id: 'FIX-FIXED-A',
+    parent_id: 'W03',
+    requested_qty: 1,
+    addons: Array.from({ length: 10 }, (_, j) => ({ addon_id: `FIX-A-${j}`, requested_qty: 1 })),
+    snapshot_price_version: 'fix-v1',
+    snapshot_unit_price_minor: 149900,
+  }));
+  const totalLineRes = calculateAuthoritativePricing(itemsExceedingTotalLines, lookup);
+  assert.equal(totalLineRes.can_instant_checkout, false);
+  assert.ok(totalLineRes.errors.some((e) => e.code === 'VALIDATION' && e.message.includes(`${MAX_TOTAL_LINES}`)));
+});
+
+
 

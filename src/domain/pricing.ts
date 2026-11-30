@@ -10,6 +10,9 @@ import type {
 } from './types';
 
 export const MAX_CART_ITEMS = 25;
+export const MAX_ADDONS_PER_ITEM = 25;
+export const MAX_TOTAL_LINES = 100;
+export const SAFE_COMMERCIAL_MAX_MINOR = 100_000_000_000;
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
@@ -96,17 +99,22 @@ export interface PricingOptions {
   authoritative?: boolean;
 }
 
+function resolveCanonicalRateId(rate: { id: string; alias_of?: string }): string {
+  const alias = rate.alias_of?.trim();
+  return alias ? alias : rate.id;
+}
+
 /**
  * Pure deterministic cart/quote pricing engine.
- * Enforces:
- * - Integer minor units (poisha) with safe integer bounds
- * - Maximum cart item limit (MAX_CART_ITEMS = 25)
+ * Enforces parity with PostgreSQL rpc_create_order (migrations 0006 + 0008):
+ * - Integer minor units (poisha) with safe integer & commercial cap bounds
+ * - Maximum cart item limit (MAX_CART_ITEMS = 25), max add-ons per item (25), max total lines (100)
  * - Unapproved/null prices blocked from instant checkout
  * - from/quote/linked/pass_through require quote
  * - Compatible add-on enforcement derived from canonical rate.parent_id
  * - Duplicate rate line & duplicate add-on per line detection
- * - K01 <-> W03-LAUNCHSITE alias duplicate guard
- * - Signature solution component overlap guard
+ * - Bidirectional canonical alias exclusivity (alias->canonical, canonical->alias, two aliases, K01<->W03-LAUNCHSITE)
+ * - Signature solution component overlap, two-package overlap & package+addon overlap guard
  * - Scope key duplicate guard
  * - Base + Add-on stale price version & price_minor detection
  */
@@ -120,9 +128,10 @@ export function calculateCartPricing(
   const errors: ApiError[] = [];
   const seenScopeKeys = new Set<string>();
   const seenRateIds = new Set<string>();
+  const seenCanonicalIds = new Set<string>();
   const includedSolutionComponentIds = new Set<string>();
-  let hasLaunchSiteW03 = false;
-  let hasLaunchSiteK01 = false;
+  const includedSolutionCanonicalIds = new Set<string>();
+  let hasLaunchSite = false;
 
   let oneTimeTotalMinor = 0;
   let recurringMonthlyTotalMinor = 0;
@@ -141,13 +150,34 @@ export function calculateCartPricing(
     canInstantCheckout = false;
   }
 
-  // Collect component rate IDs from any selected signature solutions to prevent double-billing overlaps
+  const requestedTotalLines = items.reduce((sum, item) => sum + 1 + item.addons.length, 0);
+  if (requestedTotalLines > MAX_TOTAL_LINES) {
+    errors.push({
+      code: 'VALIDATION',
+      message: `Order exceeds maximum of ${MAX_TOTAL_LINES} total commercial lines.`,
+      messageBn: `অর্ডারে সর্বোচ্চ ${MAX_TOTAL_LINES}টি লাইন অনুমোদিত।`,
+    });
+    canInstantCheckout = false;
+  }
+
+  // Collect component rate IDs from selected signature solutions and detect overlapping packages
   if (lookup.solutionsById) {
     for (const item of items) {
       const sol = lookup.solutionsById.get(item.rate_id);
       if (sol) {
         for (const compId of sol.component_rate_ids) {
+          const compRate = lookup.ratesById.get(compId) ?? lookup.addonsById.get(compId);
+          const compCanonical = compRate ? resolveCanonicalRateId(compRate) : compId;
+          if (includedSolutionComponentIds.has(compId) || includedSolutionCanonicalIds.has(compCanonical)) {
+            errors.push({
+              code: 'CONFLICT',
+              message: `Selected signature solutions overlap on component ${compId}.`,
+              messageBn: `নির্বাচিত সিগনেচার সলিউশনগুলোতে ${compId} উপাদানটি পুনরায় অন্তর্ভুক্ত রয়েছে।`,
+            });
+            canInstantCheckout = false;
+          }
           includedSolutionComponentIds.add(compId);
+          includedSolutionCanonicalIds.add(compCanonical);
         }
       }
     }
@@ -165,7 +195,12 @@ export function calculateCartPricing(
       continue;
     }
 
-    if (includedSolutionComponentIds.has(rate.id) && !lookup.solutionsById?.has(rate.id)) {
+    const canonicalId = resolveCanonicalRateId(rate);
+
+    if (
+      !lookup.solutionsById?.has(rate.id) &&
+      (includedSolutionComponentIds.has(rate.id) || includedSolutionCanonicalIds.has(canonicalId))
+    ) {
       errors.push({
         code: 'CONFLICT',
         message: `Rate ${rate.id} is already included inside a selected signature solution and cannot be billed twice.`,
@@ -210,11 +245,14 @@ export function calculateCartPricing(
       canInstantCheckout = false;
     }
 
-    // K01 and W03-LAUNCHSITE duplicate alias guard
-    const isLaunchSiteW03 = rate.id === 'W03-LAUNCHSITE' || rate.alias_of === 'W03-LAUNCHSITE';
-    const isLaunchSiteK01 = rate.id === 'K01' || rate.alias_of === 'K01';
-    if (isLaunchSiteW03 || isLaunchSiteK01) {
-      if (hasLaunchSiteK01 || hasLaunchSiteW03) {
+    // Bidirectional K01 <-> W03-LAUNCHSITE & canonical alias exclusivity guard
+    const isLaunchSite =
+      rate.id === 'W03-LAUNCHSITE' ||
+      rate.id === 'K01' ||
+      rate.alias_of === 'W03-LAUNCHSITE' ||
+      rate.alias_of === 'K01';
+    if (isLaunchSite) {
+      if (hasLaunchSite) {
         errors.push({
           code: 'CONFLICT',
           message: 'K01 (LaunchSite) and W03-LAUNCHSITE are identical and cannot be charged twice.',
@@ -222,9 +260,18 @@ export function calculateCartPricing(
         });
         canInstantCheckout = false;
       }
-      if (isLaunchSiteW03) hasLaunchSiteW03 = true;
-      if (isLaunchSiteK01) hasLaunchSiteK01 = true;
+      hasLaunchSite = true;
     }
+
+    if (seenCanonicalIds.has(canonicalId)) {
+      errors.push({
+        code: 'CONFLICT',
+        message: `Rate ${rate.id} duplicates canonical scope ${canonicalId} already in cart.`,
+        messageBn: `${rate.id} ইতিমধ্যেই কার্টে থাকা মূল স্কোপ ${canonicalId}-এর প্রতিলিপি।`,
+      });
+      canInstantCheckout = false;
+    }
+    seenCanonicalIds.add(canonicalId);
 
     if (item.scope_key) {
       if (seenScopeKeys.has(item.scope_key)) {
@@ -376,7 +423,16 @@ export function calculateCartPricing(
       warnings,
     });
 
-    // Validate add-ons for canonical parent compatibility + duplication + staleness
+    // Validate add-ons for canonical parent compatibility + duplication + package overlap + staleness
+    if (item.addons.length > MAX_ADDONS_PER_ITEM) {
+      errors.push({
+        code: 'VALIDATION',
+        message: `Item ${rate.id} exceeds maximum limit of ${MAX_ADDONS_PER_ITEM} add-ons.`,
+        messageBn: `${rate.id} আইটেমে সর্বোচ্চ ${MAX_ADDONS_PER_ITEM}টি অ্যাড-অন যোগ করা যাবে।`,
+      });
+      canInstantCheckout = false;
+    }
+
     const seenAddonsOnLine = new Set<string>();
     for (const addonSel of item.addons) {
       const addon = lookup.addonsById.get(addonSel.addon_id);
@@ -400,6 +456,17 @@ export function calculateCartPricing(
         continue;
       }
       seenAddonsOnLine.add(addon.id);
+
+      const addonCanonical = resolveCanonicalRateId(addon);
+      if (includedSolutionComponentIds.has(addon.id) || includedSolutionCanonicalIds.has(addonCanonical)) {
+        errors.push({
+          code: 'CONFLICT',
+          message: `Add-on ${addon.id} is already included inside a selected signature solution.`,
+          messageBn: `অ্যাড-অন ${addon.id} ইতিমধ্যেই নির্বাচিত সিগনেচার সলিউশনের অন্তর্ভুক্ত।`,
+        });
+        canInstantCheckout = false;
+        continue;
+      }
 
       if (!addon.compatible_parent_ids.includes(canonicalParentId)) {
         errors.push({
@@ -454,7 +521,7 @@ export function calculateCartPricing(
 
       const addonTotalMinor = addon.price_minor !== null ? addon.price_minor * addonBillable : null;
       if (addonTotalMinor !== null) {
-        if (!Number.isSafeInteger(addonTotalMinor)) {
+        if (!Number.isSafeInteger(addonTotalMinor) || addonTotalMinor > SAFE_COMMERCIAL_MAX_MINOR) {
           errors.push({ code: 'VALIDATION', message: `Add-on calculation overflow for ${addon.id}.` });
           canInstantCheckout = false;
           continue;
@@ -490,7 +557,32 @@ export function calculateCartPricing(
     }
   }
 
+  if (lines.length > MAX_TOTAL_LINES) {
+    canInstantCheckout = false;
+    errors.push({
+      code: 'VALIDATION',
+      message: `Order exceeds maximum of ${MAX_TOTAL_LINES} total commercial lines.`,
+      messageBn: `অর্ডারে সর্বোচ্চ ${MAX_TOTAL_LINES}টি লাইন অনুমোদিত।`,
+    });
+  }
+
   const grandInitialPayable = oneTimeTotalMinor + recurringMonthlyTotalMinor;
+  if (
+    !Number.isSafeInteger(oneTimeTotalMinor) ||
+    !Number.isSafeInteger(recurringMonthlyTotalMinor) ||
+    !Number.isSafeInteger(grandInitialPayable) ||
+    oneTimeTotalMinor > SAFE_COMMERCIAL_MAX_MINOR ||
+    recurringMonthlyTotalMinor > SAFE_COMMERCIAL_MAX_MINOR ||
+    grandInitialPayable > SAFE_COMMERCIAL_MAX_MINOR
+  ) {
+    canInstantCheckout = false;
+    errors.push({
+      code: 'VALIDATION',
+      message: 'Cumulative order total exceeds safe commercial limit.',
+      messageBn: 'মোট অর্ডার মূল্য নিরাপদ বাণিজ্যিক সীমা অতিক্রম করেছে।',
+    });
+  }
+
   if (items.length > 0 && grandInitialPayable <= 0 && !requiresQuote) {
     canInstantCheckout = false;
     errors.push({
