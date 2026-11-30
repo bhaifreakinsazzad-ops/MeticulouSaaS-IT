@@ -786,8 +786,15 @@ async function runModeC(): Promise<void> {
     await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
       10000, 'Founder browser AAL2');
     pw('goto', `${BASE_URL}/admin`);
-    await waitFor(() => evalJson<boolean>('return document.body.innerText.includes("Gross Verified Receipts");'),
-      10000, 'Founder Command Center after AAL2');
+    try {
+      await waitFor(() => evalJson<boolean>('return document.body.innerText.includes("Gross Verified Receipts");'),
+        10000, 'Founder Command Center after AAL2');
+    } catch (error) {
+      const state = evalJson<{ path: string; text: string }>(
+        'return { path: location.pathname, text: document.querySelector("main")?.innerText.slice(0, 450) || "" };',
+      );
+      throw new Error(`${String(error)}; founder UI ${JSON.stringify(state)}`);
+    }
     console.log('[PASS] Founder browser login, AAL1 restriction, existing factor AAL2 and Command Center access.');
 
     const consoleErrorsRaw = pw('console', 'error');
