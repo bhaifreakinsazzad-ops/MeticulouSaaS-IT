@@ -18,12 +18,21 @@ const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL |
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const ALLOW_BLOCKED = process.argv.includes('--allow-blocked');
+const ALLOW_DESTRUCTIVE_TEST_DB = process.env.ALLOW_DESTRUCTIVE_TEST_DB === 'true';
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error(
     '[BLOCKED] db-concurrency-test requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY pointing to a disposable local or staging Supabase instance.',
   );
   process.exit(ALLOW_BLOCKED ? 0 : 2);
+}
+
+const isLocalDisposable = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(SUPABASE_URL);
+if (!isLocalDisposable && !ALLOW_DESTRUCTIVE_TEST_DB) {
+  console.error(
+    `[BLOCKED] Refusing to run destructive synthetic concurrency fixtures against non-local SUPABASE_URL (${SUPABASE_URL}) without ALLOW_DESTRUCTIVE_TEST_DB=true.`,
+  );
+  process.exit(2);
 }
 
 const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -62,8 +71,8 @@ async function main(): Promise<void> {
   const rateVersion = `conc-v1-${Date.now()}`;
   const { error: rateErr } = await adminClient.from('rate_options').insert({
     id: rateId,
-    parent_id: 'W03',
-    kind: 'CORE',
+    parent_id: 'P01',
+    kind: 'PLAN_TIER',
     name_en: 'Concurrency Test Fixed Rate',
     name_bn: 'কনকারেন্সি টেস্ট রেট',
     mode: 'fixed',
@@ -85,14 +94,19 @@ async function main(): Promise<void> {
   const { error: pmSecretErr } = await adminClient.from('payment_method_secrets').upsert({
     method_id: 'bkash',
     account_type: 'MERCHANT',
-    destination_account: 'MERCH-CONC-001',
-    instructions_en: 'Disposable concurrency test channel',
-    instructions_bn: 'ডিসপোজেবল টেস্ট চ্যানেল',
+    destination_account: '01711000002',
+    destination_wallet_masked: '*******0002',
+    destination_instructions_en: 'Disposable concurrency test channel',
+    destination_instructions_bn: 'ডিসপোজেবল টেস্ট চ্যানেল',
     founder_terms_confirmed: true,
     founder_confirmed_at_utc: new Date().toISOString(),
   });
   assert.equal(pmSecretErr, null, `Failed to upsert payment secret: ${pmSecretErr?.message}`);
-  await adminClient.from('payment_methods').update({ enabled: true }).eq('id', 'bkash');
+  const { error: pmEnableErr } = await adminClient
+    .from('payment_method_configs')
+    .update({ enabled: true })
+    .eq('id', 'bkash');
+  assert.equal(pmEnableErr, null, `Failed to enable bkash config: ${pmEnableErr?.message}`);
 
   // 1. Concurrent rpc_create_order with identical idempotency key across two connections
   const idemOrderKey = `${runId}-order-idem`;
@@ -101,7 +115,7 @@ async function main(): Promise<void> {
       {
         item_id: '1',
         rate_id: rateId,
-        parent_id: 'W03',
+        parent_id: 'P01',
         requested_qty: 1,
         addons: [],
         snapshot_price_version: rateVersion,
@@ -167,7 +181,7 @@ async function main(): Promise<void> {
   console.log(`[PASS] Concurrent duplicate payment reference serialized cleanly (winner=${(paySuccesses[0].data as { id: string }).id})`);
 
   // Cleanup disposable records so staging DB stays tidy
-  await adminClient.from('payment_methods').update({ enabled: false }).eq('id', 'bkash');
+  await adminClient.from('payment_method_configs').update({ enabled: false }).eq('id', 'bkash');
   await adminClient.from('rate_options').delete().eq('id', rateId);
   console.log('[PASS] C7 multi-connection concurrency test completed cleanly.');
 }
