@@ -747,13 +747,15 @@ async function runModeC(): Promise<void> {
     }, 10000, 'Synthetic approved service in visible storefront');
     browserFill('[data-testid="service-quantity"]', '2');
     browserClick('[data-testid="service-add-to-cart"]');
-    await waitFor(
-      () => evalJson<boolean>('return document.body.innerText.includes("Cart") || document.body.innerText.includes("কার্ট");')
-        ? true
-        : null,
-      5000,
-      'Visible add-to-cart confirmation',
-    );
+    await waitFor(() => {
+      const state = evalJson<{ guest: string | null; visible: boolean }>(`
+        return {
+          guest: localStorage.getItem('msit_guest_cart_v1'),
+          visible: document.body.innerText.includes(${JSON.stringify(fixedRateId)}),
+        };
+      `);
+      return state.visible && state.guest?.includes(fixedRateId) ? true : null;
+    }, 5000, 'Visible and persisted guest add-to-cart confirmation');
     pw('goto', `${BASE_URL}/checkout`);
     await waitFor(
       () => evalJson<boolean>('return Boolean(document.querySelector(\'a[href^="/login?redirect=/checkout"]\'));')
