@@ -347,3 +347,153 @@ test('state machines allow only valid transitions and normalize references', () 
     mismatchType: 'EXACT',
   });
 });
+
+import { calculateAuthoritativePricing } from './pricing';
+import {
+  formatMinorToDecimalInput,
+  parseDecimalBDTToMinor,
+  sanitizeRedirectPath,
+  validatePrivateUploadFile,
+} from './validation';
+
+test('calculateAuthoritativePricing rejects tampered discounts, taxes, external costs, parent mismatch, and duplicate lines', () => {
+  const lookup = makeLookup();
+
+  // Client attempts discount_percent=99 or tax/external overrides
+  const tampered = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 149900,
+        discount_percent: 99,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(tampered.can_instant_checkout, false);
+  assert.ok(tampered.errors.some((e) => e.code === 'VALIDATION'));
+
+  // Parent mismatch attempt
+  const parentTampered = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-LAUNCHSITE',
+        parent_id: 'T01',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(parentTampered.can_instant_checkout, false);
+  assert.ok(parentTampered.errors.some((e) => e.code === 'VALIDATION'));
+
+  // Duplicate rate lines & duplicate addons
+  const duplicateLines = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [
+          { addon_id: 'DEMO-AD004', requested_qty: 1 },
+          { addon_id: 'DEMO-AD004', requested_qty: 2 },
+        ],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+      {
+        item_id: '2',
+        rate_id: 'DEMO-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(duplicateLines.can_instant_checkout, false);
+  assert.ok(duplicateLines.errors.filter((e) => e.code === 'CONFLICT').length >= 2);
+});
+
+test('calculateAuthoritativePricing detects stale add-on snapshots and zero-payable included-only qty', () => {
+  const lookup = makeLookup();
+
+  const staleAddon = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [
+          {
+            addon_id: 'DEMO-AD004',
+            requested_qty: 1,
+            snapshot_price_version: 'stale-v0',
+            snapshot_unit_price_minor: 100,
+          },
+        ],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(staleAddon.has_stale_prices, true);
+  assert.equal(staleAddon.can_instant_checkout, false);
+
+  // DEMO-SLIDES includes 2 slides free -> requested_qty=2 means 0 payable -> blocked from instant checkout
+  const zeroPayable = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-SLIDES',
+        parent_id: 'D01',
+        requested_qty: 2,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 25000,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(zeroPayable.grand_initial_payable_minor, 0);
+  assert.equal(zeroPayable.can_instant_checkout, false);
+  assert.ok(zeroPayable.errors.some((e) => e.code === 'VALIDATION'));
+});
+
+test('decimal BDT parser, redirect sanitizer, and private upload validator reject unsafe inputs', () => {
+  assert.equal(formatMinorToDecimalInput(149950), '1499.50');
+  assert.deepEqual(parseDecimalBDTToMinor('1499.50'), { ok: true, minor: 149950 });
+  assert.equal(parseDecimalBDTToMinor('-10').ok, false);
+  assert.equal(parseDecimalBDTToMinor('12.345').ok, false);
+  assert.equal(parseDecimalBDTToMinor('0').ok, false);
+
+  // Open redirects & traversal blocked; customer blocked from /admin
+  assert.equal(sanitizeRedirectPath('https://evil.example/phish', 'CUSTOMER'), '/app');
+  assert.equal(sanitizeRedirectPath('//evil.example', 'CUSTOMER'), '/app');
+  assert.equal(sanitizeRedirectPath('/app/../admin', 'CUSTOMER'), '/app');
+  assert.equal(sanitizeRedirectPath('/admin/payments', 'CUSTOMER'), '/app');
+  assert.equal(sanitizeRedirectPath('/admin/payments', 'FOUNDER_ADMIN'), '/admin/payments');
+  assert.equal(sanitizeRedirectPath('/checkout?step=1', 'CUSTOMER'), '/checkout?step=1');
+
+  // Executable & markup files blocked; valid raster & PDF accepted
+  assert.equal(validatePrivateUploadFile({ name: 'xss.svg', size: 1024, type: 'image/svg+xml' }, 'PROOF').ok, false);
+  assert.equal(validatePrivateUploadFile({ name: 'payload.html', size: 1024, type: 'text/html' }, 'ASSET').ok, false);
+  assert.equal(validatePrivateUploadFile({ name: 'toolarge.png', size: 50 * 1024 * 1024, type: 'image/png' }, 'PROOF').ok, false);
+  assert.equal(validatePrivateUploadFile({ name: 'receipt.png', size: 2048, type: 'image/png' }, 'PROOF').ok, true);
+  assert.equal(validatePrivateUploadFile({ name: 'bundle.zip', size: 4096, type: 'application/zip' }, 'DELIVERY').ok, true);
+});
+

@@ -1,7 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { mockRepository } from '../data/mockRepository';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { realRepository } from '../data/realRepository';
 import type { IRepository } from '../data/repository';
+import { getSupabaseClient, isSupabaseConfigured } from '../data/supabaseClient';
 import type {
   AddonDTO,
   CartCalculationResult,
@@ -18,18 +18,44 @@ import { DICTIONARIES, type Dictionary } from '../i18n/dictionary';
 const PREF_LOCALE_KEY = 'msit_pref_locale';
 const PREF_THEME_KEY = 'msit_pref_theme';
 const GUEST_CART_KEY = 'msit_guest_cart_v1';
+const ACCOUNT_CART_PREFIX = 'msit_cart_v1:';
 
 /**
  * Production Fail-Closed Boundary:
- * Unless VITE_DEMO_MODE is explicitly enabled or running in Vite DEV,
- * production builds fail closed via realRepository (NOT_CONFIGURED).
+ * In Vite production builds (import.meta.env.DEV === false), mockRepository is only
+ * dynamically loaded if VITE_DEMO_MODE === 'true'. When VITE_DEMO_MODE is 'false' or unset,
+ * Rollup eliminates the dynamic import branch so demoFixtures never ship in dist/.
  */
 const IS_DEMO_ENABLED =
-  import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
+  import.meta.env.VITE_DEMO_MODE === 'true' ||
+  (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE !== 'false');
+
+function readCartFromStorage(key: string): CartItemInput[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CartItemInput[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCartToStorage(key: string, items: CartItemInput[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface AppContextValue {
   repo: IRepository;
   isDemoMode: boolean;
+  backendConfigured: boolean;
+  sessionLoading: boolean;
+  catalogError: string | null;
+  authError: string | null;
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: Dictionary;
@@ -37,14 +63,23 @@ interface AppContextValue {
   toggleTheme: () => void;
   isOnline: boolean;
   session: UserSession | null;
+  refreshSession: () => Promise<UserSession | null>;
   signInDemo: (type: 'CUSTOMER' | 'CUSTOMER_SECOND' | 'FOUNDER_ADMIN') => Promise<void>;
   signOut: () => Promise<void>;
   catalog: CatalogSummary | null;
+  approvedRates: RateOptionDTO[];
+  approvedAddons: AddonDTO[];
+  approvedPlans: ManagedPlanDTO[];
+  /** @deprecated Alias kept for demo fixture components */
   demoRates: RateOptionDTO[];
+  /** @deprecated Alias kept for demo fixture components */
   demoAddons: AddonDTO[];
+  /** @deprecated Alias kept for demo fixture components */
   demoPlans: ManagedPlanDTO[];
   cart: CartItemInput[];
   cartCalc: CartCalculationResult | null;
+  pendingGuestMerge: CartItemInput[] | null;
+  resolveGuestCartMerge: (strategy: 'merge' | 'keep_account' | 'use_guest') => void;
   addToCart: (item: CartItemInput) => void;
   removeFromCart: (itemId: string) => void;
   updateCartQty: (itemId: string, qty: number) => void;
@@ -57,7 +92,11 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const repo: IRepository = useMemo(() => (IS_DEMO_ENABLED ? mockRepository : realRepository), []);
+  const [repo, setRepo] = useState<IRepository>(realRepository);
+  const [repoReady, setRepoReady] = useState<boolean>(!IS_DEMO_ENABLED);
+  const [sessionLoading, setSessionLoading] = useState<boolean>(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [locale, setLocaleState] = useState<Locale>(() => {
     try {
@@ -82,20 +121,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [session, setSession] = useState<UserSession | null>(null);
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
-  const [demoRates, setDemoRates] = useState<RateOptionDTO[]>([]);
-  const [demoAddons, setDemoAddons] = useState<AddonDTO[]>([]);
-  const [demoPlans, setDemoPlans] = useState<ManagedPlanDTO[]>([]);
+  const [approvedRates, setApprovedRates] = useState<RateOptionDTO[]>([]);
+  const [approvedAddons, setApprovedAddons] = useState<AddonDTO[]>([]);
+  const [approvedPlans, setApprovedPlans] = useState<ManagedPlanDTO[]>([]);
 
-  const [cart, setCart] = useState<CartItemInput[]>(() => {
-    try {
-      const raw = localStorage.getItem(GUEST_CART_KEY);
-      return raw ? (JSON.parse(raw) as CartItemInput[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [cart, setCart] = useState<CartItemInput[]>(() => readCartFromStorage(GUEST_CART_KEY));
+  const [pendingGuestMerge, setPendingGuestMerge] = useState<CartItemInput[] | null>(null);
   const [cartCalc, setCartCalc] = useState<CartCalculationResult | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  const activeCartOwnerRef = useRef<string | null>(null);
+  const calcSeqRef = useRef<number>(0);
+
+  // Dynamically load mockRepository ONLY when IS_DEMO_ENABLED is compile-time enabled
+  useEffect(() => {
+    let active = true;
+    if (IS_DEMO_ENABLED) {
+      import('../data/mockRepository')
+        .then((mod) => {
+          if (!active) return;
+          setRepo(mod.mockRepository);
+          setRepoReady(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setRepoReady(true);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
@@ -144,47 +200,162 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Load initial catalog & demo rates
+  // Reconcile account-scoped cart when session changes
+  const reconcileCartForSession = useCallback((nextSession: UserSession | null) => {
+    const nextOwnerId = nextSession?.user_id ?? null;
+    const prevOwnerId = activeCartOwnerRef.current;
+    if (prevOwnerId === nextOwnerId) return;
+
+    activeCartOwnerRef.current = nextOwnerId;
+
+    if (!nextOwnerId) {
+      // Switched to logged-out guest state: load guest storage cleanly
+      setPendingGuestMerge(null);
+      setCart(readCartFromStorage(GUEST_CART_KEY));
+      return;
+    }
+
+    const accountKey = `${ACCOUNT_CART_PREFIX}${nextOwnerId}`;
+    const accountCart = readCartFromStorage(accountKey);
+    const guestCart = readCartFromStorage(GUEST_CART_KEY);
+
+    if (prevOwnerId === null && guestCart.length > 0) {
+      if (accountCart.length === 0) {
+        writeCartToStorage(accountKey, guestCart);
+        writeCartToStorage(GUEST_CART_KEY, []);
+        setPendingGuestMerge(null);
+        setCart(guestCart);
+      } else {
+        setCart(accountCart);
+        setPendingGuestMerge(guestCart);
+      }
+      return;
+    }
+
+    setPendingGuestMerge(null);
+    setCart(accountCart);
+  }, []);
+
+  const resolveGuestCartMerge = useCallback(
+    (strategy: 'merge' | 'keep_account' | 'use_guest') => {
+      const ownerId = activeCartOwnerRef.current;
+      const guestItems = pendingGuestMerge ?? [];
+      setPendingGuestMerge(null);
+      writeCartToStorage(GUEST_CART_KEY, []);
+      if (!ownerId) return;
+
+      const accountKey = `${ACCOUNT_CART_PREFIX}${ownerId}`;
+      setCart((prev) => {
+        let next: CartItemInput[];
+        if (strategy === 'keep_account') {
+          next = prev;
+        } else if (strategy === 'use_guest') {
+          next = guestItems;
+        } else {
+          const seen = new Set(prev.map((i) => i.item_id));
+          next = [...prev, ...guestItems.filter((g) => !seen.has(g.item_id))];
+        }
+        writeCartToStorage(accountKey, next);
+        return next;
+      });
+    },
+    [pendingGuestMerge],
+  );
+
+  // Load initial catalog, approved/demo rates, and session
   useEffect(() => {
+    if (!repoReady) return;
     let active = true;
+    setSessionLoading(true);
+    setCatalogError(null);
+    setAuthError(null);
+
     (async () => {
-      const [catRes, demoRes, sessRes] = await Promise.all([
+      const [catRes, ratesRes, sessRes] = await Promise.all([
         repo.listCatalog(),
-        repo.listDemoRates(),
+        IS_DEMO_ENABLED ? repo.listDemoRates() : repo.getApprovedRates(),
         repo.getSession(),
       ]);
       if (!active) return;
-      if (catRes.data) setCatalog(catRes.data);
-      if (demoRes.data) {
-        setDemoRates(demoRes.data.rates);
-        setDemoAddons(demoRes.data.addons);
-        setDemoPlans(demoRes.data.plans);
+
+      if (catRes.error) {
+        setCatalogError(catRes.error.message);
       }
-      if (sessRes.data) setSession(sessRes.data);
+      if (catRes.data) {
+        setCatalog(catRes.data);
+      }
+      if (ratesRes.data) {
+        setApprovedRates(ratesRes.data.rates);
+        setApprovedAddons(ratesRes.data.addons);
+        setApprovedPlans(ratesRes.data.plans);
+      }
+      if (sessRes.error && sessRes.error.code !== 'NOT_CONFIGURED' && sessRes.error.code !== 'UNAUTHENTICATED') {
+        setAuthError(sessRes.error.message);
+      }
+      const nextSess = sessRes.data ?? null;
+      setSession(nextSess);
+      reconcileCartForSession(nextSess);
+      setSessionLoading(false);
     })();
+
     return () => {
       active = false;
     };
-  }, [repo]);
+  }, [repo, repoReady, reconcileCartForSession]);
 
-  // Persist guest cart IDs & recalculate preview via repository
+  // Subscribe to Supabase auth state changes in production real mode
   useEffect(() => {
-    try {
-      localStorage.setItem(GUEST_CART_KEY, JSON.stringify(cart));
-    } catch {
-      // ignore
+    if (IS_DEMO_ENABLED || !isSupabaseConfigured()) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const { data } = client.auth.onAuthStateChange(async () => {
+      const sessRes = await repo.getSession();
+      const nextSess = sessRes.data ?? null;
+      setSession(nextSess);
+      reconcileCartForSession(nextSess);
+      const ratesRes = await repo.getApprovedRates();
+      if (ratesRes.data) {
+        setApprovedRates(ratesRes.data.rates);
+        setApprovedAddons(ratesRes.data.addons);
+        setApprovedPlans(ratesRes.data.plans);
+      }
+    });
+
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, [repo, reconcileCartForSession]);
+
+  const refreshSession = useCallback(async (): Promise<UserSession | null> => {
+    const res = await repo.getSession();
+    const nextSess = res.data ?? null;
+    setSession(nextSess);
+    reconcileCartForSession(nextSess);
+    return nextSess;
+  }, [repo, reconcileCartForSession]);
+
+  // Persist scoped cart & recalculate preview via repository with race guard
+  useEffect(() => {
+    const key = session ? `${ACCOUNT_CART_PREFIX}${session.user_id}` : GUEST_CART_KEY;
+    writeCartToStorage(key, cart);
+
+    if (cart.length === 0) {
+      setCartCalc(null);
+      return;
     }
-    let active = true;
+
+    const seq = ++calcSeqRef.current;
     (async () => {
       const res = await repo.calculatePreview(cart);
-      if (active && res.data) {
+      if (calcSeqRef.current !== seq) return;
+      if (res.data) {
         setCartCalc(res.data);
+      } else {
+        setCartCalc(null);
       }
     })();
-    return () => {
-      active = false;
-    };
-  }, [cart, repo]);
+  }, [cart, repo, session]);
 
   const refreshNotificationsCount = useCallback(async () => {
     if (!session) {
@@ -206,16 +377,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await repo.demoSignIn(type);
       if (res.data) {
         setSession(res.data);
+        reconcileCartForSession(res.data);
+      } else if (res.error) {
+        setAuthError(res.error.message);
       }
     },
-    [repo],
+    [repo, reconcileCartForSession],
   );
 
   const signOut = useCallback(async () => {
     await repo.signOut();
     setSession(null);
     setUnreadNotifications(0);
-    // Clear scoped account caches on logout (FE07/AC16)
+    setCartCalc(null);
+    reconcileCartForSession(null);
+    // Clear scoped account caches on logout
     try {
       sessionStorage.clear();
       if ('caches' in window) {
@@ -229,7 +405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore cache errors
     }
-  }, [repo]);
+  }, [repo, reconcileCartForSession]);
 
   const addToCart = useCallback((item: CartItemInput) => {
     setCart((prev) => [...prev, item]);
@@ -250,30 +426,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(catalog?.core_rate_options ?? []),
       ...(catalog?.solutions ?? []),
       ...(catalog?.managed_plan_tiers ?? []),
-      ...demoRates,
-      ...demoPlans,
+      ...approvedRates,
+      ...approvedPlans,
     ];
-    const map = new Map(allRates.map((r) => [r.id, r]));
+    const allAddons = [...(catalog?.addons ?? []), ...approvedAddons];
+    const rateMap = new Map(allRates.map((r) => [r.id, r]));
+    const addonMap = new Map(allAddons.map((a) => [a.id, a]));
+
     setCart((prev) =>
       prev.map((item) => {
-        const latest = map.get(item.rate_id);
-        if (!latest) return item;
+        const latestRate = rateMap.get(item.rate_id);
         return {
           ...item,
-          snapshot_price_version: latest.price_version,
-          snapshot_unit_price_minor: latest.price_minor,
+          snapshot_price_version: latestRate ? latestRate.price_version : item.snapshot_price_version,
+          snapshot_unit_price_minor: latestRate ? latestRate.price_minor : item.snapshot_unit_price_minor,
+          addons: item.addons.map((a) => {
+            const latestAddon = addonMap.get(a.addon_id);
+            return latestAddon
+              ? {
+                  ...a,
+                  snapshot_price_version: latestAddon.price_version,
+                  snapshot_unit_price_minor: latestAddon.price_minor,
+                }
+              : a;
+          }),
         };
       }),
     );
-  }, [catalog, demoRates, demoPlans]);
+  }, [catalog, approvedRates, approvedPlans, approvedAddons]);
 
   const clearCart = useCallback(() => {
     setCart([]);
+    setCartCalc(null);
   }, []);
 
   const value: AppContextValue = {
     repo,
     isDemoMode: IS_DEMO_ENABLED,
+    backendConfigured: IS_DEMO_ENABLED || isSupabaseConfigured(),
+    sessionLoading,
+    catalogError,
+    authError,
     locale,
     setLocale,
     t: DICTIONARIES[locale],
@@ -281,14 +474,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleTheme,
     isOnline,
     session,
+    refreshSession,
     signInDemo,
     signOut,
     catalog,
-    demoRates,
-    demoAddons,
-    demoPlans,
+    approvedRates,
+    approvedAddons,
+    approvedPlans,
+    demoRates: approvedRates,
+    demoAddons: approvedAddons,
+    demoPlans: approvedPlans,
     cart,
     cartCalc,
+    pendingGuestMerge,
+    resolveGuestCartMerge,
     addToCart,
     removeFromCart,
     updateCartQty,
@@ -305,4 +504,4 @@ export function useApp() {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
-}
+};

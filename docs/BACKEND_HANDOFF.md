@@ -1,33 +1,26 @@
 # Backend Integration Handoff — MeticulouSaaS IT
 
-**Current Status:** `FRONTEND DEMO / BACKEND INTEGRATION PENDING`
+**Current Status:** `FE-02 HARDENING & BE-01 SUPABASE ARTIFACTS IMPLEMENTED; LIVE STAGING EXECUTION PENDING OPERATOR CREDENTIALS`  
+**Reviewed Baseline Commit:** `d15cc67258eab97d7273c2f37714b5b334544958`
 
-## 1. Implementing `RealRepository` (`src/data/realRepository.ts`)
-Replace each `NOT_CONFIGURED` method in `RealRepository` with authenticated Supabase / API calls backed by PostgreSQL + RLS:
-1. **Authentication & MFA**: Configure Supabase Auth (Email/Password, Google OAuth, and optional phone OTP). Enforce MFA (`aal2`) on `FOUNDER_ADMIN` role before permitting `/admin/*` mutations.
-2. **PostgreSQL Schema & RLS**:
-   - One business profile per `owner_id` (`UNIQUE (owner_id)`).
-   - Isolate `businesses`, `products`, `assets`, `orders`, `quotes`, `payment_submissions`, `receipts`, `subscriptions`, `support_threads`, `notifications` by `owner_id = auth.uid()`.
-   - Store all currency amounts as `BIGINT` (`price_minor`, `submitted_amount_minor`, `verified_paid_minor`, `balance_due_minor`).
-3. **Server-Side Pricing & Checkout Verification**:
-   - Re-run `calculateCartPricing` server-side on quote/order creation; reject stale `price_version`, unapproved rates (`RATE_NOT_APPROVED`), incompatible add-ons (`INCOMPATIBLE_ADDON`), or `K01` + `W03-LAUNCHSITE` duplicates (`CONFLICT`).
-4. **Manual Payment & Receipt Issuance**:
-   - Store encrypted/private wallet receiver configurations exclusively on the server/admin config.
-   - Normalize `reference_raw` -> `reference_normalized`, detect duplicates and under/overpayment mismatches, and issue a single `ReceiptRecord` atomically inside a DB transaction only upon founder approval (`PAYMENT_REVIEW -> CONFIRMED`).
-5. **Private Delivery Storage**:
-   - Upload deliverable archives to a private object bucket and return short-lived signed URLs from `requestDownloadUrl` after verifying ownership.
+## 1. Historical FE-01 Note & Updated Status
+Prior FE-01 documentation recorded `MockRepository`-only test coverage while `RealRepository` returned `NOT_CONFIGURED` across all methods. In FE-02 -> BE-01:
+- `RealRepository` (`src/data/realRepository.ts`) is now fully implemented against Supabase Auth, MFA AAL2, PostgreSQL RLS views/RPCs, private bucket `msit-private`, and Edge Functions (`catalog-import`, `private-file-access`).
+- `RealRepository.listCatalog()`, `getServiceBySlug()`, `searchCatalog()`, and `calculatePreview()` safely serve the sanitized non-priced `PUBLIC_CATALOG` when Supabase environment variables are absent, while all auth, workspace, commerce, and admin methods fail closed with `NOT_CONFIGURED`.
+- `VITE_DEMO_MODE=false` production builds strip `mockRepository.ts` and `demoFixtures.ts` from `dist/` (verified by `verify-assets.ts`).
 
-## 2. Acceptance Matrix (`AC01–AC20` & `FE01–FE10`)
+## 2. Implemented Backend Artifacts
+- `supabase/migrations/0001_core_identity_and_businesses.sql` — Profiles, single-founder table (`uq_single_active_founder_admin`), `msit_is_founder_aal2()`, auth trigger, tenant `businesses`, `business_products`, `business_assets`.
+- `supabase/migrations/0002_catalog_versioning_and_imports.sql` — Taxonomy (`7` departments, `39` service families, `rate_options` with `chk_active_requires_approved_price`, `rate_candidate_prices`, `addon_compatibility`, `solution_components`, `rate_versions`, `staging_import_batches/rows`, `rate_options_public_view`).
+- `supabase/migrations/0003_commerce_ledger_and_subscriptions.sql` — `policy_versions`, `content_settings_public_view`, `payment_method_configs`, private `payment_method_secrets`, `quotes`, `orders`, `order_lines`, `order_events`, `payment_submissions` (`uq_verified_payment_reference`), `verified_ledger_entries`, `receipts`, `subscriptions`, `renewal_requests`.
+- `supabase/migrations/0004_fulfillment_support_audit_storage.sql` — `delivery_versions`, `file_objects`, `support_threads/messages`, deduplicated `notifications`, `audit_events`, strict RLS across all 34 tables, private `msit-private` bucket + owner/founder storage policies.
+- `supabase/migrations/0005_rpc_transactions.sql` — 19 least-privilege `SECURITY DEFINER` transactional RPCs (`REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO authenticated`).
+- `supabase/seed.sql` & `scripts/import-catalog.ts` — Idempotent seed and CLI importer preserving all 145 canonical source rows (`active=false`, `price_minor=NULL`).
+- `supabase/functions/catalog-import/index.ts` & `supabase/functions/private-file-access/index.ts` — Deno Edge Functions.
+- `supabase/tests/rls_and_ledger_smoke.sql` — Non-destructive transactional SQL verification script.
 
-| ID | Criterion | Frontend Status | Notes |
-| --- | --- | --- | --- |
-| AC01–AC02 | 7 depts, 39 families, 67 core, 54 add-ons, 14 solutions, 10 tiers (`145` unique rates), all inactive/`null` | Implemented & Tested | Verified by `src/domain/catalog.test.ts` |
-| AC03–AC04 | Integer poisha math, `billable_qty`, compatibility check, `K01`/`W03-LAUNCHSITE` deduplication | Implemented & Tested | Verified by `src/domain/pricing.test.ts` |
-| AC05 | Unapproved & `from`/`quote`/`linked`/`pass_through` blocked from instant checkout | Implemented & Tested | Verified in `pricing.ts` & Service configurator |
-| AC06 | Stale `price_version` detection & refresh | Implemented & Tested | `CartPage` + `refreshCartSnapshots` |
-| AC07–AC12 | Checkout brief + policy consent, manual payment submission, mismatch/duplicate flags, founder approve/reject, single receipt | Demo Implemented | Verified by `mockRepository.test.ts`; awaits backend DB/ledger |
-| AC13–AC15 | Delivery publishing, revision allowance guard, manual subscription activation | Demo Implemented | Awaits private signed URLs & cron/reminder backend |
-| AC16–AC20 | Tenant isolation, fail-closed `NOT_CONFIGURED` prod stub, audit trail, zero leaked source rows | Implemented & Tested | Verified by `mockRepository.test.ts` & `dist/` scan |
-| FE01–FE04 | Bilingual `bn`/`en`, responsive desktop & mobile, 39 service configurators, LaunchSite preview | Implemented & Verified | Verified in Playwright desktop + mobile |
-| FE05–FE07 | Cart persistence, checkout sign-in redirect, installable PWA + offline safety + logout cache clear | Implemented & Verified | Configured in `vite.config.ts` & `AppContext.tsx` |
-| FE08–FE10 | Unmodified `MSIT-LOGO-001`, honest non-live notices, fail-closed production mode (`VITE_DEMO_MODE`) | Implemented & Verified | Verified via SHA-256 & production build check |
+## 3. Remaining Operator Actions (Blocked in Sandbox)
+1. Provision a free-tier Supabase project (no paid upgrades).
+2. Run `supabase db push`, `psql "$DATABASE_URL" -f supabase/seed.sql`, and `psql "$DATABASE_URL" -f supabase/tests/rls_and_ledger_smoke.sql`.
+3. Deploy Edge Functions (`catalog-import`, `private-file-access`) and configure `APP_URL` secret.
+4. Bootstrap the single active founder user privately in SQL (`INSERT INTO public.founder_roles (user_id, active) VALUES ('<auth_uid>', true)`) and enroll TOTP MFA (`aal2`) before accessing `/admin`.

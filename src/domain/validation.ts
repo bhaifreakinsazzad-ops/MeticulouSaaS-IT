@@ -1,0 +1,184 @@
+/**
+ * Strict input validation, currency decimal parsing, redirect sanitization,
+ * and private upload allowlisting shared across client and repository boundaries.
+ */
+
+const SAFE_MAX_BDT_MINOR = 1_000_000_000; // BDT 10,000,000.00 upper bound for sanity
+
+export function formatMinorToDecimalInput(minorUnits: number): string {
+  if (!Number.isFinite(minorUnits) || !Number.isSafeInteger(minorUnits)) {
+    return '0.00';
+  }
+  const neg = minorUnits < 0 ? '-' : '';
+  const abs = Math.abs(minorUnits);
+  const major = Math.floor(abs / 100);
+  const poisha = abs % 100;
+  return `${neg}${major}.${String(poisha).padStart(2, '0')}`;
+}
+
+export function parseDecimalBDTToMinor(
+  raw: string,
+  options: { allowZero?: boolean; maxMinor?: number } = {},
+): { ok: true; minor: number } | { ok: false; error: string; errorBn: string } {
+  const cleaned = raw.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    return {
+      ok: false,
+      error: 'Enter a valid non-negative BDT amount with up to 2 decimal places (e.g. 1499.50).',
+      errorBn: 'সঠিক টাকার পরিমাণ দিন (সর্বোচ্চ ২ দশমিক ঘর, যেমন 1499.50)।',
+    };
+  }
+  const [majorStr, fracStr = ''] = cleaned.split('.');
+  const major = Number(majorStr);
+  const poisha = Number(fracStr.padEnd(2, '0'));
+  const minor = major * 100 + poisha;
+
+  if (!Number.isSafeInteger(minor) || minor > (options.maxMinor ?? SAFE_MAX_BDT_MINOR)) {
+    return {
+      ok: false,
+      error: 'Amount exceeds allowed safe integer limits.',
+      errorBn: 'টাকার পরিমাণ অনুমোদিত সীমা অতিক্রম করেছে।',
+    };
+  }
+  if (!options.allowZero && minor <= 0) {
+    return {
+      ok: false,
+      error: 'Amount must be greater than zero.',
+      errorBn: 'টাকার পরিমাণ শূন্যের চেয়ে বেশি হতে হবে।',
+    };
+  }
+  return { ok: true, minor };
+}
+
+/**
+ * Prevents open redirects, protocol-relative URLs, encoded traversal,
+ * and unauthorized admin redirects for non-founder roles.
+ */
+export function sanitizeRedirectPath(
+  rawRedirect: string | null | undefined,
+  role: 'CUSTOMER' | 'FOUNDER_ADMIN' = 'CUSTOMER',
+): string {
+  const defaultTarget = role === 'FOUNDER_ADMIN' ? '/admin' : '/app';
+  if (!rawRedirect || typeof rawRedirect !== 'string') return defaultTarget;
+
+  const trimmed = rawRedirect.trim();
+  if (!trimmed.startsWith('/')) return defaultTarget;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return defaultTarget;
+
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    return defaultTarget;
+  }
+
+  if (
+    decoded.includes('://') ||
+    decoded.includes('..') ||
+    decoded.includes('\\') ||
+    decoded.includes('\r') ||
+    decoded.includes('\n') ||
+    decoded.toLowerCase().startsWith('/javascript:') ||
+    decoded.toLowerCase().startsWith('/data:')
+  ) {
+    return defaultTarget;
+  }
+
+  // Strip control characters and validate pathname + search
+  try {
+    const parsed = new URL(trimmed, 'https://local.invalid');
+    if (parsed.origin !== 'https://local.invalid') return defaultTarget;
+    const cleanPath = `${parsed.pathname}${parsed.search}`;
+
+    if (role !== 'FOUNDER_ADMIN' && cleanPath.startsWith('/admin')) {
+      return '/app';
+    }
+    return cleanPath || defaultTarget;
+  } catch {
+    return defaultTarget;
+  }
+}
+
+export interface FileValidationRule {
+  maxBytes: number;
+  allowedMimeTypes: string[];
+  allowedExtensions: string[];
+}
+
+export const UPLOAD_RULES: Record<'PROOF' | 'ASSET' | 'DELIVERY', FileValidationRule> = {
+  PROOF: {
+    maxBytes: 10 * 1024 * 1024, // 10 MB
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+    allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.pdf'],
+  },
+  ASSET: {
+    maxBytes: 10 * 1024 * 1024, // 10 MB
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf', 'text/plain'],
+    allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.txt'],
+  },
+  DELIVERY: {
+    maxBytes: 25 * 1024 * 1024, // 25 MB
+    allowedMimeTypes: [
+      'application/zip',
+      'application/x-zip-compressed',
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'text/plain',
+    ],
+    allowedExtensions: ['.zip', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt'],
+  },
+};
+
+const BLOCKED_EXECUTABLE_EXTENSIONS = ['.svg', '.html', '.htm', '.js', '.mjs', '.cjs', '.exe', '.sh', '.bat', '.php'];
+
+export function validatePrivateUploadFile(
+  file: Pick<File, 'name' | 'size' | 'type'>,
+  purpose: 'PROOF' | 'ASSET' | 'DELIVERY',
+): { ok: true; safeFileName: string } | { ok: false; error: string; errorBn: string } {
+  const rule = UPLOAD_RULES[purpose];
+  const lowerName = file.name.trim().toLowerCase();
+  const extIdx = lowerName.lastIndexOf('.');
+  const ext = extIdx >= 0 ? lowerName.slice(extIdx) : '';
+
+  if (BLOCKED_EXECUTABLE_EXTENSIONS.includes(ext) || file.type.toLowerCase().includes('svg') || file.type.toLowerCase().includes('html')) {
+    return {
+      ok: false,
+      error: `Executable or active markup file types (${ext || file.type}) are blocked for security.`,
+      errorBn: `নিরাপত্তার স্বার্থে ${ext || file.type} ফাইল আপলোড অনুমোদিত নয়।`,
+    };
+  }
+
+  if (!rule.allowedExtensions.includes(ext)) {
+    return {
+      ok: false,
+      error: `Unsupported file extension "${ext}". Allowed: ${rule.allowedExtensions.join(', ')}.`,
+      errorBn: `অননুমোদিত ফাইল ধরন (${ext})। অনুমোদিত: ${rule.allowedExtensions.join(', ')}।`,
+    };
+  }
+
+  if (file.type && !rule.allowedMimeTypes.includes(file.type.toLowerCase())) {
+    return {
+      ok: false,
+      error: `Unsupported MIME type "${file.type}".`,
+      errorBn: `অননুমোদিত ফাইল ফরম্যাট (${file.type})।`,
+    };
+  }
+
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > rule.maxBytes) {
+    const maxMb = Math.round(rule.maxBytes / (1024 * 1024));
+    return {
+      ok: false,
+      error: `File size must be between 1 byte and ${maxMb} MB.`,
+      errorBn: `ফাইলের আকার অবশ্যই ১ বাইট থেকে ${maxMb} MB-এর মধ্যে হতে হবে।`,
+    };
+  }
+
+  const safeBase = file.name
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .slice(0, 120);
+
+  return { ok: true, safeFileName: safeBase || `upload${ext}` };
+}

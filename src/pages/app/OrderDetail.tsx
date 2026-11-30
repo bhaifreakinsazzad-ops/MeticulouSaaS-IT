@@ -40,15 +40,31 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
 
   const handleDownload = async (deliveryId: string) => {
     if (!order) return;
+    setErrorMsg(null);
     const res = await repo.requestDownloadUrl(order.id, deliveryId);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Download unavailable.');
       return;
     }
+    if (res.data.isSampleOnly) {
+      setDownloadNote(
+        locale === 'bn'
+          ? `নমুনা ডাউনলোড প্রস্তুত: ${res.data.fileName} (${res.data.url})`
+          : `Sample download ready: ${res.data.fileName} (${res.data.url})`,
+      );
+      return;
+    }
+    const anchor = document.createElement('a');
+    anchor.href = res.data.url;
+    anchor.download = res.data.fileName;
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
     setDownloadNote(
       locale === 'bn'
-        ? `নমুনা ডাউনলোড প্রস্তুত: ${res.data.fileName} (${res.data.url})`
-        : `Sample download ready: ${res.data.fileName} (${res.data.url})`,
+        ? `সাইনড ডাউনলোড শুরু হয়েছে: ${res.data.fileName}`
+        : `Signed download started: ${res.data.fileName}`,
     );
   };
 
@@ -171,7 +187,15 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>{locale === 'bn' ? 'নমুনা ডাউনলোড' : 'Sample Export'}</span>
+                          <span>
+                            {order.is_demo
+                              ? locale === 'bn'
+                                ? 'নমুনা ডাউনলোড'
+                                : 'Sample Export'
+                              : locale === 'bn'
+                                ? 'ডাউনলোড করুন'
+                                : 'Download Deliverable'}
+                          </span>
                         </button>
                       </div>
 
@@ -242,7 +266,14 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
 
             <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
               <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                {locale === 'bn' ? 'ইস্যুকৃত রসিদ (ডেমো)' : 'Watermarked Receipts'} ({receipts.length})
+                {order.is_demo
+                  ? locale === 'bn'
+                    ? 'ইস্যুকৃত রসিদ (ডেমো)'
+                    : 'Demo Receipts'
+                  : locale === 'bn'
+                    ? 'যাচাইকৃত রসিদসমূহ'
+                    : 'Verified Payment Receipts'}{' '}
+                ({receipts.length})
               </h2>
               {receipts.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">

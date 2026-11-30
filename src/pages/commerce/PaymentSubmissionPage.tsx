@@ -2,19 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { Clock, QrCode, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
+import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import type { OrderRecord, PaymentMethodConfig, PaymentMethodId, PaymentSubmissionRecord } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }) => {
-  const { repo, session, locale, t, isOnline } = useApp();
+  const { repo, session, locale, t, isOnline, isDemoMode } = useApp();
   const [loading, setLoading] = useState(true);
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [methods, setMethods] = useState<PaymentMethodConfig[]>([]);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>('bkash');
   const [referenceRaw, setReferenceRaw] = useState('');
   const [amountMajor, setAmountMajor] = useState('');
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofFileName, setProofFileName] = useState('');
   const [submittedRecord, setSubmittedRecord] = useState<PaymentSubmissionRecord | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
         return;
       }
       setOrder(ordRes.data.order);
-      setAmountMajor(String(Math.round(ordRes.data.order.balance_due_minor / 100)));
+      setAmountMajor(formatMinorToDecimalInput(ordRes.data.order.balance_due_minor));
       if (methRes.data) {
         const enabled = methRes.data.filter((m) => m.enabled);
         setMethods(enabled);
@@ -68,21 +70,62 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
     );
   }
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setErrorMsg(null);
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setProofFile(null);
+      setProofFileName('');
+      return;
+    }
+    const validation = validatePrivateUploadFile(file, 'PROOF');
+    if (!validation.ok) {
+      setProofFile(null);
+      setProofFileName('');
+      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      e.target.value = '';
+      return;
+    }
+    setProofFile(file);
+    setProofFileName(validation.safeFileName);
+  };
+
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const parsedMajor = Number(amountMajor);
-    if (!Number.isFinite(parsedMajor) || parsedMajor <= 0) {
-      setErrorMsg(locale === 'bn' ? 'সঠিক টাকার পরিমাণ লিখুন।' : 'Enter a valid BDT amount greater than 0.');
+
+    const parsedAmount = parseDecimalBDTToMinor(amountMajor);
+    if (!parsedAmount.ok) {
+      setErrorMsg(locale === 'bn' ? parsedAmount.errorBn : parsedAmount.error);
       return;
     }
+
     setSubmitting(true);
+    let proofObjectKey: string | undefined;
+    let finalProofFileName = proofFileName || undefined;
+
+    if (proofFile) {
+      const uploadRes = await repo.uploadPaymentProof(order.id, proofFile);
+      if (uploadRes.error || !uploadRes.data) {
+        setSubmitting(false);
+        setErrorMsg(
+          locale === 'bn' && uploadRes.error?.messageBn
+            ? uploadRes.error.messageBn
+            : uploadRes.error?.message ?? 'Proof file upload failed.',
+        );
+        return;
+      }
+      proofObjectKey = uploadRes.data.object_key;
+      finalProofFileName = uploadRes.data.file_name;
+    }
+
     const res = await repo.submitPayment({
       order_id: order.id,
       method_id: selectedMethod,
       reference_raw: referenceRaw,
-      submitted_amount_minor: Math.round(parsedMajor * 100),
-      proof_file_name: proofFileName || undefined,
+      submitted_amount_minor: parsedAmount.minor,
+      proof_file_name: finalProofFileName,
+      proof_object_key: proofObjectKey,
       idempotency_key: `idem-${order.id}-${Date.now().toString(36)}`,
     });
     setSubmitting(false);
@@ -126,12 +169,14 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
             >
               {t.checkout.goToWorkspaceOrder}
             </AppLink>
-            <AppLink
-              to="/admin/payments"
-              className="rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
-            >
-              {locale === 'bn' ? 'ফাউন্ডার অ্যাডমিন কিউ দেখুন' : 'Open Founder Verification Queue'}
-            </AppLink>
+            {(session.role === 'FOUNDER_ADMIN' || isDemoMode) && (
+              <AppLink
+                to="/admin/payments"
+                className="rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
+              >
+                {locale === 'bn' ? 'ফাউন্ডার অ্যাডমিন কিউ দেখুন' : 'Open Founder Verification Queue'}
+              </AppLink>
+            )}
           </div>
         </div>
       </PageTransition>
@@ -157,22 +202,30 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
         >
           <div>
             <p className="text-sm font-medium text-[var(--text-primary)] mb-2">{t.checkout.methodLabel}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {methods.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSelectedMethod(m.id)}
-                  className={`text-left rounded-lg border p-3 text-xs transition-colors ${
-                    selectedMethod === m.id
-                      ? 'border-[#2459E0] bg-[#2459E0]/10 text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--surface-canvas)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <p className="font-semibold">{locale === 'bn' ? m.label_bn : m.label_en}</p>
-                </button>
-              ))}
-            </div>
+            {methods.length === 0 ? (
+              <p className="text-xs text-amber-400">
+                {locale === 'bn'
+                  ? 'বর্তমানে কোনো ম্যানুয়াল পেমেন্ট মাধ্যম সক্রিয় নেই। ফাউন্ডার কনসোলে অনুমোদন প্রয়োজন।'
+                  : 'No manual payment methods are currently enabled.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {methods.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSelectedMethod(m.id)}
+                    className={`text-left rounded-lg border p-3 text-xs transition-colors ${
+                      selectedMethod === m.id
+                        ? 'border-[#2459E0] bg-[#2459E0]/10 text-[var(--text-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--surface-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <p className="font-semibold">{locale === 'bn' ? m.label_bn : m.label_en}</p>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {activeMethodObj && (
@@ -182,12 +235,13 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
             </div>
           )}
 
-          {/* Non-scannable Demo QR Placeholder for Bangla QR / Demo visual */}
           {selectedMethod === 'pathao_pay_qr' && (
             <div className="rounded-xl border border-dashed border-[#C6A66D]/50 bg-[var(--surface-canvas)] p-5 text-center space-y-2">
               <div className="mx-auto w-28 h-28 rounded-lg border border-[var(--border-hairline)] bg-[#101114] flex flex-col items-center justify-center text-[#C6A66D]">
                 <QrCode className="w-12 h-12 opacity-60" />
-                <span className="text-[10px] font-tabular mt-1">DEMO PLACEHOLDER</span>
+                <span className="text-[10px] font-tabular mt-1">
+                  {activeMethodObj?.is_demo_placeholder ? 'DEMO PLACEHOLDER' : 'QR PENDING'}
+                </span>
               </div>
               <p className="text-xs text-[var(--text-muted)]">{t.checkout.nonScannableQrLabel}</p>
             </div>
@@ -214,11 +268,12 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
             </label>
             <input
               id="pay-amount"
-              type="number"
-              min={1}
+              type="text"
+              inputMode="decimal"
               required
               value={amountMajor}
               onChange={(e) => setAmountMajor(e.target.value)}
+              placeholder="0.00"
               className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2.5 text-sm font-tabular text-[var(--text-primary)]"
             />
           </div>
@@ -230,15 +285,15 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
             <input
               id="pay-proof"
               type="file"
-              accept="image/*,.pdf"
-              onChange={(e) => setProofFileName(e.target.files?.[0]?.name ?? '')}
+              accept=".png,.jpg,.jpeg,.webp,.pdf"
+              onChange={handleFileChange}
               className="w-full text-xs text-[var(--text-secondary)]"
             />
           </div>
 
           <button
             type="submit"
-            disabled={submitting || !isOnline}
+            disabled={submitting || !isOnline || methods.length === 0}
             className="w-full rounded-lg bg-[#2459E0] px-5 py-3 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
           >
             {t.checkout.submitPaymentBtn}

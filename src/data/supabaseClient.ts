@@ -1,0 +1,64 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { AuthCapabilities } from '../domain/types';
+
+function readEnv(key: string): string {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    if (metaEnv && typeof metaEnv[key] === 'string') {
+      return metaEnv[key]!.trim();
+    }
+  } catch {
+    // ignore non-Vite test runtime
+  }
+  if (typeof process !== 'undefined' && process.env && typeof process.env[key] === 'string') {
+    return process.env[key]!.trim();
+  }
+  return '';
+}
+
+export function getSupabaseConfig(): { url: string; anonKey: string } | null {
+  const url = readEnv('VITE_SUPABASE_URL');
+  const anonKey = readEnv('VITE_SUPABASE_ANON_KEY');
+  if (!url || !anonKey) return null;
+  if (!url.startsWith('https://') && !url.startsWith('http://127.0.0.1') && !url.startsWith('http://localhost')) {
+    return null;
+  }
+  return { url, anonKey };
+}
+
+export function isSupabaseConfigured(): boolean {
+  return getSupabaseConfig() !== null;
+}
+
+export function getConfiguredAuthCapabilities(): AuthCapabilities {
+  const configured = isSupabaseConfigured();
+  return {
+    email_password_enabled: configured,
+    google_oauth_enabled: configured && readEnv('VITE_ENABLE_GOOGLE_OAUTH') === 'true',
+    phone_otp_enabled: configured && readEnv('VITE_ENABLE_PHONE_OTP') === 'true',
+    mfa_required_for_admin: true,
+    backend_configured: configured,
+  };
+}
+
+let cachedClient: SupabaseClient | null = null;
+let cachedConfigKey = '';
+
+export function getSupabaseClient(): SupabaseClient | null {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return null;
+  const key = `${cfg.url}|${cfg.anonKey}`;
+  if (cachedClient && cachedConfigKey === key) {
+    return cachedClient;
+  }
+  cachedClient = createClient(cfg.url, cfg.anonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false, // callback handled explicitly on /auth/callback
+      flowType: 'pkce',
+    },
+  });
+  cachedConfigKey = key;
+  return cachedClient;
+}

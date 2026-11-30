@@ -118,6 +118,8 @@ export interface CatalogSummary {
 export interface CartAddonSelection {
   addon_id: string;
   requested_qty: number;
+  snapshot_price_version?: string;
+  snapshot_unit_price_minor?: number | null;
 }
 
 export interface CartItemInput {
@@ -219,6 +221,9 @@ export interface DeliveryVersionRecord {
   published_at_utc: string | null;
   customer_status: 'PENDING_REVIEW' | 'APPROVED' | 'REVISION_REQUESTED';
   customer_feedback?: string;
+  storage_object_key?: string;
+  file_size_bytes?: number;
+  checksum_sha256?: string;
 }
 
 export interface PaymentSubmissionRecord {
@@ -230,7 +235,9 @@ export interface PaymentSubmissionRecord {
   reference_normalized: string;
   submitted_amount_minor: number;
   expected_amount_minor: number;
+  verified_amount_minor?: number | null;
   proof_file_name?: string;
+  proof_object_key?: string;
   status: PaymentState;
   duplicate_warning: boolean;
   amount_mismatch_warning: boolean;
@@ -238,6 +245,7 @@ export interface PaymentSubmissionRecord {
   submitted_at_utc: string;
   reviewed_at_utc?: string;
   review_note?: string;
+  review_actor_id?: string | null;
   idempotency_key: string;
 }
 
@@ -250,7 +258,7 @@ export interface ReceiptRecord {
   verified_amount_minor: number;
   currency: 'BDT';
   issued_at_utc: string;
-  watermark: 'DEMO_NON_LEGAL_RECEIPT';
+  watermark: 'DEMO_NON_LEGAL_RECEIPT' | 'VERIFIED_PAYMENT_RECEIPT';
 }
 
 export interface OrderRecord {
@@ -375,6 +383,8 @@ export interface BusinessAssetRecord {
   size_kb: number;
   category: 'LOGO' | 'PRODUCT_PHOTO' | 'BRIEF_DOC' | 'OTHER';
   uploaded_at_utc: string;
+  storage_object_key?: string;
+  upload_status?: 'UPLOADED' | 'METADATA_ONLY';
 }
 
 export interface UserSession {
@@ -384,6 +394,16 @@ export interface UserSession {
   role: 'CUSTOMER' | 'FOUNDER_ADMIN';
   is_demo_account: boolean;
   mfa_verified?: boolean;
+  mfa_enrolled?: boolean;
+  aal?: 'aal1' | 'aal2' | 'demo';
+}
+
+export interface AuthCapabilities {
+  email_password_enabled: boolean;
+  google_oauth_enabled: boolean;
+  phone_otp_enabled: boolean;
+  mfa_required_for_admin: boolean;
+  backend_configured: boolean;
 }
 
 export interface AuditEventRecord {
@@ -405,4 +425,23 @@ export interface ContentSettingsRecord {
   universal_policy_version: string;
   universal_policy_summary_en: string;
   universal_policy_summary_bn: string;
+}
+
+export interface AdminRateDraftInput {
+  rate_id: string;
+  price_minor: number | null;
+  active: boolean;
+  source_release_status: ReleaseStatus;
+  scope_en?: string;
+  scope_bn?: string;
+  draftBn?: boolean;
+}
+
+export interface AdminServiceDraftInput {
+  service_id: string;
+  availability: ServiceFamilyDTO['availability'];
+  publication: PublicationState;
+  summary_en?: string;
+  summary_bn?: string;
+  draftBn?: boolean;
 }

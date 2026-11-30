@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { animate } from 'animejs';
 
-export const OFFICIAL_LOGO_SRC = '/assets/aistudio/MeticulousSaaS__Infinity_Globe_Emblem_86578265.png';
+export const OFFICIAL_LOGO_SRC = '/brand/MeticulousSaaS__Infinity_Globe_Emblem_86578265.png';
 export const OFFICIAL_LOGO_ID = 'MSIT-LOGO-001';
 
 interface OfficialLogoTileProps {

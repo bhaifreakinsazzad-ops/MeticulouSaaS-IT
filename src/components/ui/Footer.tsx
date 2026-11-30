@@ -4,7 +4,7 @@ import { AppLink } from '../../router';
 import { OfficialLogoTile } from '../brand/OfficialLogoTile';
 
 export const Footer: React.FC = () => {
-  const { t, locale, isDemoMode } = useApp();
+  const { t, locale, isDemoMode, backendConfigured } = useApp();
 
   return (
     <footer className="border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)] mt-20">
@@ -20,9 +20,17 @@ export const Footer: React.FC = () => {
           </div>
           <p className="text-sm text-[var(--text-secondary)] max-w-md">{t.promise}</p>
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-            {locale === 'bn'
-              ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও অফিশিয়াল যোগাযোগ মাধ্যম প্রোডাকশন অনবোর্ডিংয়ে যুক্ত হবে।'
-              : 'Release status: FRONTEND DEMO / BACKEND INTEGRATION PENDING. Verified legal registration and official contact channels are pending production onboarding.'}
+            {isDemoMode
+              ? locale === 'bn'
+                ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও অফিশিয়াল যোগাযোগ মাধ্যম প্রোডাকশন অনবোর্ডিংয়ে যুক্ত হবে।'
+                : 'Release status: FRONTEND DEMO / BACKEND INTEGRATION PENDING. Verified legal registration and official contact channels are pending production onboarding.'
+              : backendConfigured
+                ? locale === 'bn'
+                  ? 'স্থিতি: স্টেজিং প্রোডাকশন সংযুক্ত — সকল মূল্য, অর্ডার ও রসিদ সার্ভার দ্বারা নিয়ন্ত্রিত।'
+                  : 'Environment: Staging/Production Adapter active — all prices, orders, and receipts are server-authoritative.'
+                : locale === 'bn'
+                  ? 'স্থিতি: প্রোডাকশন ব্যাকএন্ড কনফিগারেশন অপেক্ষমাণ — পাবলিক ক্যাটালগ প্রদর্শন চালু।'
+                  : 'Environment: Production backend pending environment configuration — public catalog discovery active.'}
           </p>
         </div>
 
@@ -99,7 +107,11 @@ export const Footer: React.FC = () => {
             © {new Date().getFullYear()} {t.brandName}. {t.marketStrategy}
           </span>
           <span className="font-tabular">
-            {isDemoMode ? 'DEMO-ADAPTER · NO REAL PAYMENTS' : 'FAIL-CLOSED PRODUCTION STUB'}
+            {isDemoMode
+              ? 'DEMO-ADAPTER · NO REAL PAYMENTS'
+              : backendConfigured
+                ? 'SUPABASE BACKEND ADAPTER'
+                : 'BACKEND UNCONFIGURED · FAIL-CLOSED'}
           </span>
         </div>
       </div>

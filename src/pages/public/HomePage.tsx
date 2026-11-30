@@ -41,18 +41,6 @@ export const HomePage: React.FC = () => {
     navigate(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search');
   };
 
-  if (!isDemoMode && configError) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 py-12">
-        <ErrorView
-          code="NOT_CONFIGURED"
-          title={locale === 'bn' ? 'প্রোডাকশন ব্যাকএন্ড সংযুক্ত নয়' : 'Production Backend Not Configured'}
-          message={configError}
-        />
-      </div>
-    );
-  }
-
   if (!catalog) {
     return <LoadingView />;
   }
@@ -64,7 +52,7 @@ export const HomePage: React.FC = () => {
 
   const featuredIds = contentSettings?.featured_solution_ids ?? ['K01', 'K03', 'K04', 'K07'];
   const featuredSolutions = catalog.solutions.filter((s) => featuredIds.includes(s.id));
-  const launchSiteFixture = demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE');
+  const launchSiteFixture = isDemoMode ? demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE') : undefined;
 
   return (
     <PageTransition>
@@ -75,23 +63,35 @@ export const HomePage: React.FC = () => {
         </Suspense>
 
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16 lg:py-20">
-          {/* Transparent Demo Notice */}
-          <div className="mb-8 rounded-xl border border-[#C6A66D]/40 bg-[var(--surface-elevated)]/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <ShieldCheck className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="text-xs leading-relaxed">
-                <span className="font-semibold text-[#C6A66D]">{t.demoBannerTitle}</span>
-                <span className="mx-1.5 text-[var(--text-muted)]">·</span>
-                <span className="text-[var(--text-secondary)]">{t.demoBannerDesc}</span>
+          {/* Transparent Mode / Configuration Notice */}
+          {(isDemoMode || configError) && (
+            <div className="mb-8 rounded-xl border border-[#C6A66D]/40 bg-[var(--surface-elevated)]/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-xs leading-relaxed">
+                  <span className="font-semibold text-[#C6A66D]">
+                    {isDemoMode
+                      ? t.demoBannerTitle
+                      : locale === 'bn'
+                        ? 'প্রোডাকশন ব্যাকএন্ড সংযুক্ত নয় — শুধুমাত্র পাবলিক ক্যাটালগ প্রদর্শিত হচ্ছে'
+                        : 'Production Backend Unconfigured — Public Catalog Discovery Mode'}
+                  </span>
+                  <span className="mx-1.5 text-[var(--text-muted)]">·</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {isDemoMode ? t.demoBannerDesc : configError}
+                  </span>
+                </div>
               </div>
+              {isDemoMode && (
+                <AppLink
+                  to="/services/w03-e-commerce-digital-storefront"
+                  className="text-xs font-medium text-[#2459E0] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                >
+                  {locale === 'bn' ? 'LaunchSite ডেমো ফিক্সচার দেখুন →' : 'Try Demo Checkout Fixture →'}
+                </AppLink>
+              )}
             </div>
-            <AppLink
-              to="/services/w03-e-commerce-digital-storefront"
-              className="text-xs font-medium text-[#2459E0] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
-            >
-              {locale === 'bn' ? 'LaunchSite ডেমো ফিক্সচার দেখুন →' : 'Try Demo Checkout Fixture →'}
-            </AppLink>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <HeroReveal className="lg:col-span-7 space-y-6 relative z-10">

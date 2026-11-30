@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { MotionConfig } from 'motion/react';
-import { AppProvider } from './context/AppContext';
+import { AppProvider, useApp } from './context/AppContext';
 import { RouterProvider, useRouter } from './router';
 import { TopNav } from './components/ui/TopNav';
 import { OfflineBanner } from './components/ui/OfflineBanner';
 import { Footer } from './components/ui/Footer';
+import { ConsoleSkeleton } from './components/ui/Skeleton';
 
 // Public Pages
 import { HomePage } from './pages/public/HomePage';
@@ -25,36 +26,117 @@ import { CheckoutPage } from './pages/commerce/CheckoutPage';
 import { PaymentSubmissionPage } from './pages/commerce/PaymentSubmissionPage';
 import { LoginPage } from './pages/commerce/AuthPages';
 
-// Customer Workspace
-import { WorkspaceOverview } from './pages/app/WorkspaceOverview';
-import { BusinessAssetsPage, BusinessProductsPage, BusinessProfilePage } from './pages/app/BusinessAssetsProducts';
-import { CustomerOrdersPage } from './pages/app/CustomerOrders';
-import { OrderDetailPage } from './pages/app/OrderDetail';
-import {
-  BillingPage,
-  FilesPage,
-  NotificationsPage,
-  SubscriptionsPage,
-  SupportPage,
-} from './pages/app/WorkspaceOpsPages';
+// Lazy-loaded Customer Workspace Pages (Route code splitting)
+const WorkspaceOverview = React.lazy(() =>
+  import('./pages/app/WorkspaceOverview').then((m) => ({ default: m.WorkspaceOverview })),
+);
+const BusinessProfilePage = React.lazy(() =>
+  import('./pages/app/BusinessAssetsProducts').then((m) => ({ default: m.BusinessProfilePage })),
+);
+const BusinessProductsPage = React.lazy(() =>
+  import('./pages/app/BusinessAssetsProducts').then((m) => ({ default: m.BusinessProductsPage })),
+);
+const BusinessAssetsPage = React.lazy(() =>
+  import('./pages/app/BusinessAssetsProducts').then((m) => ({ default: m.BusinessAssetsPage })),
+);
+const CustomerOrdersPage = React.lazy(() =>
+  import('./pages/app/CustomerOrders').then((m) => ({ default: m.CustomerOrdersPage })),
+);
+const OrderDetailPage = React.lazy(() =>
+  import('./pages/app/OrderDetail').then((m) => ({ default: m.OrderDetailPage })),
+);
+const SubscriptionsPage = React.lazy(() =>
+  import('./pages/app/WorkspaceOpsPages').then((m) => ({ default: m.SubscriptionsPage })),
+);
+const BillingPage = React.lazy(() =>
+  import('./pages/app/WorkspaceOpsPages').then((m) => ({ default: m.BillingPage })),
+);
+const FilesPage = React.lazy(() =>
+  import('./pages/app/WorkspaceOpsPages').then((m) => ({ default: m.FilesPage })),
+);
+const SupportPage = React.lazy(() =>
+  import('./pages/app/WorkspaceOpsPages').then((m) => ({ default: m.SupportPage })),
+);
+const NotificationsPage = React.lazy(() =>
+  import('./pages/app/WorkspaceOpsPages').then((m) => ({ default: m.NotificationsPage })),
+);
 
-// Founder Admin Console
-import { AdminDashboardPage } from './pages/admin/AdminDashboard';
-import {
-  AdminDeliveriesPage,
-  AdminOrdersPage,
-  AdminPaymentsPage,
-  AdminSubscriptionsPage,
-} from './pages/admin/AdminOperationsPages';
-import {
-  AdminAuditPage,
-  AdminCatalogPage,
-  AdminContentPage,
-  AdminCustomersPage,
-  AdminPlansPage,
-  AdminPricesPage,
-  AdminSettingsPage,
-} from './pages/admin/AdminCatalogAndSettingsPages';
+// Lazy-loaded Founder Admin Console Pages (Route code splitting)
+const AdminDashboardPage = React.lazy(() =>
+  import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboardPage })),
+);
+const AdminOrdersPage = React.lazy(() =>
+  import('./pages/admin/AdminOperationsPages').then((m) => ({ default: m.AdminOrdersPage })),
+);
+const AdminPaymentsPage = React.lazy(() =>
+  import('./pages/admin/AdminOperationsPages').then((m) => ({ default: m.AdminPaymentsPage })),
+);
+const AdminDeliveriesPage = React.lazy(() =>
+  import('./pages/admin/AdminOperationsPages').then((m) => ({ default: m.AdminDeliveriesPage })),
+);
+const AdminSubscriptionsPage = React.lazy(() =>
+  import('./pages/admin/AdminOperationsPages').then((m) => ({ default: m.AdminSubscriptionsPage })),
+);
+const AdminCustomersPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminCustomersPage })),
+);
+const AdminCatalogPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminCatalogPage })),
+);
+const AdminPricesPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminPricesPage })),
+);
+const AdminPlansPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminPlansPage })),
+);
+const AdminContentPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminContentPage })),
+);
+const AdminSettingsPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminSettingsPage })),
+);
+const AdminAuditPage = React.lazy(() =>
+  import('./pages/admin/AdminCatalogAndSettingsPages').then((m) => ({ default: m.AdminAuditPage })),
+);
+
+const LazyFallback: React.FC<{ admin?: boolean }> = ({ admin }) => (
+  <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10">
+    <ConsoleSkeleton variant={admin ? 'admin-overview' : 'workspace-overview'} />
+  </div>
+);
+
+const GuestCartMergePrompt: React.FC = () => {
+  const { pendingGuestMerge, resolveGuestCartMerge, locale } = useApp();
+  if (!pendingGuestMerge || pendingGuestMerge.length === 0) return null;
+
+  return (
+    <div className="border-b border-[#C6A66D]/40 bg-[#C6A66D]/10 px-4 sm:px-6 py-3">
+      <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-3 text-xs">
+        <p className="text-[var(--text-primary)]">
+          {locale === 'bn'
+            ? `আপনার সাইন-ইনের আগের গেস্ট কার্টে ${pendingGuestMerge.length}টি আইটেম রয়েছে। অ্যাকাউন্ট কার্টের সাথে কি যোগ করবেন?`
+            : `You had ${pendingGuestMerge.length} item(s) in your guest cart before signing in. Merge into your account cart?`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => resolveGuestCartMerge('merge')}
+            className="rounded-lg bg-[#2459E0] px-3 py-1.5 font-medium text-white hover:bg-[#1D49BD]"
+          >
+            {locale === 'bn' ? 'একত্র করুন' : 'Merge Carts'}
+          </button>
+          <button
+            type="button"
+            onClick={() => resolveGuestCartMerge('keep_account')}
+            className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--text-primary)]"
+          >
+            {locale === 'bn' ? 'অ্যাকাউন্ট কার্ট রাখুন' : 'Keep Account Cart'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const RouteView: React.FC = () => {
   const { pathname } = useRouter();
@@ -84,33 +166,71 @@ const RouteView: React.FC = () => {
   if (clean === '/reset') return <LoginPage mode="reset" />;
   if (clean === '/auth/callback') return <LoginPage mode="callback" />;
 
-  if (clean === '/app') return <WorkspaceOverview />;
-  if (clean === '/app/business') return <BusinessProfilePage />;
-  if (clean === '/app/products') return <BusinessProductsPage />;
-  if (clean === '/app/assets') return <BusinessAssetsPage />;
-  if (clean === '/app/orders') return <CustomerOrdersPage />;
-  if (clean.startsWith('/app/orders/')) {
-    const orderId = decodeURIComponent(clean.slice('/app/orders/'.length));
-    if (orderId && !orderId.includes('/')) return <OrderDetailPage orderId={orderId} />;
+  if (clean.startsWith('/app')) {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        {clean === '/app' ? (
+          <WorkspaceOverview />
+        ) : clean === '/app/business' ? (
+          <BusinessProfilePage />
+        ) : clean === '/app/products' ? (
+          <BusinessProductsPage />
+        ) : clean === '/app/assets' ? (
+          <BusinessAssetsPage />
+        ) : clean === '/app/orders' ? (
+          <CustomerOrdersPage />
+        ) : clean.startsWith('/app/orders/') && !clean.slice('/app/orders/'.length).includes('/') ? (
+          <OrderDetailPage orderId={decodeURIComponent(clean.slice('/app/orders/'.length))} />
+        ) : clean === '/app/subscriptions' ? (
+          <SubscriptionsPage />
+        ) : clean === '/app/billing' ? (
+          <BillingPage />
+        ) : clean === '/app/files' ? (
+          <FilesPage />
+        ) : clean === '/app/support' ? (
+          <SupportPage />
+        ) : clean === '/app/notifications' ? (
+          <NotificationsPage />
+        ) : (
+          <NotFoundPage />
+        )}
+      </Suspense>
+    );
   }
-  if (clean === '/app/subscriptions') return <SubscriptionsPage />;
-  if (clean === '/app/billing') return <BillingPage />;
-  if (clean === '/app/files') return <FilesPage />;
-  if (clean === '/app/support') return <SupportPage />;
-  if (clean === '/app/notifications') return <NotificationsPage />;
 
-  if (clean === '/admin') return <AdminDashboardPage />;
-  if (clean === '/admin/orders') return <AdminOrdersPage />;
-  if (clean === '/admin/payments') return <AdminPaymentsPage />;
-  if (clean === '/admin/customers') return <AdminCustomersPage />;
-  if (clean === '/admin/catalog') return <AdminCatalogPage />;
-  if (clean === '/admin/prices') return <AdminPricesPage />;
-  if (clean === '/admin/plans') return <AdminPlansPage />;
-  if (clean === '/admin/content') return <AdminContentPage />;
-  if (clean === '/admin/deliveries') return <AdminDeliveriesPage />;
-  if (clean === '/admin/subscriptions') return <AdminSubscriptionsPage />;
-  if (clean === '/admin/settings') return <AdminSettingsPage />;
-  if (clean === '/admin/audit') return <AdminAuditPage />;
+  if (clean.startsWith('/admin')) {
+    return (
+      <Suspense fallback={<LazyFallback admin />}>
+        {clean === '/admin' ? (
+          <AdminDashboardPage />
+        ) : clean === '/admin/orders' ? (
+          <AdminOrdersPage />
+        ) : clean === '/admin/payments' ? (
+          <AdminPaymentsPage />
+        ) : clean === '/admin/customers' ? (
+          <AdminCustomersPage />
+        ) : clean === '/admin/catalog' ? (
+          <AdminCatalogPage />
+        ) : clean === '/admin/prices' ? (
+          <AdminPricesPage />
+        ) : clean === '/admin/plans' ? (
+          <AdminPlansPage />
+        ) : clean === '/admin/content' ? (
+          <AdminContentPage />
+        ) : clean === '/admin/deliveries' ? (
+          <AdminDeliveriesPage />
+        ) : clean === '/admin/subscriptions' ? (
+          <AdminSubscriptionsPage />
+        ) : clean === '/admin/settings' ? (
+          <AdminSettingsPage />
+        ) : clean === '/admin/audit' ? (
+          <AdminAuditPage />
+        ) : (
+          <NotFoundPage />
+        )}
+      </Suspense>
+    );
+  }
 
   return <NotFoundPage />;
 };
@@ -123,6 +243,7 @@ export default function App() {
           <div className="min-h-screen flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
             <TopNav />
             <OfflineBanner />
+            <GuestCartMergePrompt />
             <main id="main-content" className="flex-1 min-w-0">
               <RouteView />
             </main>

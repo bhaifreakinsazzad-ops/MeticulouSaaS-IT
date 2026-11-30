@@ -57,28 +57,37 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     };
   }, [slug, repo, demoRates, isDemoMode]);
 
-  const serviceDemoRates = useMemo(
-    () => (service && isDemoMode ? demoRates.filter((r) => r.parent_id === service.id) : []),
-    [service, demoRates, isDemoMode],
+  const serviceApprovedRates = useMemo(
+    () => (service ? demoRates.filter((r) => r.parent_id === service.id) : []),
+    [service, demoRates],
   );
 
-  const serviceDemoAddons = useMemo(
-    () => (service && isDemoMode ? demoAddons.filter((a) => a.compatible_parent_ids.includes(service.id)) : []),
-    [service, demoAddons, isDemoMode],
+  const serviceApprovedAddons = useMemo(
+    () => (service ? demoAddons.filter((a) => a.compatible_parent_ids.includes(service.id)) : []),
+    [service, demoAddons],
   );
 
-  const displayedRates = useMemo(
-    () => (useDemoSynthetic && serviceDemoRates.length > 0 ? [...serviceDemoRates, ...sourceRates] : sourceRates),
-    [useDemoSynthetic, serviceDemoRates, sourceRates],
-  );
+  const displayedRates = useMemo(() => {
+    const useExtra = isDemoMode ? useDemoSynthetic : true;
+    if (!useExtra || serviceApprovedRates.length === 0) return sourceRates;
+    const byId = new Map<string, RateOptionDTO>();
+    for (const r of serviceApprovedRates) byId.set(r.id, r);
+    for (const r of sourceRates) {
+      if (!byId.has(r.id)) byId.set(r.id, r);
+    }
+    return Array.from(byId.values());
+  }, [isDemoMode, useDemoSynthetic, serviceApprovedRates, sourceRates]);
 
-  const displayedAddons = useMemo(
-    () =>
-      useDemoSynthetic && serviceDemoAddons.length > 0
-        ? [...serviceDemoAddons, ...compatibleSourceAddons]
-        : compatibleSourceAddons,
-    [useDemoSynthetic, serviceDemoAddons, compatibleSourceAddons],
-  );
+  const displayedAddons = useMemo(() => {
+    const useExtra = isDemoMode ? useDemoSynthetic : true;
+    if (!useExtra || serviceApprovedAddons.length === 0) return compatibleSourceAddons;
+    const byId = new Map<string, AddonDTO>();
+    for (const a of serviceApprovedAddons) byId.set(a.id, a);
+    for (const a of compatibleSourceAddons) {
+      if (!byId.has(a.id)) byId.set(a.id, a);
+    }
+    return Array.from(byId.values());
+  }, [isDemoMode, useDemoSynthetic, serviceApprovedAddons, compatibleSourceAddons]);
 
   const selectedRate = useMemo(
     () => displayedRates.find((r) => r.id === selectedRateId) ?? displayedRates[0] ?? null,

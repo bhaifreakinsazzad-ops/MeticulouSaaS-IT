@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
+import { parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import type { BusinessAssetRecord, BusinessProductRecord, BusinessProfileRecord } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
@@ -9,8 +10,9 @@ import { ErrorView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const BusinessProfilePage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [profile, setProfile] = useState<BusinessProfileRecord | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -29,6 +31,7 @@ export const BusinessProfilePage: React.FC = () => {
     if (!profile) return;
     setSavedNotice(null);
     setErrorMsg(null);
+    setSaving(true);
     const res = await repo.updateBusinessProfile({
       business_name: profile.business_name,
       industry: profile.industry,
@@ -37,19 +40,34 @@ export const BusinessProfilePage: React.FC = () => {
       contact_phone_placeholder: profile.contact_phone_placeholder,
       brand_primary_hex: profile.brand_primary_hex,
       brand_accent_hex: profile.brand_accent_hex,
-      logo_preview_data_url: profile.logo_preview_data_url,
+      logo_preview_data_url: isDemoMode ? profile.logo_preview_data_url : undefined,
     });
+    setSaving(false);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Save failed.');
       return;
     }
     setProfile(res.data);
-    setSavedNotice(locale === 'bn' ? 'ব্যবসার প্রোফাইল সংরক্ষিত হয়েছে (ডেমো মেমোরি)।' : 'Business profile updated in demo session.');
+    setSavedNotice(
+      locale === 'bn'
+        ? isDemoMode
+          ? 'ব্যবসার প্রোফাইল সংরক্ষিত হয়েছে (ডেমো মেমোরি)।'
+          : 'ব্যবসার প্রোফাইল সফলভাবে সংরক্ষিত হয়েছে।'
+        : isDemoMode
+          ? 'Business profile updated in demo session.'
+          : 'Business profile saved.',
+    );
   };
 
   const handleLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f || !profile) return;
+    const validation = validatePrivateUploadFile(f, 'ASSET');
+    if (!validation.ok) {
+      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -69,8 +87,8 @@ export const BusinessProfilePage: React.FC = () => {
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.business}</h1>
             <p className="text-xs text-[var(--text-muted)]">
               {locale === 'bn'
-                ? 'গ্রাহক প্রতি ১টি ব্যবসা প্রোফাইল (সিন্থেটিক ডেমো মেটাডাটা)।'
-                : 'Single business per customer account (synthetic demo metadata).'}
+                ? 'গ্রাহক প্রতি ১টি ব্যবসা প্রোফাইল (একক-ব্যবসা ওয়ার্কস্পেস)।'
+                : 'Single business per customer account (strictly isolated workspace).'}
             </p>
           </div>
 
@@ -126,15 +144,18 @@ export const BusinessProfilePage: React.FC = () => {
                   className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-1"
                 />
               </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">Local Logo Preview</label>
-                <input type="file" accept="image/*" onChange={handleLogoFile} className="w-full text-xs" />
-              </div>
+              {isDemoMode && (
+                <div>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1">Local Logo Preview</label>
+                  <input type="file" accept=".png,.jpg,.jpeg,.webp" onChange={handleLogoFile} className="w-full text-xs" />
+                </div>
+              )}
             </div>
 
             <button
               type="submit"
-              className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD]"
+              disabled={saving}
+              className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
             >
               {t.common.save}
             </button>
@@ -146,17 +167,19 @@ export const BusinessProfilePage: React.FC = () => {
 };
 
 export const BusinessProductsPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [products, setProducts] = useState<BusinessProductRecord[]>([]);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
-  const [priceMajor, setPriceMajor] = useState('500');
+  const [priceMajor, setPriceMajor] = useState('500.00');
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     const res = await repo.listProducts();
     if (res.data) setProducts(res.data);
+    if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
   };
 
@@ -166,15 +189,25 @@ export const BusinessProductsPage: React.FC = () => {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
     if (!name.trim() || !sku.trim()) return;
-    await repo.saveProduct({
+    const parsed = parseDecimalBDTToMinor(priceMajor);
+    if (!parsed.ok) {
+      setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+      return;
+    }
+    const res = await repo.saveProduct({
       id: `prod-${Date.now().toString(36)}`,
       name: name.trim(),
       sku: sku.trim(),
-      price_minor: Math.max(100, Math.round((Number(priceMajor) || 500) * 100)),
+      price_minor: parsed.minor,
       currency: 'BDT',
-      short_note: 'Synthetic demo product record.',
+      short_note: isDemoMode ? 'Synthetic demo product record.' : 'Customer workspace product record.',
     });
+    if (res.error) {
+      setErrorMsg(res.error.message);
+      return;
+    }
     setName('');
     setSku('');
     await load();
@@ -188,13 +221,14 @@ export const BusinessProductsPage: React.FC = () => {
         <PageTransition className="space-y-6">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.products}</h1>
+            {errorMsg && <ErrorView message={errorMsg} />}
             <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={locale === 'bn' ? 'পণ্যের নাম (ডেমো)' : 'Demo Product Name'}
+                placeholder={locale === 'bn' ? 'পণ্যের নাম' : 'Product Name'}
                 className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
               />
               <input
@@ -207,14 +241,15 @@ export const BusinessProductsPage: React.FC = () => {
               />
               <div className="flex gap-2">
                 <input
-                  type="number"
-                  min={1}
+                  type="text"
+                  inputMode="decimal"
+                  required
                   value={priceMajor}
                   onChange={(e) => setPriceMajor(e.target.value)}
                   aria-label="Price BDT"
-                  className="w-24 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 font-tabular"
+                  className="w-28 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 font-tabular"
                 />
-                <button type="submit" className="rounded-lg bg-[#2459E0] px-3 py-2 text-white">
+                <button type="submit" aria-label="Add product" className="rounded-lg bg-[#2459E0] px-3 py-2 text-white">
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
@@ -257,15 +292,18 @@ export const BusinessProductsPage: React.FC = () => {
 };
 
 export const BusinessAssetsPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [assets, setAssets] = useState<BusinessAssetRecord[]>([]);
   const [category, setCategory] = useState<BusinessAssetRecord['category']>('LOGO');
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     const res = await repo.listAssets();
     if (res.data) setAssets(res.data);
+    if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
   };
 
@@ -276,12 +314,21 @@ export const BusinessAssetsPage: React.FC = () => {
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    await repo.saveAssetMetadata({
-      file_name: file.name,
-      mime_type: file.type || 'application/octet-stream',
-      size_kb: Math.max(1, Math.round(file.size / 1024)),
-      category,
-    });
+    setErrorMsg(null);
+    const validation = validatePrivateUploadFile(file, 'ASSET');
+    if (!validation.ok) {
+      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      e.target.value = '';
+      return;
+    }
+    setUploading(true);
+    const res = await repo.uploadBusinessAsset(file, category);
+    setUploading(false);
+    e.target.value = '';
+    if (res.error) {
+      setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+      return;
+    }
     await load();
   };
 
@@ -294,10 +341,15 @@ export const BusinessAssetsPage: React.FC = () => {
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
             <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.assets}</h1>
             <p className="text-xs text-[var(--text-secondary)]">
-              {locale === 'bn'
-                ? 'ডেমো মোডে শুধুমাত্র ফাইলের মেটাডাটা সংরক্ষিত হয়। প্রোডাকশনে প্রাইভেট অবজেক্ট স্টোরেজ ব্যবহৃত হবে।'
-                : 'Demo mode stores local asset metadata only; production uploads stream to private bucket storage.'}
+              {isDemoMode
+                ? locale === 'bn'
+                  ? 'ডেমো মোডে বৈধতা যাচাইকৃত ফাইলের মেটাডাটা সংরক্ষিত হয়।'
+                  : 'Demo mode validates file types and records synthetic asset metadata.'
+                : locale === 'bn'
+                  ? 'আপলোডকৃত PNG, JPG, WebP, PDF বা TXT ফাইল প্রাইভেট স্টোরেজে সংরক্ষিত হয় (SVG/HTML/JS নিষিদ্ধ)।'
+                  : 'Validated PNG, JPG, WebP, PDF, or TXT files upload to private tenant-scoped storage (SVG/HTML/JS blocked).'}
             </p>
+            {errorMsg && <ErrorView message={errorMsg} />}
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <select
                 value={category}
@@ -309,7 +361,14 @@ export const BusinessAssetsPage: React.FC = () => {
                 <option value="BRIEF_DOC">BRIEF_DOC</option>
                 <option value="OTHER">OTHER</option>
               </select>
-              <input type="file" onChange={handleFile} className="text-xs" />
+              <input
+                type="file"
+                disabled={uploading}
+                accept=".png,.jpg,.jpeg,.webp,.pdf,.txt"
+                onChange={handleFile}
+                className="text-xs"
+              />
+              {uploading && <span className="text-xs text-[#C6A66D]">Uploading...</span>}
             </div>
           </div>
 
@@ -323,6 +382,7 @@ export const BusinessAssetsPage: React.FC = () => {
                   <p className="font-medium text-[var(--text-primary)]">{a.file_name}</p>
                   <p className="text-xs font-tabular text-[var(--text-muted)]">
                     {a.category} · {a.size_kb} KB · {formatDhakaTime(a.uploaded_at_utc, locale)}
+                    {a.upload_status ? ` · ${a.upload_status}` : ''}
                   </p>
                 </div>
               </div>

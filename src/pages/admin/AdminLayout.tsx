@@ -79,9 +79,21 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
       <div className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-[#C6A66D]">
           <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span className="font-medium">{t.admin.demoRoleBanner}</span>
+          <span className="font-medium">
+            {isDemoMode
+              ? t.admin.demoRoleBanner
+              : session.mfa_verified
+                ? locale === 'bn'
+                  ? 'ফাউন্ডার অ্যাডমিন (MFA AAL2 যাচাইকৃত)'
+                  : 'Founder Admin — MFA AAL2 Verified'
+                : locale === 'bn'
+                  ? 'সতর্কতা: প্রোডাকশন অ্যাডমিন পরিবর্তনের জন্য MFA (AAL2) যাচাই প্রয়োজন।'
+                  : 'MFA AAL2 Required — Enroll & verify TOTP MFA before server-side founder mutations.'}
+          </span>
         </div>
-        <span className="font-tabular text-[var(--text-muted)]">{session.email}</span>
+        <span className="font-tabular text-[var(--text-muted)]">
+          {session.email} {session.aal ? `· ${session.aal.toUpperCase()}` : ''}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

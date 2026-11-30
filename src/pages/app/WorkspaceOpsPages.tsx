@@ -94,7 +94,7 @@ export const SubscriptionsPage: React.FC = () => {
 };
 
 export const BillingPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,7 +126,14 @@ export const BillingPage: React.FC = () => {
           <div className="space-y-6">
             <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
               <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                {locale === 'bn' ? 'রসিদসমূহ (ডেমো)' : 'Watermarked Receipts'} ({receipts.length})
+                {isDemoMode
+                  ? locale === 'bn'
+                    ? 'রসিদসমূহ (ডেমো)'
+                    : 'Demo Receipts'
+                  : locale === 'bn'
+                    ? 'যাচাইকৃত রসিদসমূহ'
+                    : 'Verified Payment Receipts'}{' '}
+                ({receipts.length})
               </h2>
               {receipts.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">No receipts issued yet.</p>

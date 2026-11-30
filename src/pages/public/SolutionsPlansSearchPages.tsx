@@ -7,8 +7,10 @@ import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { EmptyView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
+import { validatePrivateUploadFile } from '../../domain/validation';
+
 export const SolutionsPage: React.FC = () => {
-  const { catalog, demoRates, locale, t, addToCart } = useApp();
+  const { catalog, demoRates, isDemoMode, locale, t, addToCart } = useApp();
   const { navigate } = useRouter();
   const [addedId, setAddedId] = useState<string | null>(null);
 
@@ -28,7 +30,7 @@ export const SolutionsPage: React.FC = () => {
     setAddedId(solId);
   };
 
-  const launchSiteFixture = demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE');
+  const launchSiteFixture = isDemoMode ? demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE') : undefined;
 
   return (
     <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
@@ -37,9 +39,13 @@ export const SolutionsPage: React.FC = () => {
           {t.nav.solutions} ({catalog.solutions.length})
         </h1>
         <p className="text-sm sm:text-base text-[var(--text-secondary)]">
-          {locale === 'bn'
-            ? 'সকল ১৪টি সমাধান প্যাকেজ বর্তমানে খসড়া অবস্থায় রয়েছে। কোটেশন অনুরোধ করতে বা LaunchSite ডেমো ফিক্সচার পরীক্ষা করতে নিচের কার্ডগুলো দেখুন।'
-            : 'All 14 bundled solution packages remain PRE_RELEASE until founder price approval. Request a scoped quote or test LaunchSite checkout using the synthetic fixture.'}
+          {isDemoMode
+            ? locale === 'bn'
+              ? 'সকল ১৪টি সমাধান প্যাকেজ বর্তমানে খসড়া অবস্থায় রয়েছে। কোটেশন অনুরোধ করতে বা LaunchSite ডেমো ফিক্সচার পরীক্ষা করতে নিচের কার্ডগুলো দেখুন।'
+              : 'All 14 bundled solution packages remain PRE_RELEASE until founder price approval. Request a scoped quote or test LaunchSite checkout using the synthetic fixture.'
+            : locale === 'bn'
+              ? 'সকল ১৪টি সমাধান প্যাকেজ বর্তমানে অনুমোদনাধীন (PRE_RELEASE) রয়েছে। আপনার প্রজেক্টের পরিধি অনুযায়ী কোটেশন অনুরোধ করুন।'
+              : 'All 14 bundled solution packages remain PRE_RELEASE until founder price approval. Request a scoped quote tailored to your business requirements.'}
         </p>
       </div>
 
@@ -128,10 +134,12 @@ export const SolutionsPage: React.FC = () => {
 };
 
 export const PlansPage: React.FC = () => {
-  const { catalog, demoPlans, locale, t, addToCart } = useApp();
+  const { catalog, approvedPlans, demoPlans, isDemoMode, locale, t, addToCart } = useApp();
   const { navigate } = useRouter();
 
   if (!catalog) return <LoadingView />;
+
+  const activePlans = isDemoMode ? demoPlans : approvedPlans;
 
   return (
     <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
@@ -146,9 +154,10 @@ export const PlansPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Test-Only Monthly Hosting Plan Fixture */}
+      {/* Approved or Demo Monthly Hosting Plans */}
+      {activePlans.length > 0 && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {demoPlans.map((plan) => (
+        {activePlans.map((plan) => (
           <div
             key={plan.id}
             className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-6 space-y-3"
@@ -185,12 +194,19 @@ export const PlansPage: React.FC = () => {
                 }}
                 className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
               >
-                {locale === 'bn' ? 'মাসিক ফিক্সচার কার্টে নিন' : 'Test Monthly Checkout'}
+                {isDemoMode
+                  ? locale === 'bn'
+                    ? 'মাসিক ফিক্সচার কার্টে নিন'
+                    : 'Test Monthly Checkout'
+                  : locale === 'bn'
+                    ? 'মাসিক প্ল্যান কার্টে যোগ করুন'
+                    : 'Add Monthly Plan'}
               </button>
             </div>
           </div>
         ))}
       </div>
+      )}
 
       {/* Canonical 10 Managed Plan Tiers */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -424,9 +440,17 @@ export const LaunchSitePreviewPage: React.FC = () => {
   const [newSkuName, setNewSkuName] = useState('');
   const [newSkuPriceMajor, setNewSkuPriceMajor] = useState('500');
 
+  const [logoError, setLogoError] = useState<string>('');
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const check = validatePrivateUploadFile(file, 'ASSET');
+    if (check.ok === false || !file.type.startsWith('image/')) {
+      setLogoError(check.ok === false ? (locale === 'bn' ? check.errorBn : check.error) : 'Only PNG, JPG, or WEBP images are supported.');
+      return;
+    }
+    setLogoError('');
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') setLogoDataUrl(reader.result);
@@ -540,10 +564,11 @@ export const LaunchSitePreviewPage: React.FC = () => {
                 <input
                   id="ls-logo-file"
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleLogoUpload}
                   className="w-full text-xs text-[var(--text-secondary)]"
                 />
+                {logoError && <p className="text-[11px] text-rose-400 mt-1">{logoError}</p>}
               </div>
             </div>
           </div>

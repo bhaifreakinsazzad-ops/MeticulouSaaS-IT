@@ -9,7 +9,7 @@ import { ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminDashboardPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -42,7 +42,13 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
-                {locale === 'bn' ? 'যাচাইকৃত নগদ (ডেমো)' : 'Verified Cash (Demo)'}
+                {isDemoMode
+                  ? locale === 'bn'
+                    ? 'যাচাইকৃত নগদ (ডেমো)'
+                    : 'Verified Cash (Demo)'
+                  : locale === 'bn'
+                    ? 'যাচাইকৃত নগদ'
+                    : 'Verified Cash'}
               </p>
               <p className="font-tabular text-xl font-semibold text-emerald-400">
                 {formatBDTMinor(queues.metrics.verified_revenue_minor, locale)}

@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { Edit3, Check } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
-import type { ContentSettingsRecord, PaymentMethodConfig } from '../../domain/types';
+import { formatMinorToDecimalInput, parseDecimalBDTToMinor } from '../../domain/validation';
+import type {
+  ContentSettingsRecord,
+  PaymentMethodConfig,
+  PublicationState,
+  RateOptionDTO,
+  ReleaseStatus,
+  ServiceFamilyDTO,
+} from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
+import { ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminCustomersPage: React.FC = () => {
@@ -48,17 +58,131 @@ export const AdminCustomersPage: React.FC = () => {
 };
 
 export const AdminCatalogPage: React.FC = () => {
-  const { catalog, locale, t } = useApp();
+  const { catalog, repo, locale, t } = useApp();
+  const [editingSvc, setEditingSvc] = useState<ServiceFamilyDTO | null>(null);
+  const [availability, setAvailability] = useState<ServiceFamilyDTO['availability']>('UNAPPROVED');
+  const [publication, setPublication] = useState<PublicationState>('DRAFT');
+  const [summaryEn, setSummaryEn] = useState('');
+  const [summaryBn, setSummaryBn] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const beginEdit = (svc: ServiceFamilyDTO) => {
+    setEditingSvc(svc);
+    setAvailability(svc.availability);
+    setPublication(svc.publication);
+    setSummaryEn(svc.summary_en);
+    setSummaryBn(svc.summary_bn);
+    setStatusMsg(null);
+    setErrorMsg(null);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSvc) return;
+    setSaving(true);
+    setErrorMsg(null);
+    const res = await repo.adminUpdateServiceDraft({
+      service_id: editingSvc.id,
+      availability,
+      publication,
+      summary_en: summaryEn,
+      summary_bn: summaryBn,
+    });
+    setSaving(false);
+    if (res.error || !res.data) {
+      setErrorMsg(res.error?.message ?? 'Could not save service draft.');
+      return;
+    }
+    setStatusMsg(`Updated ${editingSvc.id} (${res.data.availability} / ${res.data.publication}).`);
+    setEditingSvc(null);
+  };
+
   return (
     <AdminLayout>
       <PageTransition className="space-y-6">
         <div className="space-y-1">
           <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.catalog}</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Read-only catalog governance view: {catalog?.counts.departments} departments · {catalog?.counts.services}{' '}
+            Catalog governance: {catalog?.counts.departments} departments · {catalog?.counts.services}{' '}
             services · {catalog?.counts.addons} add-ons · {catalog?.counts.solutions} solutions.
           </p>
         </div>
+
+        {errorMsg && <ErrorView message={errorMsg} />}
+        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
+
+        {editingSvc && (
+          <form
+            onSubmit={handleSave}
+            className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <p className="font-semibold text-sm text-[var(--text-primary)]">
+                Editing {editingSvc.id} · {editingSvc.name_en}
+              </p>
+              <button type="button" onClick={() => setEditingSvc(null)} className="text-[var(--text-muted)]">
+                {t.common.cancel}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Availability</label>
+                <select
+                  value={availability}
+                  onChange={(e) => setAvailability(e.target.value as ServiceFamilyDTO['availability'])}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                >
+                  <option value="UNAPPROVED">UNAPPROVED</option>
+                  <option value="PILOT_GATE">PILOT_GATE</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Publication</label>
+                <select
+                  value={publication}
+                  onChange={(e) => setPublication(e.target.value as PublicationState)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                >
+                  <option value="DRAFT">DRAFT</option>
+                  <option value="PUBLISHED">PUBLISHED</option>
+                  <option value="ARCHIVED">ARCHIVED</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Summary (EN)</label>
+                <textarea
+                  rows={2}
+                  value={summaryEn}
+                  onChange={(e) => setSummaryEn(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-2.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Summary (BN)</label>
+                <textarea
+                  rows={2}
+                  value={summaryBn}
+                  onChange={(e) => setSummaryBn(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-2.5"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{saving ? 'Saving...' : 'Save Service Draft'}</span>
+            </button>
+          </form>
+        )}
+
         {!catalog ? (
           <ConsoleSkeleton variant="table" rows={6} />
         ) : (
@@ -69,7 +193,19 @@ export const AdminCatalogPage: React.FC = () => {
                   <span className="font-tabular font-semibold text-[#C6A66D] mr-2">{s.id}</span>
                   <span className="font-medium text-[var(--text-primary)]">{locale === 'bn' ? s.name_bn : s.name_en}</span>
                 </div>
-                <span className="font-tabular text-[var(--text-muted)]">{s.availability}</span>
+                <div className="flex items-center gap-3">
+                  <span className="font-tabular text-[var(--text-muted)]">
+                    {s.availability} · {s.publication}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => beginEdit(s)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[#C6A66D]"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -80,46 +216,210 @@ export const AdminCatalogPage: React.FC = () => {
 };
 
 export const AdminPricesPage: React.FC = () => {
-  const { catalog, demoRates, locale, t } = useApp();
+  const { catalog, approvedRates, repo, locale, t, isDemoMode } = useApp();
+  const [editingRate, setEditingRate] = useState<RateOptionDTO | null>(null);
+  const [priceMajor, setPriceMajor] = useState('');
+  const [isNullPrice, setIsNullPrice] = useState(true);
+  const [activeFlag, setActiveFlag] = useState(false);
+  const [releaseStatus, setReleaseStatus] = useState<ReleaseStatus>('PRE_RELEASE');
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const beginEditRate = (rate: RateOptionDTO) => {
+    setEditingRate(rate);
+    setIsNullPrice(rate.price_minor === null);
+    setPriceMajor(rate.price_minor !== null ? formatMinorToDecimalInput(rate.price_minor) : '');
+    setActiveFlag(rate.active);
+    setReleaseStatus(rate.source_release_status);
+    setConfirmApprove(false);
+    setErrorMsg(null);
+    setStatusMsg(null);
+  };
+
+  const handleSaveRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRate) return;
+    setErrorMsg(null);
+
+    let priceMinor: number | null = null;
+    if (!isNullPrice) {
+      const parsed = parseDecimalBDTToMinor(priceMajor);
+      if (!parsed.ok) {
+        setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+        return;
+      }
+      priceMinor = parsed.minor;
+    }
+
+    if (activeFlag && !confirmApprove) {
+      setErrorMsg('Check the founder commercial activation confirmation box before activating a public rate.');
+      return;
+    }
+
+    setSaving(true);
+    const res = await repo.adminUpdateRateDraft({
+      rate_id: editingRate.id,
+      price_minor: priceMinor,
+      active: activeFlag,
+      source_release_status: releaseStatus,
+    });
+    setSaving(false);
+    if (res.error || !res.data) {
+      setErrorMsg(res.error?.message ?? 'Failed to update rate draft.');
+      return;
+    }
+    setStatusMsg(
+      `Saved ${editingRate.id} (${res.data.source_release_status}, active=${String(res.data.active)}, price=${formatBDTMinor(res.data.price_minor, locale)}).`,
+    );
+    setEditingRate(null);
+  };
+
   return (
     <AdminLayout>
       <PageTransition className="space-y-6">
         <div className="space-y-1">
           <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.prices}</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            145 canonical source rows remain active: false / price_minor: null until backend price release migration.
+            Canonical source rates remain PRE_RELEASE / active: false until explicit founder approval & publication.
           </p>
         </div>
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-[#C6A66D]">Synthetic DEMO Fixtures ({demoRates.length})</h2>
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
-            {demoRates.map((r) => (
-              <div key={r.id} className="p-3.5 flex items-center justify-between text-xs">
-                <span className="font-tabular font-semibold text-[var(--text-primary)]">
-                  {r.id} ({r.mode})
-                </span>
-                <span className="font-tabular text-[#C6A66D]">{formatBDTMinor(r.price_minor, locale)}</span>
+        {errorMsg && <ErrorView message={errorMsg} />}
+        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
+
+        {editingRate && (
+          <form
+            onSubmit={handleSaveRate}
+            className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <p className="font-semibold text-sm text-[var(--text-primary)]">
+                Rate Governance: {editingRate.id} · {editingRate.name_en}
+              </p>
+              <button type="button" onClick={() => setEditingRate(null)} className="text-[var(--text-muted)]">
+                {t.common.cancel}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Release Status</label>
+                <select
+                  value={releaseStatus}
+                  onChange={(e) => setReleaseStatus(e.target.value as ReleaseStatus)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                >
+                  <option value="PRE_RELEASE">PRE_RELEASE</option>
+                  <option value="PILOT_GATE">PILOT_GATE</option>
+                  <option value="APPROVED">APPROVED</option>
+                </select>
               </div>
-            ))}
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">BDT Price (2 decimals)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  disabled={isNullPrice}
+                  value={priceMajor}
+                  onChange={(e) => setPriceMajor(e.target.value)}
+                  placeholder="e.g. 5000.00"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular disabled:opacity-50"
+                />
+              </div>
+              <div className="flex flex-col justify-end gap-2">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={isNullPrice}
+                    onChange={(e) => {
+                      setIsNullPrice(e.target.checked);
+                      if (e.target.checked) setActiveFlag(false);
+                    }}
+                  />
+                  <span>Keep price NULL (Quote/Draft)</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    disabled={isNullPrice}
+                    checked={activeFlag}
+                    onChange={(e) => setActiveFlag(e.target.checked)}
+                  />
+                  <span>Active for Checkout</span>
+                </label>
+              </div>
+            </div>
+
+            {activeFlag && (
+              <label className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
+                <input
+                  type="checkbox"
+                  checked={confirmApprove}
+                  onChange={(e) => setConfirmApprove(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Founder Confirmation: Activating {editingRate.id} at {priceMajor || '0.00'} BDT publishes a new immutable price version.
+                </span>
+              </label>
+            )}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+            >
+              {saving ? 'Saving...' : 'Save Rate Draft / Version'}
+            </button>
+          </form>
+        )}
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-[#C6A66D]">
+            {isDemoMode ? `Synthetic DEMO Fixtures (${approvedRates.length})` : `Approved Live Rates (${approvedRates.length})`}
+          </h2>
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
+            {approvedRates.length === 0 ? (
+              <p className="p-4 text-xs text-[var(--text-muted)]">No active public rates published yet.</p>
+            ) : (
+              approvedRates.map((r) => (
+                <div key={r.id} className="p-3.5 flex items-center justify-between text-xs">
+                  <span className="font-tabular font-semibold text-[var(--text-primary)]">
+                    {r.id} ({r.mode})
+                  </span>
+                  <span className="font-tabular text-[#C6A66D]">{formatBDTMinor(r.price_minor, locale)}</span>
+                </div>
+              ))
+            )}
           </div>
         </section>
 
         {catalog && (
           <section className="space-y-2">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Inactive Source Core Rates ({catalog.core_rate_options.length})
+              Canonical Core Rates ({catalog.core_rate_options.length})
             </h2>
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)] max-h-[420px] overflow-y-auto">
               {catalog.core_rate_options.map((r) => (
-                <div key={r.id} className="p-3 flex items-center justify-between text-xs">
+                <div key={r.id} className="p-3 flex items-center justify-between gap-3 text-xs">
                   <span>
                     <span className="font-tabular text-[#C6A66D] mr-2">{r.id}</span>
                     {r.name_en}
                   </span>
-                  <span className="font-tabular text-[var(--text-muted)]">
-                    {r.source_release_status} · {formatBDTMinor(r.price_minor, locale)}
-                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-tabular text-[var(--text-muted)]">
+                      {r.source_release_status} · {formatBDTMinor(r.price_minor, locale)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => beginEditRate(r)}
+                      className="rounded border border-[var(--border-hairline)] px-2 py-1 hover:border-[#C6A66D]"
+                    >
+                      Edit
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -131,13 +431,13 @@ export const AdminPricesPage: React.FC = () => {
 };
 
 export const AdminPlansPage: React.FC = () => {
-  const { catalog, demoPlans, locale, t } = useApp();
+  const { catalog, approvedPlans, locale, t } = useApp();
   return (
     <AdminLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.plans}</h1>
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
-          {[...demoPlans, ...(catalog?.managed_plan_tiers ?? [])].map((p) => (
+          {[...approvedPlans, ...(catalog?.managed_plan_tiers ?? [])].map((p) => (
             <div key={p.id} className="p-4 flex items-center justify-between text-xs">
               <div>
                 <p className="font-tabular text-[#C6A66D]">{p.id}</p>
@@ -156,10 +456,14 @@ export const AdminContentPage: React.FC = () => {
   const { repo, session, t } = useApp();
   const [settings, setSettings] = useState<ContentSettingsRecord | null>(null);
   const [saved, setSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
-      repo.getContentSettings().then((r) => r.data && setSettings(r.data));
+      repo.getContentSettings().then((r) => {
+        if (r.data) setSettings(r.data);
+        if (r.error) setErrorMsg(r.error.message);
+      });
     }
   }, [repo, session]);
 
@@ -167,18 +471,21 @@ export const AdminContentPage: React.FC = () => {
     <AdminLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.content}</h1>
+        {errorMsg && <ErrorView message={errorMsg} />}
         {!settings ? (
           <ConsoleSkeleton variant="form" />
         ) : (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await repo.adminSaveContent(settings);
-              setSaved(true);
+              setErrorMsg(null);
+              const res = await repo.adminSaveContent(settings);
+              if (res.error) setErrorMsg(res.error.message);
+              else setSaved(true);
             }}
             className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4 text-sm"
           >
-            {saved && <p className="text-xs text-emerald-400">Saved homepage content overrides in demo store.</p>}
+            {saved && <p className="text-xs text-emerald-400">Saved homepage content settings.</p>}
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Hero Headline (BN)</label>
               <input
@@ -216,10 +523,11 @@ export const AdminContentPage: React.FC = () => {
 };
 
 export const AdminSettingsPage: React.FC = () => {
-  const { repo, session, t } = useApp();
+  const { repo, session, t, isDemoMode } = useApp();
   const [methods, setMethods] = useState<PaymentMethodConfig[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
@@ -227,6 +535,7 @@ export const AdminSettingsPage: React.FC = () => {
       Promise.all([repo.listPaymentMethods(), repo.getContentSettings()]).then(([m, c]) => {
         if (m.data) setMethods(m.data);
         if (c.data) setContent(c.data);
+        if (m.error) setErrorMsg(m.error.message);
         setLoading(false);
       });
     } else {
@@ -238,6 +547,7 @@ export const AdminSettingsPage: React.FC = () => {
     <AdminLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.settings}</h1>
+        {errorMsg && <ErrorView message={errorMsg} />}
 
         {loading ? (
           <ConsoleSkeleton variant="form" />
@@ -245,7 +555,9 @@ export const AdminSettingsPage: React.FC = () => {
           <>
             <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
               <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                Demo Manual Payment Methods (No real wallets or API keys stored)
+                {isDemoMode
+                  ? 'Demo Manual Payment Methods (No real wallets or API keys stored)'
+                  : 'Manual Payment Methods Configuration'}
               </h2>
               <div className="space-y-2.5">
                 {methods.map((m) => (
@@ -258,8 +570,10 @@ export const AdminSettingsPage: React.FC = () => {
                       type="checkbox"
                       checked={m.enabled}
                       onChange={async (e) => {
+                        setErrorMsg(null);
                         const res = await repo.adminTogglePaymentMethod(m.id, e.target.checked);
-                        if (res.data) setMethods(res.data);
+                        if (res.error) setErrorMsg(res.error.message);
+                        else if (res.data) setMethods(res.data);
                       }}
                     />
                   </label>

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
+import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import { getAllowedNextOrderStates } from '../../domain/stateMachines';
 import type { OrderState } from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -11,17 +12,30 @@ import { EmptyView, ErrorView } from '../../components/ui/StateViews';
 import { AdminLayout } from './AdminLayout';
 
 export const AdminPaymentsPage: React.FC = () => {
-  const { repo, session, locale, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
+  const [verifiedAmountMap, setVerifiedAmountMap] = useState<Record<string, string>>({});
+  const [refundAmountMap, setRefundAmountMap] = useState<Record<string, string>>({});
+  const [refundReasonMap, setRefundReasonMap] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     const res = await repo.adminListQueues();
-    if (res.data) setQueues(res.data);
+    if (res.data) {
+      setQueues(res.data);
+      const nextAmounts: Record<string, string> = {};
+      const nextRefunds: Record<string, string> = {};
+      for (const pay of res.data.payments) {
+        nextAmounts[pay.id] = formatMinorToDecimalInput(pay.submitted_amount_minor);
+        nextRefunds[pay.id] = formatMinorToDecimalInput(pay.verified_amount_minor ?? pay.submitted_amount_minor);
+      }
+      setVerifiedAmountMap((prev) => ({ ...nextAmounts, ...prev }));
+      setRefundAmountMap((prev) => ({ ...nextRefunds, ...prev }));
+    }
     if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
   };
@@ -33,26 +47,73 @@ export const AdminPaymentsPage: React.FC = () => {
   const handleApprove = async (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
-    const note = noteMap[paymentId]?.trim() || 'Manual ledger check verified in Founder Demo Console.';
-    const res = await repo.adminApproveDemoPayment(paymentId, note);
+    const note = (noteMap[paymentId] ?? '').trim();
+    if (note.length < 5) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'অনুমোদনের জন্য কমপক্ষে ৫ অক্ষরের লেজার যাচাই নোট লিখুন।'
+          : 'Enter an explicit ledger verification note (at least 5 characters).',
+      );
+      return;
+    }
+    const parsed = parseDecimalBDTToMinor(verifiedAmountMap[paymentId] ?? '');
+    if (!parsed.ok) {
+      setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+      return;
+    }
+    const res = await repo.adminApprovePayment(paymentId, parsed.minor, note);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Approval failed.');
       return;
     }
-    setFeedback(`Verified payment ${paymentId} and issued receipt ${res.data.receipt.receipt_number}.`);
+    setFeedback(`Verified payment ${paymentId} (${formatBDTMinor(parsed.minor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`);
     await load();
   };
 
   const handleReject = async (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
-    const reason = noteMap[paymentId]?.trim() || 'Reference or amount mismatch in ledger review.';
-    const res = await repo.adminRejectDemoPayment(paymentId, reason);
+    const reason = (noteMap[paymentId] ?? '').trim();
+    if (reason.length < 5) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'প্রত্যাখ্যানের জন্য কমপক্ষে ৫ অক্ষরের কারণ লিখুন।'
+          : 'Enter an explicit rejection reason (at least 5 characters).',
+      );
+      return;
+    }
+    const res = await repo.adminRejectPayment(paymentId, reason);
     if (res.error) {
       setErrorMsg(res.error.message);
       return;
     }
     setFeedback(`Rejected payment ${paymentId}.`);
+    await load();
+  };
+
+  const handleRefund = async (paymentId: string) => {
+    setErrorMsg(null);
+    setFeedback(null);
+    const reason = (refundReasonMap[paymentId] ?? '').trim();
+    if (reason.length < 5) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'রিফান্ডের জন্য কমপক্ষে ৫ অক্ষরের কারণ লিখুন।'
+          : 'Enter an explicit refund reason (at least 5 characters).',
+      );
+      return;
+    }
+    const parsed = parseDecimalBDTToMinor(refundAmountMap[paymentId] ?? '');
+    if (!parsed.ok) {
+      setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+      return;
+    }
+    const res = await repo.adminRefundPayment(paymentId, parsed.minor, reason);
+    if (res.error) {
+      setErrorMsg(res.error.message);
+      return;
+    }
+    setFeedback(`Recorded refund of ${formatBDTMinor(parsed.minor, locale)} for payment ${paymentId}.`);
     await load();
   };
 
@@ -71,6 +132,7 @@ export const AdminPaymentsPage: React.FC = () => {
           <div className="space-y-4">
             {queues.payments.map((pay) => {
               const canReview = pay.status === 'SUBMITTED' || pay.status === 'UNDER_REVIEW';
+              const canRefund = pay.status === 'VERIFIED';
               return (
                 <div
                   key={pay.id}
@@ -107,18 +169,31 @@ export const AdminPaymentsPage: React.FC = () => {
                   )}
 
                   {pay.proof_file_name && (
-                    <p className="text-xs text-[var(--text-muted)]">Proof metadata: {pay.proof_file_name}</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Proof: {pay.proof_file_name} {pay.proof_object_key ? `(${pay.proof_object_key})` : ''}
+                    </p>
                   )}
 
                   {canReview ? (
                     <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2.5">
-                      <input
-                        type="text"
-                        value={noteMap[pay.id] ?? ''}
-                        onChange={(e) => setNoteMap({ ...noteMap, [pay.id]: e.target.value })}
-                        placeholder="Verification note or rejection reason..."
-                        className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs"
-                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={verifiedAmountMap[pay.id] ?? ''}
+                          onChange={(e) => setVerifiedAmountMap({ ...verifiedAmountMap, [pay.id]: e.target.value })}
+                          aria-label={`Verified BDT amount for ${pay.id}`}
+                          placeholder="Verified BDT (e.g. 5000.00)"
+                          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs font-tabular"
+                        />
+                        <input
+                          type="text"
+                          value={noteMap[pay.id] ?? ''}
+                          onChange={(e) => setNoteMap({ ...noteMap, [pay.id]: e.target.value })}
+                          placeholder="Mandatory ledger verification note or rejection reason..."
+                          className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs"
+                        />
+                      </div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -126,7 +201,15 @@ export const AdminPaymentsPage: React.FC = () => {
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{locale === 'bn' ? 'যাচাই ও রসিদ ইস্যু করুন' : 'Verify & Issue Demo Receipt'}</span>
+                          <span>
+                            {isDemoMode
+                              ? locale === 'bn'
+                                ? 'যাচাই ও ডেমো রসিদ ইস্যু করুন'
+                                : 'Verify & Issue Demo Receipt'
+                              : locale === 'bn'
+                                ? 'যাচাই ও রসিদ ইস্যু করুন'
+                                : 'Verify & Issue Receipt'}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -139,9 +222,38 @@ export const AdminPaymentsPage: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Reviewed: {pay.review_note} ({pay.reviewed_at_utc ? formatDhakaTime(pay.reviewed_at_utc, locale) : ''})
-                    </p>
+                    <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2.5">
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Reviewed: {pay.review_note} ({pay.reviewed_at_utc ? formatDhakaTime(pay.reviewed_at_utc, locale) : ''})
+                      </p>
+                      {canRefund && (
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={refundAmountMap[pay.id] ?? ''}
+                            onChange={(e) => setRefundAmountMap({ ...refundAmountMap, [pay.id]: e.target.value })}
+                            aria-label={`Refund amount BDT for ${pay.id}`}
+                            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                          />
+                          <input
+                            type="text"
+                            value={refundReasonMap[pay.id] ?? ''}
+                            onChange={(e) => setRefundReasonMap({ ...refundReasonMap, [pay.id]: e.target.value })}
+                            placeholder="Refund reason (min 5 chars)..."
+                            className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRefund(pay.id)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/10"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{locale === 'bn' ? 'রিফান্ড রেকর্ড' : 'Record Refund'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -159,11 +271,13 @@ export const AdminOrdersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [offerMajor, setOfferMajor] = useState<Record<string, string>>({});
+  const [offerExpiryDays, setOfferExpiryDays] = useState<Record<string, string>>({});
 
   const load = async () => {
     setLoading(true);
     const res = await repo.adminListQueues();
     if (res.data) setQueues(res.data);
+    if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
   };
 
@@ -246,20 +360,43 @@ export const AdminOrdersPage: React.FC = () => {
                   </div>
                   <p className="text-sm text-[var(--text-primary)]">{qt.brief_notes}</p>
                   {qt.state === 'REQUESTED' && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={offerMajor[qt.id] ?? '5000.00'}
+                        onChange={(e) => setOfferMajor({ ...offerMajor, [qt.id]: e.target.value })}
+                        aria-label={`Offer amount BDT for ${qt.quote_code}`}
+                        className="w-32 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                      />
                       <input
                         type="number"
                         min={1}
-                        value={offerMajor[qt.id] ?? '5000'}
-                        onChange={(e) => setOfferMajor({ ...offerMajor, [qt.id]: e.target.value })}
-                        className="w-32 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                        max={90}
+                        value={offerExpiryDays[qt.id] ?? '14'}
+                        onChange={(e) => setOfferExpiryDays({ ...offerExpiryDays, [qt.id]: e.target.value })}
+                        aria-label={`Expiry days for ${qt.quote_code}`}
+                        className="w-20 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs font-tabular"
                       />
+                      <span className="text-[11px] text-[var(--text-muted)]">days</span>
                       <button
                         type="button"
                         onClick={async () => {
-                          const major = Math.max(100, Number(offerMajor[qt.id]) || 5000);
-                          await repo.adminOfferQuote(qt.id, Math.round(major * 100), 'Founder scoped demo offer.');
-                          await load();
+                          setErrorMsg(null);
+                          const parsed = parseDecimalBDTToMinor(offerMajor[qt.id] ?? '5000.00');
+                          if (!parsed.ok) {
+                            setErrorMsg(locale === 'bn' ? parsed.errorBn : parsed.error);
+                            return;
+                          }
+                          const days = Math.max(1, Math.min(90, Math.floor(Number(offerExpiryDays[qt.id] ?? '14') || 14)));
+                          const res = await repo.adminOfferQuote(
+                            qt.id,
+                            parsed.minor,
+                            'Founder scoped quote offer.',
+                            days,
+                          );
+                          if (res.error) setErrorMsg(res.error.message);
+                          else await load();
                         }}
                         className="rounded-lg bg-[#2459E0] px-4 py-1.5 text-xs font-medium text-white"
                       >
@@ -278,12 +415,14 @@ export const AdminOrdersPage: React.FC = () => {
 };
 
 export const AdminDeliveriesPage: React.FC = () => {
-  const { repo, session, t } = useApp();
+  const { repo, session, locale, t, isDemoMode } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState('');
-  const [versionLabel, setVersionLabel] = useState('v1.1-demo');
+  const [versionLabel, setVersionLabel] = useState('v1.1');
+  const [deliveryFile, setDeliveryFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState('deliverable-package-v1.1.zip');
   const [notes, setNotes] = useState('Reviewed and ready for client inspection.');
+  const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -295,22 +434,48 @@ export const AdminDeliveriesPage: React.FC = () => {
         setSelectedOrderId(res.data.orders[0].id);
       }
     }
+    if (res.error) setErrorMsg(res.error.message);
   };
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') load();
   }, [session]);
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setErrorMsg(null);
+    const f = e.target.files?.[0] ?? null;
+    if (!f) {
+      setDeliveryFile(null);
+      return;
+    }
+    const validation = validatePrivateUploadFile(f, 'DELIVERY');
+    if (!validation.ok) {
+      setDeliveryFile(null);
+      setErrorMsg(locale === 'bn' ? validation.errorBn : validation.error);
+      e.target.value = '';
+      return;
+    }
+    setDeliveryFile(f);
+    setFileName(validation.safeFileName);
+  };
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setMsg(null);
-    const res = await repo.adminPublishDemoDelivery(selectedOrderId, versionLabel, fileName, notes);
-    if (res.error) {
-      setErrorMsg(res.error.message);
+    if (!isDemoMode && !deliveryFile) {
+      setErrorMsg('Please attach a valid deliverable file (.zip, .pdf, .png, .jpg, .webp, .txt).');
       return;
     }
-    setMsg(`Published ${versionLabel} to order ${selectedOrderId}.`);
+    setUploading(true);
+    const res = await repo.adminPublishDelivery(selectedOrderId, versionLabel, deliveryFile, fileName, notes);
+    setUploading(false);
+    if (res.error) {
+      setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+      return;
+    }
+    setDeliveryFile(null);
+    setMsg(`Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`);
     await load();
   };
 
@@ -354,14 +519,24 @@ export const AdminDeliveriesPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">Sample Package Filename</label>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                  Deliverable File (.zip, .pdf, .png, .jpg, .webp, .txt)
+                </label>
                 <input
-                  type="text"
-                  required
-                  value={fileName}
-                  onChange={(e) => setFileName(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                  type="file"
+                  accept=".zip,.pdf,.png,.jpg,.jpeg,.webp,.txt"
+                  onChange={handleFileChange}
+                  className="w-full text-xs text-[var(--text-secondary)]"
                 />
+                {isDemoMode && (
+                  <input
+                    type="text"
+                    required
+                    value={fileName}
+                    onChange={(e) => setFileName(e.target.value)}
+                    className="mt-2 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                  />
+                )}
               </div>
             </div>
             <div>
@@ -373,8 +548,12 @@ export const AdminDeliveriesPage: React.FC = () => {
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
               />
             </div>
-            <button type="submit" className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white">
-              Publish Delivery Version
+            <button
+              type="submit"
+              disabled={uploading}
+              className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {uploading ? 'Uploading & Publishing...' : 'Publish Delivery Version'}
             </button>
           </form>
         )}
@@ -391,6 +570,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
   const load = async () => {
     const res = await repo.adminListQueues();
     if (res.data) setQueues(res.data);
+    if (res.error) setErrorMsg(res.error.message);
   };
 
   useEffect(() => {
@@ -424,7 +604,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
                   type="button"
                   onClick={async () => {
                     setErrorMsg(null);
-                    const res = await repo.adminActivateDemoPlan(sub.id);
+                    const res = await repo.adminActivatePlan(sub.id);
                     if (res.error) setErrorMsg(res.error.message);
                     else await load();
                   }}

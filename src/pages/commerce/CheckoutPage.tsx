@@ -5,21 +5,35 @@ import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
-import { ErrorView } from '../../components/ui/StateViews';
+import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, session, repo, locale, t, clearCart, isOnline } = useApp();
+  const { cart, cartCalc, session, repo, locale, t, clearCart, isOnline, isDemoMode } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
+  const [contentLoading, setContentLoading] = useState(true);
+  const [contentError, setContentError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    setContentLoading(true);
+    setContentError(null);
     repo.getContentSettings().then((res) => {
-      if (res.data) setContent(res.data);
+      if (!active) return;
+      if (res.error || !res.data) {
+        setContentError(res.error?.message ?? 'Could not load active policy version.');
+      } else {
+        setContent(res.data);
+      }
+      setContentLoading(false);
     });
+    return () => {
+      active = false;
+    };
   }, [repo]);
 
   if (!session) {
@@ -52,9 +66,39 @@ export const CheckoutPage: React.FC = () => {
     );
   }
 
+  if (contentLoading) {
+    return <LoadingView />;
+  }
+
+  if (!content && !isDemoMode) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <ErrorView
+          code="NOT_CONFIGURED"
+          message={contentError ?? 'Active universal policy version is required before checkout.'}
+        />
+      </div>
+    );
+  }
+
+  const activePolicyVersion = content?.universal_policy_version ?? (isDemoMode ? 'MSIT-POLICY-DEMO-v1' : '');
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!activePolicyVersion) {
+      setErrorMsg('Active policy version could not be verified.');
+      return;
+    }
+    const cleanBrief = briefSummary.trim() || (isDemoMode ? 'Demo checkout order snapshot.' : '');
+    if (cleanBrief.length < 5) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'অনুগ্রহ করে অন্তত ৫ অক্ষরের প্রজেক্ট সংক্ষিপ্ত বিবরণ লিখুন।'
+          : 'Please provide a project brief of at least 5 characters.',
+      );
+      return;
+    }
     if (!policyAccepted) {
       setErrorMsg(
         locale === 'bn'
@@ -66,9 +110,10 @@ export const CheckoutPage: React.FC = () => {
     setSubmitting(true);
     const res = await repo.createOrder({
       items: cart,
-      brief_summary: briefSummary.trim() || 'Demo checkout order snapshot.',
+      brief_summary: cleanBrief,
       policy_accepted: policyAccepted,
-      policy_version: content?.universal_policy_version ?? 'MSIT-POLICY-DEMO-v1',
+      policy_version: activePolicyVersion,
+      idempotency_key: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     });
     setSubmitting(false);
     if (res.error || !res.data) {
@@ -84,7 +129,7 @@ export const CheckoutPage: React.FC = () => {
       <div className="space-y-2">
         <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.checkout.title}</h1>
         <p className="text-xs font-tabular text-[#C6A66D]">
-          {session.display_name} · {content?.universal_policy_version ?? 'MSIT-POLICY-DEMO-v1'}
+          {session.display_name} · {activePolicyVersion}
         </p>
       </div>
 
@@ -122,6 +167,7 @@ export const CheckoutPage: React.FC = () => {
             <textarea
               id="checkout-brief"
               rows={3}
+              required={!isDemoMode}
               value={briefSummary}
               onChange={(e) => setBriefSummary(e.target.value)}
               placeholder={t.checkout.briefPlaceholder}
@@ -132,7 +178,7 @@ export const CheckoutPage: React.FC = () => {
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 text-xs text-[var(--text-secondary)] space-y-1.5">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
               <ShieldCheck className="w-4 h-4 text-[#C6A66D]" />
-              <span>{content?.universal_policy_version ?? 'MSIT-POLICY-DEMO-v1'}</span>
+              <span>{activePolicyVersion}</span>
             </div>
             <p>{locale === 'bn' ? content?.universal_policy_summary_bn : content?.universal_policy_summary_en}</p>
           </div>

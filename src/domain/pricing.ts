@@ -16,14 +16,15 @@ export function toBengaliDigits(value: string): string {
 
 /**
  * Formats integer poisha (minor units) into BDT string.
- * 1 BDT = 100 poisha. Uses explicit integer rounding.
+ * 1 BDT = 100 poisha. Never rounds poisha away.
  */
 export function formatBDTMinor(minorUnits: number | null, locale: Locale): string {
   if (minorUnits === null || !Number.isFinite(minorUnits)) {
     return locale === 'bn' ? 'দর অনুমোদনাধীন' : 'Pending approval';
   }
-  const major = Math.round(minorUnits) / 100;
-  const hasFraction = Math.round(minorUnits) % 100 !== 0;
+  const cleanMinor = Math.trunc(minorUnits);
+  const major = cleanMinor / 100;
+  const hasFraction = Math.abs(cleanMinor % 100) !== 0;
   const formatted = major.toLocaleString('en-US', {
     minimumFractionDigits: hasFraction ? 2 : 0,
     maximumFractionDigits: 2,
@@ -57,15 +58,13 @@ export function isInstantCheckoutMode(rate: RateOptionDTO): boolean {
 }
 
 export function computeBillableQty(requestedQty: number, includedQty = 0): number {
-  if (!Number.isFinite(requestedQty) || requestedQty < 0) {
+  if (!Number.isFinite(requestedQty) || requestedQty < 0 || !Number.isInteger(requestedQty)) {
     throw new Error('INVALID_QUANTITY');
   }
-  if (!Number.isFinite(includedQty) || includedQty < 0) {
+  if (!Number.isFinite(includedQty) || includedQty < 0 || !Number.isInteger(includedQty)) {
     throw new Error('INVALID_INCLUDED_QUANTITY');
   }
-  const cleanReq = Math.floor(requestedQty);
-  const cleanInc = Math.floor(includedQty);
-  return Math.max(0, cleanReq - cleanInc);
+  return Math.max(0, requestedQty - includedQty);
 }
 
 export function applyDiscountMinor(amountMinor: number, discountPercent = 0): { serviceAmountMinor: number; discountMinor: number } {
@@ -84,21 +83,37 @@ export interface CatalogLookup {
   addonsById: Map<string, AddonDTO>;
 }
 
+export interface PricingOptions {
+  /**
+   * When true (default in checkout/order creation), strips client-supplied
+   * discount_percent, external_cost_minor, tax_minor, parent_id, and scope_key
+   * overrides and reconstructs authoritative values strictly from canonical catalog rules.
+   */
+  authoritative?: boolean;
+}
+
 /**
  * Pure deterministic cart/quote pricing engine.
  * Enforces:
- * - Integer minor units (poisha)
+ * - Integer minor units (poisha) with safe integer bounds
  * - Unapproved/null prices blocked from instant checkout
  * - from/quote/linked/pass_through require quote
- * - Compatible add-on enforcement
+ * - Compatible add-on enforcement derived from canonical rate.parent_id
+ * - Duplicate rate line & duplicate add-on per line detection
  * - K01 <-> W03-LAUNCHSITE alias duplicate guard
  * - Scope key duplicate guard
- * - Stale price version detection
+ * - Base + Add-on stale price version & price_minor detection
  */
-export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLookup): CartCalculationResult {
+export function calculateCartPricing(
+  items: CartItemInput[],
+  lookup: CatalogLookup,
+  options: PricingOptions = {},
+): CartCalculationResult {
+  const authoritative = options.authoritative ?? false;
   const lines: PricedLineBreakdown[] = [];
   const errors: ApiError[] = [];
   const seenScopeKeys = new Set<string>();
+  const seenRateIds = new Set<string>();
   let hasLaunchSiteW03 = false;
   let hasLaunchSiteK01 = false;
 
@@ -122,14 +137,40 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
       continue;
     }
 
-    if (!Number.isFinite(item.requested_qty) || item.requested_qty <= 0 || item.requested_qty > 10000) {
+    if (
+      !Number.isFinite(item.requested_qty) ||
+      !Number.isInteger(item.requested_qty) ||
+      item.requested_qty <= 0 ||
+      item.requested_qty > 10000
+    ) {
       errors.push({
         code: 'VALIDATION',
-        message: `Invalid quantity (${item.requested_qty}) for ${rate.id}. Must be between 1 and 10,000.`,
-        messageBn: `${rate.id}-এর জন্য পরিমাণ (${item.requested_qty}) সঠিক নয়। ১ থেকে ১০,০০০-এর মধ্যে হতে হবে।`,
+        message: `Invalid quantity (${item.requested_qty}) for ${rate.id}. Must be an integer between 1 and 10,000.`,
+        messageBn: `${rate.id}-এর জন্য পরিমাণ (${item.requested_qty}) সঠিক নয়। ১ থেকে ১০,০০০-এর মধ্যে পূর্ণসংখ্যা হতে হবে।`,
       });
       canInstantCheckout = false;
       continue;
+    }
+
+    if (seenRateIds.has(rate.id)) {
+      errors.push({
+        code: 'CONFLICT',
+        message: `Duplicate rate line "${rate.id}" detected. Adjust quantity instead of duplicating the item.`,
+        messageBn: `একই রেট "${rate.id}" একাধিকবার যোগ করা হয়েছে। অনুগ্রহ করে পরিমাণ পরিবর্তন করুন।`,
+      });
+      canInstantCheckout = false;
+    }
+    seenRateIds.add(rate.id);
+
+    // Reject forged parent_id mismatch
+    const canonicalParentId = rate.parent_id;
+    if (item.parent_id && item.parent_id !== canonicalParentId) {
+      errors.push({
+        code: 'VALIDATION',
+        message: `Parent mismatch for ${rate.id}: expected ${canonicalParentId}, got ${item.parent_id}.`,
+        messageBn: `${rate.id}-এর মূল সেবা কোড সঠিক নয়।`,
+      });
+      canInstantCheckout = false;
     }
 
     // K01 and W03-LAUNCHSITE duplicate alias guard
@@ -160,7 +201,8 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
       seenScopeKeys.add(item.scope_key);
     }
 
-    const discountPct = item.discount_percent ?? 0;
+    // In authoritative mode, reject/ignore any client-supplied discount, external cost, or tax overrides
+    const discountPct = authoritative ? 0 : (item.discount_percent ?? 0);
     if (!Number.isFinite(discountPct) || discountPct < 0 || discountPct > 100) {
       errors.push({
         code: 'VALIDATION',
@@ -171,10 +213,32 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
       continue;
     }
 
+    const rawExternal = authoritative ? 0 : (item.external_cost_minor ?? 0);
+    const rawTax = authoritative ? 0 : (item.tax_minor ?? 0);
+    if (rawExternal < 0 || rawTax < 0 || !Number.isFinite(rawExternal) || !Number.isFinite(rawTax)) {
+      errors.push({
+        code: 'VALIDATION',
+        message: 'External cost and tax cannot be negative or non-finite.',
+        messageBn: 'বাহ্যিক খরচ বা কর ঋণাত্মক হতে পারবে না।',
+      });
+      canInstantCheckout = false;
+      continue;
+    }
+
+    if (authoritative && ((item.discount_percent ?? 0) > 0 || (item.external_cost_minor ?? 0) > 0 || (item.tax_minor ?? 0) > 0)) {
+      errors.push({
+        code: 'VALIDATION',
+        message: 'Client-supplied discount, tax, or external cost overrides are not accepted for authoritative checkout.',
+        messageBn: 'ক্লায়েন্ট-প্রদত্ত ছাড় বা কর পরিবর্তন অনুমোদিত নয়।',
+      });
+      canInstantCheckout = false;
+      continue;
+    }
+
     const includedQty = rate.included_qty ?? 0;
     const billableQty = computeBillableQty(item.requested_qty, includedQty);
-    const externalCostMinor = Math.max(0, Math.round(item.external_cost_minor ?? 0));
-    const taxMinor = Math.max(0, Math.round(item.tax_minor ?? 0));
+    const externalCostMinor = Math.round(rawExternal);
+    const taxMinor = Math.round(rawTax);
 
     const stalePrice =
       item.snapshot_price_version !== rate.price_version ||
@@ -221,7 +285,23 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
     let lineTotalMinor: number | null = null;
 
     if (rate.price_minor !== null) {
+      if (!Number.isSafeInteger(rate.price_minor) || rate.price_minor < 0) {
+        errors.push({
+          code: 'VALIDATION',
+          message: `Invalid rate price_minor for ${rate.id}.`,
+        });
+        canInstantCheckout = false;
+        continue;
+      }
       const grossMinor = rate.price_minor * billableQty;
+      if (!Number.isSafeInteger(grossMinor)) {
+        errors.push({
+          code: 'VALIDATION',
+          message: `Price calculation overflow for ${rate.id}.`,
+        });
+        canInstantCheckout = false;
+        continue;
+      }
       const discounted = applyDiscountMinor(grossMinor, discountPct);
       serviceAmountMinor = discounted.serviceAmountMinor;
       discountMinor = discounted.discountMinor;
@@ -242,7 +322,7 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
       name_en: rate.name_en,
       mode: rate.mode,
       unit: rate.unit,
-      requested_qty: Math.floor(item.requested_qty),
+      requested_qty: item.requested_qty,
       included_qty: includedQty,
       billable_qty: billableQty,
       unit_price_minor: rate.price_minor,
@@ -259,7 +339,8 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
       warnings,
     });
 
-    // Validate add-ons for parent compatibility
+    // Validate add-ons for canonical parent compatibility + duplication + staleness
+    const seenAddonsOnLine = new Set<string>();
     for (const addonSel of item.addons) {
       const addon = lookup.addonsById.get(addonSel.addon_id);
       if (!addon) {
@@ -272,17 +353,33 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
         continue;
       }
 
-      if (!addon.compatible_parent_ids.includes(item.parent_id)) {
+      if (seenAddonsOnLine.has(addon.id)) {
+        errors.push({
+          code: 'CONFLICT',
+          message: `Duplicate add-on ${addon.id} on item ${rate.id}.`,
+          messageBn: `একই অ্যাড-অন ${addon.id} দুবার যোগ করা হয়েছে।`,
+        });
+        canInstantCheckout = false;
+        continue;
+      }
+      seenAddonsOnLine.add(addon.id);
+
+      if (!addon.compatible_parent_ids.includes(canonicalParentId)) {
         errors.push({
           code: 'INCOMPATIBLE_ADDON',
-          message: `Add-on ${addon.id} (${addon.name_en}) is not compatible with service ${item.parent_id}.`,
-          messageBn: `অ্যাড-অন ${addon.id} (${addon.name_en}) সেবা ${item.parent_id}-এর সাথে সামঞ্জস্যপূর্ণ নয়।`,
+          message: `Add-on ${addon.id} (${addon.name_en}) is not compatible with service ${canonicalParentId}.`,
+          messageBn: `অ্যাড-অন ${addon.id} (${addon.name_en}) সেবা ${canonicalParentId}-এর সাথে সামঞ্জস্যপূর্ণ নয়।`,
         });
         canInstantCheckout = false;
         continue;
       }
 
-      if (!Number.isFinite(addonSel.requested_qty) || addonSel.requested_qty <= 0 || addonSel.requested_qty > 1000) {
+      if (
+        !Number.isFinite(addonSel.requested_qty) ||
+        !Number.isInteger(addonSel.requested_qty) ||
+        addonSel.requested_qty <= 0 ||
+        addonSel.requested_qty > 1000
+      ) {
         errors.push({
           code: 'VALIDATION',
           message: `Invalid add-on quantity for ${addon.id}.`,
@@ -290,6 +387,18 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
         });
         canInstantCheckout = false;
         continue;
+      }
+
+      const addonStale =
+        (addonSel.snapshot_price_version !== undefined && addonSel.snapshot_price_version !== addon.price_version) ||
+        (addonSel.snapshot_unit_price_minor !== undefined && addonSel.snapshot_unit_price_minor !== addon.price_minor);
+      if (addonStale) {
+        hasStalePrices = true;
+        errors.push({
+          code: 'PRICE_CHANGED',
+          message: `Add-on ${addon.id} price/version changed since added to cart. Refresh snapshot before checkout.`,
+          messageBn: `অ্যাড-অন ${addon.id}-এর দর পরিবর্তিত হয়েছে। অনুগ্রহ করে রিফ্রেশ করুন।`,
+        });
       }
 
       const addonBillable = computeBillableQty(addonSel.requested_qty, addon.included_qty ?? 0);
@@ -308,6 +417,11 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
 
       const addonTotalMinor = addon.price_minor !== null ? addon.price_minor * addonBillable : null;
       if (addonTotalMinor !== null) {
+        if (!Number.isSafeInteger(addonTotalMinor)) {
+          errors.push({ code: 'VALIDATION', message: `Add-on calculation overflow for ${addon.id}.` });
+          canInstantCheckout = false;
+          continue;
+        }
         if (addon.is_recurring || addon.billing_period === 'month') {
           recurringMonthlyTotalMinor += addonTotalMinor;
         } else {
@@ -320,7 +434,7 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
         name_en: `+ ${addon.name_en}`,
         mode: addon.mode,
         unit: addon.unit,
-        requested_qty: Math.floor(addonSel.requested_qty),
+        requested_qty: addonSel.requested_qty,
         included_qty: addon.included_qty ?? 0,
         billable_qty: addonBillable,
         unit_price_minor: addon.price_minor,
@@ -330,13 +444,23 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
         tax_minor: 0,
         line_total_minor: addonTotalMinor,
         is_recurring: Boolean(addon.is_recurring || addon.billing_period === 'month'),
-        instant_checkout_eligible: addonInstant && !addonRequiresQuote,
+        instant_checkout_eligible: addonInstant && !addonRequiresQuote && !addonStale,
         requires_quote: addonRequiresQuote,
         price_version: addon.price_version,
-        stale_price_detected: false,
+        stale_price_detected: addonStale,
         warnings: addonRequiresQuote ? [`Add-on ${addon.id} requires quote confirmation.`] : [],
       });
     }
+  }
+
+  const grandInitialPayable = oneTimeTotalMinor + recurringMonthlyTotalMinor;
+  if (items.length > 0 && grandInitialPayable <= 0 && !requiresQuote) {
+    canInstantCheckout = false;
+    errors.push({
+      code: 'VALIDATION',
+      message: 'Zero-payable orders require quote or founder confirmation.',
+      messageBn: 'শূন্য টাকার অর্ডারের জন্য ফাউন্ডার অনুমোদন বা কোটেশন প্রয়োজন।',
+    });
   }
 
   if (hasStalePrices || errors.length > 0) {
@@ -349,10 +473,14 @@ export function calculateCartPricing(items: CartItemInput[], lookup: CatalogLook
     recurring_monthly_total_minor: recurringMonthlyTotalMinor,
     external_costs_total_minor: externalCostsTotalMinor,
     tax_total_minor: taxTotalMinor,
-    grand_initial_payable_minor: oneTimeTotalMinor + recurringMonthlyTotalMinor,
+    grand_initial_payable_minor: grandInitialPayable,
     can_instant_checkout: canInstantCheckout,
     requires_quote: requiresQuote,
     has_stale_prices: hasStalePrices,
     errors,
   };
+}
+
+export function calculateAuthoritativePricing(items: CartItemInput[], lookup: CatalogLookup): CartCalculationResult {
+  return calculateCartPricing(items, lookup, { authoritative: true });
 }

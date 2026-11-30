@@ -1,0 +1,40 @@
+name: MeticulouSaaS IT CI
+
+on:
+  push:
+    branches: ['main', 'feat/**']
+  pull_request:
+    branches: ['main']
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies (frozen bun lock or npm ci fallback)
+        run: bun install --frozen-lockfile || npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Domain & repository unit tests
+        run: npm test
+
+      - name: Production build (fail-closed mode, VITE_DEMO_MODE=false)
+        env:
+          VITE_DEMO_MODE: 'false'
+        run: npm run build
+
+      - name: Verify emblem hash, asset isolation, and bundle security
+        env:
+          VITE_DEMO_MODE: 'false'
+        run: npm run verify:assets
