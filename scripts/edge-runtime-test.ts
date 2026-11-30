@@ -360,6 +360,22 @@ async function main(): Promise<void> {
     });
     assert.equal(qrHeaderOnly.status, 422, `Header-only PNG must be rejected (422), got ${qrHeaderOnly.status}`);
 
+    // A complete-looking PNG with corrupt compressed pixels must not enter the trusted registry.
+    const corruptKey = `payment-qr/bkash-${runId}-corrupt.png`;
+    uploadedKeys.push(corruptKey);
+    const corruptPng = Buffer.from(TINY_PNG);
+    const idatOffset = corruptPng.indexOf(Buffer.from('IDAT'));
+    assert.ok(idatOffset > 0, 'PNG fixture must contain IDAT');
+    corruptPng[idatOffset + 4] = 0;
+    corruptPng[idatOffset + 5] = 0;
+    await adminClient.storage.from('msit-private').upload(corruptKey, corruptPng, { contentType: 'image/png' });
+    const corruptResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: corruptKey },
+    });
+    assert.equal(corruptResponse.status, 422, 'Corrupt PNG pixel stream must be rejected');
+
     // 4) Wrong method association -> 400
     const qrWrongMethod = await callEdge('validate-payment-qr', {
       origin: ALLOWED_ORIGIN,

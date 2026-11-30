@@ -84,7 +84,7 @@ function readUint32LE(bytes: Uint8Array, offset: number): number {
   return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 }
 
-function validatePng(bytes: Uint8Array): ValidatedImageMeta | null {
+async function validatePng(bytes: Uint8Array): Promise<ValidatedImageMeta | null> {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (bytes.length < 33) return null;
   for (let i = 0; i < 8; i++) {
@@ -96,6 +96,10 @@ function validatePng(bytes: Uint8Array): ValidatedImageMeta | null {
   let hasIhdr = false;
   let hasIdat = false;
   let hasIend = false;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idat: Uint8Array[] = [];
 
   while (offset + 12 <= bytes.length) {
     const chunkLen = readUint32BE(bytes, offset);
@@ -108,10 +112,14 @@ function validatePng(bytes: Uint8Array): ValidatedImageMeta | null {
       if (hasIhdr || chunkLen !== 13) return null;
       width = readUint32BE(bytes, dataStart);
       height = readUint32BE(bytes, dataStart + 4);
+      bitDepth = bytes[dataStart + 8];
+      colorType = bytes[dataStart + 9];
+      interlace = bytes[dataStart + 12];
       hasIhdr = true;
     } else if (type === 'IDAT') {
       if (!hasIhdr || chunkLen === 0) return null;
       hasIdat = true;
+      idat.push(bytes.subarray(dataStart, dataStart + chunkLen));
     } else if (type === 'IEND') {
       if (chunkLen !== 0) return null;
       hasIend = true;
@@ -120,8 +128,34 @@ function validatePng(bytes: Uint8Array): ValidatedImageMeta | null {
     offset = nextOffset;
   }
 
-  if (!hasIhdr || !hasIdat || !hasIend) return null;
+  if (!hasIhdr || !hasIdat || !hasIend || interlace !== 0) return null;
   if (width <= 0 || height <= 0 || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) return null;
+  const channels = new Map([[0, 1], [2, 3], [3, 1], [4, 2], [6, 4]]).get(colorType);
+  if (!channels || ![1, 2, 4, 8, 16].includes(bitDepth)) return null;
+  const expected = (Math.ceil(width * channels * bitDepth / 8) + 1) * height;
+  if (expected > 64 * 1024 * 1024) return null;
+  const compressed = new Uint8Array(idat.reduce((sum, part) => sum + part.length, 0));
+  let position = 0;
+  for (const part of idat) {
+    compressed.set(part, position);
+    position += part.length;
+  }
+  try {
+    const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+    let decoded = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      decoded += value.length;
+      if (decoded > expected) {
+        await reader.cancel();
+        return null;
+      }
+    }
+    if (decoded !== expected) return null;
+  } catch {
+    return null;
+  }
   return { mimeType: 'image/png', width, height };
 }
 
@@ -218,8 +252,9 @@ function validateWebp(bytes: Uint8Array): ValidatedImageMeta | null {
   return { mimeType: 'image/webp', width, height };
 }
 
-function validateImageBytes(bytes: Uint8Array): ValidatedImageMeta | null {
-  return validatePng(bytes) ?? validateJpeg(bytes) ?? validateWebp(bytes);
+async function validateImageBytes(bytes: Uint8Array): Promise<ValidatedImageMeta | null> {
+  if (bytes[0] === 0x89) return validatePng(bytes);
+  return validateJpeg(bytes) ?? validateWebp(bytes);
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -335,7 +370,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const meta = validateImageBytes(bytes);
+  const meta = await validateImageBytes(bytes);
   if (!meta) {
     return new Response(
       JSON.stringify({ error: 'VALIDATION: Uploaded file is not a complete valid PNG, JPEG, or WEBP image.' }),
