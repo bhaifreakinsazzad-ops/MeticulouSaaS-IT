@@ -783,14 +783,16 @@ async function runModeC(): Promise<void> {
       const url = evalJson<{ path: string }>('return { path: window.location.pathname };').path;
       return url === '/checkout' ? url : null;
     }, 12000, 'Customer A returns to checkout with guest cart');
-    const guestContinuity = evalJson<{ guest: string | null; account: string | null }>(`
-      return {
-        guest: localStorage.getItem('msit_guest_cart_v1'),
-        account: localStorage.getItem(${JSON.stringify(`msit_cart_v1:${custA.userId}`)}),
-      };
-    `);
+    const guestContinuity = await waitFor(() => {
+      const state = evalJson<{ guest: string | null; account: string | null }>(`
+        return {
+          guest: localStorage.getItem('msit_guest_cart_v1'),
+          account: localStorage.getItem(${JSON.stringify(`msit_cart_v1:${custA.userId}`)}),
+        };
+      `);
+      return state.account?.includes(fixedRateId) ? state : null;
+    }, 10000, 'Guest cart reconciliation into the authenticated account cart');
     assert.ok(!guestContinuity.guest || guestContinuity.guest === '[]', 'Guest cart must be consumed after authentication');
-    assert.ok(guestContinuity.account?.includes(fixedRateId), 'Authenticated account cart must retain the guest service');
 
     const uiBrief = `Visible checkout ${runId}`;
     await waitFor(
