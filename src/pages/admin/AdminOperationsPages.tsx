@@ -697,9 +697,26 @@ export const AdminDeliveriesPage: React.FC = () => {
   const [qaChecks, setQaChecks] = useState<FounderQaCheckState>(() => createInitialQaState());
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [pendingPublish, setPendingPublish] = useState<{
+    orderId: string;
+    versionLabel: string;
+    file: File | null;
+    fileName: string;
+    notes: string;
+    contextKey: string;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const deliveryContextKey = `${session?.user_id ?? ''}|${selectedOrderId}|${versionLabel.trim()}|${deliveryFile ? `${deliveryFile.name}:${deliveryFile.size}:${deliveryFile.lastModified}` : fileName.trim()}|${notes.trim()}`;
+
+  useEffect(() => {
+    setQaChecks(createInitialQaState());
+    setConfirmPublish(false);
+    setConfirmDialogOpen(false);
+    setPendingPublish(null);
+  }, [deliveryContextKey]);
 
   const load = async () => {
     const res = await repo.adminListQueues();
@@ -738,29 +755,74 @@ export const AdminDeliveriesPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     setMsg(null);
+    if (!selectedOrderId) {
+      setErrorMsg(locale === 'bn' ? 'একটি অর্ডার নির্বাচন করুন।' : 'Select a target order.');
+      return;
+    }
+    if (!allQaItemsConfirmed(qaChecks)) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'প্রকাশের আগে ফাউন্ডার ডেলিভারি QA চেকলিস্টের সব আইটেম নিশ্চিত করুন।'
+          : 'Confirm every item in the Founder Delivery QA checklist before publishing.',
+      );
+      return;
+    }
     if (!confirmPublish) {
-      setErrorMsg('Confirm delivery publication checkbox before notifying the customer.');
+      setErrorMsg(
+        locale === 'bn'
+          ? 'গ্রাহককে জানানোর আগে ডেলিভারি প্রকাশনা নিশ্চিত করুন।'
+          : 'Confirm delivery publication checkbox before notifying the customer.',
+      );
       return;
     }
     if (!isDemoMode && !deliveryFile) {
-      setErrorMsg('Please attach a valid deliverable file (.zip, .pdf, .png, .jpg, .webp, .txt).');
+      setErrorMsg(
+        locale === 'bn'
+          ? 'একটি বৈধ ডেলিভারি ফাইল সংযুক্ত করুন (.zip, .pdf, .png, .jpg, .webp, .txt)।'
+          : 'Please attach a valid deliverable file (.zip, .pdf, .png, .jpg, .webp, .txt).',
+      );
       return;
     }
+    setPendingPublish({
+      orderId: selectedOrderId,
+      versionLabel: versionLabel.trim(),
+      file: deliveryFile,
+      fileName: fileName.trim(),
+      notes: notes.trim(),
+      contextKey: deliveryContextKey,
+    });
     setConfirmDialogOpen(true);
   };
 
   const executePublish = async () => {
+    if (
+      !pendingPublish ||
+      pendingPublish.contextKey !== deliveryContextKey ||
+      !allQaItemsConfirmed(qaChecks) ||
+      !confirmPublish ||
+      uploading
+    ) {
+      setConfirmDialogOpen(false);
+      setPendingPublish(null);
+      setErrorMsg(
+        locale === 'bn'
+          ? 'ডেলিভারি প্রসঙ্গ পরিবর্তিত হয়েছে বা QA অসম্পূর্ণ। অনুগ্রহ করে পুনরায় যাচাই করুন।'
+          : 'Delivery context changed or QA checks are incomplete. Please re-verify before publishing.',
+      );
+      return;
+    }
     setUploading(true);
     const res = await repo.adminPublishDelivery(
-      selectedOrderId,
-      versionLabel,
-      deliveryFile,
-      fileName,
-      notes,
-      `del-${selectedOrderId}-${versionLabel.trim()}-${fileName.trim()}`,
+      pendingPublish.orderId,
+      pendingPublish.versionLabel,
+      pendingPublish.file,
+      pendingPublish.fileName,
+      pendingPublish.notes,
+      `del-${pendingPublish.orderId}-${pendingPublish.versionLabel}-${pendingPublish.fileName}`,
     );
     setUploading(false);
     setConfirmDialogOpen(false);
+    setPendingPublish(null);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
       toast.error(res.error.message);
@@ -769,7 +831,7 @@ export const AdminDeliveriesPage: React.FC = () => {
     setDeliveryFile(null);
     setConfirmPublish(false);
     setQaChecks(createInitialQaState());
-    const okMsg = `Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`;
+    const okMsg = `Published ${pendingPublish.versionLabel} (${res.data?.file_name ?? pendingPublish.fileName}) to order ${pendingPublish.orderId}.`;
     setMsg(okMsg);
     toast.success(okMsg);
     await load();

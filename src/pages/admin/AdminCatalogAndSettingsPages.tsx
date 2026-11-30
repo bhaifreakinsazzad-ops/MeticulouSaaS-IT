@@ -664,6 +664,7 @@ export const AdminSettingsPage: React.FC = () => {
   const [termsConfirmed, setTermsConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingQr, setUploadingQr] = useState(false);
+  const [showAdvancedQrPath, setShowAdvancedQrPath] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -832,30 +833,44 @@ export const AdminSettingsPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-[var(--text-secondary)] mb-1">
-                    Private QR Storage Object Key (Optional — e.g. payment-qr/pathao.png)
-                  </label>
-                  <div className="flex gap-2 items-center">
-                    <input
-                      type="text"
-                      value={qrObjectKey}
-                      onChange={(e) => setQrObjectKey(e.target.value)}
-                      placeholder="payment-qr/method-qr.png"
-                      className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
-                    />
-                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 hover:border-[#C6A66D] cursor-pointer text-xs shrink-0">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-[var(--text-secondary)]">
+                      Private Receiver QR Image (PNG / JPEG / WEBP, max 5 MB)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedQrPath((prev) => !prev)}
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] underline"
+                    >
+                      {showAdvancedQrPath ? 'Hide Advanced Recovery Path' : 'Advanced Recovery Path'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2 hover:border-[#C6A66D] cursor-pointer text-xs shrink-0">
                       <Upload className="w-3.5 h-3.5 text-[#C6A66D]" />
-                      <span>{uploadingQr ? 'Uploading...' : 'Upload QR'}</span>
+                      <span>{uploadingQr ? 'Uploading...' : qrObjectKey ? 'Replace QR Image' : 'Upload QR Image'}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         className="hidden"
-                        disabled={uploadingQr}
+                        disabled={uploadingQr || saving}
                         onChange={handleQrUpload}
                       />
                     </label>
+                    <span className="text-xs font-tabular text-[var(--text-muted)]">
+                      {qrObjectKey ? `Linked: ${qrObjectKey}` : 'No QR image attached'}
+                    </span>
                   </div>
+                  {showAdvancedQrPath && (
+                    <input
+                      type="text"
+                      value={qrObjectKey}
+                      onChange={(e) => setQrObjectKey(e.target.value)}
+                      placeholder={`payment-qr/${editingMethod.id}-...`}
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                    />
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

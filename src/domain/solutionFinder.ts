@@ -12,6 +12,7 @@ export type FinderObjective =
   | 'AUTOMATE_AI'
   | 'BRAND_CREATIVE'
   | 'GROWTH_MARKETING'
+  | 'STRATEGY_INTEL'
   | 'DOCS_PITCH';
 
 export type FinderEngagementMode = 'ONE_TIME' | 'MANAGED' | 'EITHER';
@@ -38,6 +39,7 @@ const OBJECTIVE_DEPT_MAP: Record<
   {
     primaryDepts: string[];
     preferredServiceIds: string[];
+    planPrefixes: string[];
     rationale_en: string;
     rationale_bn: string;
   }
@@ -45,6 +47,7 @@ const OBJECTIVE_DEPT_MAP: Record<
   LAUNCH_PRESENCE: {
     primaryDepts: ['W', 'T'],
     preferredServiceIds: ['W01', 'W02', 'W03', 'W04'],
+    planPrefixes: ['P01', 'P02', 'P09'],
     rationale_en:
       'Matched to Web & Digital Commerce families for rapid, mobile-first launch presence and structured lead capture.',
     rationale_bn:
@@ -53,6 +56,7 @@ const OBJECTIVE_DEPT_MAP: Record<
   SCALE_COMMERCE: {
     primaryDepts: ['W', 'T'],
     preferredServiceIds: ['W03', 'T01', 'T02', 'T03', 'T07'],
+    planPrefixes: ['P01', 'P02', 'P03', 'P09'],
     rationale_en:
       'Matched to Digital Storefront and SaaS & Product Engineering families for scalable commerce, portals, and dashboards.',
     rationale_bn:
@@ -61,6 +65,7 @@ const OBJECTIVE_DEPT_MAP: Record<
   AUTOMATE_AI: {
     primaryDepts: ['A', 'T'],
     preferredServiceIds: ['A01', 'A02', 'A03', 'A04', 'A05'],
+    planPrefixes: ['P04', 'P05', 'P09'],
     rationale_en:
       'Matched to Artificial & Synthetic Intelligence families for workflow automation, assistants, and CRM pipelines.',
     rationale_bn:
@@ -69,6 +74,7 @@ const OBJECTIVE_DEPT_MAP: Record<
   BRAND_CREATIVE: {
     primaryDepts: ['B', 'C'],
     preferredServiceIds: ['B01', 'B02', 'B03', 'B04', 'B05'],
+    planPrefixes: ['P06', 'P07'],
     rationale_en:
       'Matched to Branding & Creative Production families for cohesive visual identity, design systems, and campaign assets.',
     rationale_bn:
@@ -77,14 +83,25 @@ const OBJECTIVE_DEPT_MAP: Record<
   GROWTH_MARKETING: {
     primaryDepts: ['M', 'S'],
     preferredServiceIds: ['M01', 'M02', 'M03', 'S01', 'S03'],
+    planPrefixes: ['P07', 'P08'],
     rationale_en:
       'Matched to Marketing, Sales & Growth and Business Strategy families for measurable acquisition and conversion.',
     rationale_bn:
       'পরিমাপযোগ্য গ্রোথ, মার্কেটিং ও কৌশলগত পরিকল্পনার জন্য গ্রোথ ও স্ট্র্যাটেজি সেবা নির্বাচন করা হয়েছে।',
   },
+  STRATEGY_INTEL: {
+    primaryDepts: ['S', 'M'],
+    preferredServiceIds: ['S01', 'S02', 'S03', 'S04'],
+    planPrefixes: ['P08', 'P09'],
+    rationale_en:
+      'Matched to Business Strategy & Intelligence families for opportunity audits, market research, and 90-day roadmaps.',
+    rationale_bn:
+      'বিজনেস অডিট, বাজার গবেষণা ও ৯০ দিনের রোডম্যাপের জন্য বিজনেস স্ট্র্যাটেজি ও ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
+  },
   DOCS_PITCH: {
     primaryDepts: ['C', 'S'],
     preferredServiceIds: ['C01', 'C02', 'C03', 'C04', 'S02'],
+    planPrefixes: ['P06', 'P08'],
     rationale_en:
       'Matched to Business Communication & Documentation families for executive pitch decks, proposals, and company profiles.',
     rationale_bn:
@@ -118,6 +135,8 @@ export function recommendCanonicalSolutions(
   const scored = visibleServices
     .filter((s) => rule.primaryDepts.includes(s.department_id))
     .sort((a, b) => {
+      if (a.publication === 'PUBLISHED' && b.publication !== 'PUBLISHED') return -1;
+      if (b.publication === 'PUBLISHED' && a.publication !== 'PUBLISHED') return 1;
       const aPref = rule.preferredServiceIds.indexOf(a.id);
       const bPref = rule.preferredServiceIds.indexOf(b.id);
       const aRank = aPref >= 0 ? aPref : 99;
@@ -132,13 +151,16 @@ export function recommendCanonicalSolutions(
   const services = scored.slice(0, maxServices);
   const serviceIds = new Set(services.map((s) => s.id));
 
-  const solutions = catalog.solutions
-    .filter((sol) =>
-      sol.component_rate_ids.some((rid) =>
-        services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
-      ),
-    )
-    .slice(0, 2);
+  const solutions =
+    input.engagementMode === 'MANAGED'
+      ? []
+      : catalog.solutions
+          .filter((sol) =>
+            sol.component_rate_ids.some((rid) =>
+              services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
+            ),
+          )
+          .slice(0, 2);
 
   const addons = catalog.addons
     .filter((ad) => ad.compatible_parent_ids.some((id) => serviceIds.has(id)))
@@ -148,7 +170,9 @@ export function recommendCanonicalSolutions(
     input.engagementMode === 'ONE_TIME'
       ? []
       : catalog.managed_plan_tiers
-          .filter((p) => rule.primaryDepts.some((d) => p.parent_id.startsWith(d)) || p.active)
+          .filter((p) =>
+            rule.planPrefixes.some((prefix) => p.parent_id.startsWith(prefix) || p.id.startsWith(prefix)),
+          )
           .slice(0, 2);
 
   const recommendQuoteFallback =

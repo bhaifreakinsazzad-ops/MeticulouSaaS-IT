@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Compass, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowRight, Compass, Layers, PackageCheck, RotateCcw, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   recommendCanonicalSolutions,
@@ -15,7 +15,8 @@ const OBJECTIVES: Array<{ id: FinderObjective; en: string; bn: string }> = [
   { id: 'SCALE_COMMERCE', en: 'E-Commerce / SaaS Product', bn: 'ই-কমার্স / SaaS প্রোডাক্ট' },
   { id: 'AUTOMATE_AI', en: 'AI & Workflow Automation', bn: 'এআই ও ওয়ার্কফ্লো অটোমেশন' },
   { id: 'BRAND_CREATIVE', en: 'Branding & Creative', bn: 'ব্র্যান্ডিং ও ক্রিয়েটিভ' },
-  { id: 'GROWTH_MARKETING', en: 'Marketing & Growth Strategy', bn: 'মার্কেটিং ও গ্রোথ কৌশল' },
+  { id: 'GROWTH_MARKETING', en: 'Marketing & Growth', bn: 'মার্কেটিং ও গ্রোথ' },
+  { id: 'STRATEGY_INTEL', en: 'Business Strategy & Audits', bn: 'ব্যবসায়িক কৌশল ও অডিট' },
   { id: 'DOCS_PITCH', en: 'Pitch Decks & Documentation', bn: 'পিচ ডেক ও ডকুমেন্টেশন' },
 ];
 
@@ -29,6 +30,17 @@ export const SolutionFinder: React.FC = () => {
     () => recommendCanonicalSolutions(catalog, { objective, engagementMode, complexity }),
     [catalog, objective, engagementMode, complexity],
   );
+
+  const primaryService = result.services[0];
+  const quoteHref = useMemo(() => {
+    const qs = new URLSearchParams({
+      objective,
+      mode: engagementMode,
+      complexity,
+    });
+    if (primaryService) qs.set('service', primaryService.id);
+    return `/quotes/new?${qs.toString()}`;
+  }, [objective, engagementMode, complexity, primaryService]);
 
   const resetFinder = () => {
     setObjective('LAUNCH_PRESENCE');
@@ -46,7 +58,9 @@ export const SolutionFinder: React.FC = () => {
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--accent-gold)]">
             <Compass className="w-4 h-4" />
             <span>
-              {locale === 'bn' ? 'গাইডেড ইন্টেলিজেন্ট ডিসকভারি' : 'Guided Intelligent Discovery'}
+              {locale === 'bn'
+                ? 'নির্ধারিত গাইডেড ডিসকভারি (নিয়ম-ভিত্তিক)'
+                : 'Deterministic Guided Discovery'}
             </span>
           </div>
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
@@ -74,6 +88,7 @@ export const SolutionFinder: React.FC = () => {
                 <button
                   key={obj.id}
                   type="button"
+                  aria-pressed={objective === obj.id}
                   onClick={() => setObjective(obj.id)}
                   className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
                     objective === obj.id
@@ -89,10 +104,11 @@ export const SolutionFinder: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block text-[var(--text-secondary)] mb-1">
+              <label htmlFor="finder-engagement" className="block text-[var(--text-secondary)] mb-1">
                 {locale === 'bn' ? '২. কাজের ধরন' : '2. Engagement'}
               </label>
               <select
+                id="finder-engagement"
                 value={engagementMode}
                 onChange={(e) => setEngagementMode(e.target.value as FinderEngagementMode)}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
@@ -103,10 +119,11 @@ export const SolutionFinder: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-[var(--text-secondary)] mb-1">
+              <label htmlFor="finder-complexity" className="block text-[var(--text-secondary)] mb-1">
                 {locale === 'bn' ? '৩. স্কোপ মাত্রা' : '3. Scope Level'}
               </label>
               <select
+                id="finder-complexity"
                 value={complexity}
                 onChange={(e) => setComplexity(e.target.value as FinderComplexity)}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
@@ -126,14 +143,23 @@ export const SolutionFinder: React.FC = () => {
           </div>
 
           <div className="space-y-2.5">
-            {result.services.map((svc) => (
+            {result.services.map((svc, idx) => (
               <div
                 key={svc.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3.5"
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3.5 ${
+                  idx === 0
+                    ? 'border-[var(--border-gold)] bg-[var(--surface-elevated)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)]'
+                }`}
               >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-tabular text-xs font-semibold text-[#C6A66D]">{svc.id}</span>
+                    {idx === 0 && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                        {locale === 'bn' ? 'প্রাথমিক সুপারিশ' : 'Primary Match'}
+                      </span>
+                    )}
                     <StatusLabel
                       tone={svc.availability === 'ACTIVE' ? 'emerald' : 'gold'}
                       label={svc.availability}
@@ -157,21 +183,78 @@ export const SolutionFinder: React.FC = () => {
             ))}
           </div>
 
-          {result.recommendQuoteFallback && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#C6A66D]/40 bg-[#C6A66D]/10 px-4 py-3 text-xs">
-              <span className="text-[var(--text-primary)]">
-                {locale === 'bn'
-                  ? 'কাস্টম বা এন্টারপ্রাইজ স্কোপের জন্য সরাসরি কোটেশন অনুরোধ পাঠান।'
-                  : 'Need tailored scope or pre-release service pricing? Request a scoped quote.'}
-              </span>
-              <AppLink
-                to="/quote/new"
-                className="font-semibold text-[#C6A66D] hover:underline whitespace-nowrap"
-              >
-                {locale === 'bn' ? 'কোটেশন অনুরোধ →' : 'Request Custom Quote →'}
-              </AppLink>
+          {(result.solutions.length > 0 || result.plans.length > 0) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {result.solutions.length > 0 && (
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 space-y-1.5 text-xs">
+                  <p className="font-semibold text-[var(--accent-gold)] flex items-center gap-1.5">
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    <span>{locale === 'bn' ? 'সংশ্লিষ্ট সিগনেচার সলিউশন' : 'Complementary Solutions'}</span>
+                  </p>
+                  {result.solutions.map((sol) => (
+                    <p key={sol.id} className="text-[var(--text-secondary)]">
+                      <span className="font-tabular text-[var(--text-primary)] mr-1">{sol.id}</span>
+                      {locale === 'bn' ? sol.name_bn : sol.name_en}
+                    </p>
+                  ))}
+                  <AppLink to="/solutions" className="inline-block text-[var(--accent-primary)] hover:underline font-medium">
+                    {locale === 'bn' ? 'সলিউশন দেখুন →' : 'Explore Solutions →'}
+                  </AppLink>
+                </div>
+              )}
+              {result.plans.length > 0 && (
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 space-y-1.5 text-xs">
+                  <p className="font-semibold text-[var(--accent-gold)] flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{locale === 'bn' ? 'ম্যানেজড প্ল্যান' : 'Managed Retainers'}</span>
+                  </p>
+                  {result.plans.map((p) => (
+                    <p key={p.id} className="text-[var(--text-secondary)]">
+                      <span className="font-tabular text-[var(--text-primary)] mr-1">{p.id}</span>
+                      {locale === 'bn' ? p.name_bn : p.name_en}
+                    </p>
+                  ))}
+                  <AppLink to="/plans" className="inline-block text-[var(--accent-primary)] hover:underline font-medium">
+                    {locale === 'bn' ? 'প্ল্যান দেখুন →' : 'View Managed Plans →'}
+                  </AppLink>
+                </div>
+              )}
             </div>
           )}
+
+          {result.addons.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <span className="font-medium text-[var(--text-secondary)]">
+                {locale === 'bn' ? 'সামঞ্জস্যপূর্ণ অ্যাড-অন:' : 'Compatible Add-ons:'}
+              </span>
+              {result.addons.map((ad) => (
+                <span
+                  key={ad.id}
+                  className="rounded border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2 py-0.5 font-tabular"
+                >
+                  {ad.id} · {locale === 'bn' ? ad.name_bn : ad.name_en}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#C6A66D]/40 bg-[#C6A66D]/10 px-4 py-3 text-xs">
+            <span className="text-[var(--text-primary)]">
+              {result.recommendQuoteFallback
+                ? locale === 'bn'
+                  ? 'কাস্টম বা এন্টারপ্রাইজ স্কোপের জন্য সরাসরি কোটেশন অনুরোধ পাঠান।'
+                  : 'Need tailored scope or pre-release pricing? Start a scoped quote with this context.'
+                : locale === 'bn'
+                  ? 'সরাসরি এই সুপারিশ নিয়ে কোটেশন অনুরোধ করতে পারেন।'
+                  : 'Prefer a custom scoped proposal? Continue to Quote Desk with this context.'}
+            </span>
+            <AppLink
+              to={quoteHref}
+              className="font-semibold text-[#C6A66D] hover:underline whitespace-nowrap"
+            >
+              {locale === 'bn' ? 'কোটেশন অনুরোধ →' : 'Request Scoped Quote →'}
+            </AppLink>
+          </div>
         </div>
       </div>
     </section>

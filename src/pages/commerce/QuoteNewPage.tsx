@@ -8,11 +8,32 @@ import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
 export const QuoteNewPage: React.FC = () => {
-  const { cart, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
-  const { navigate } = useRouter();
+  const { cart, catalog, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
+  const { navigate, search } = useRouter();
+  const params = new URLSearchParams(search);
+  const finderObjective = params.get('objective') ?? '';
+  const finderMode = params.get('mode') ?? '';
+  const finderComplexity = params.get('complexity') ?? '';
+  const finderServiceId = params.get('service') ?? '';
+
+  const initialTrack: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION' =
+    finderObjective === 'BRAND_CREATIVE'
+      ? 'CREATIVE'
+      : finderObjective === 'GROWTH_MARKETING' || finderObjective === 'STRATEGY_INTEL'
+        ? 'GROWTH'
+        : finderObjective === 'DOCS_PITCH'
+          ? 'DOCUMENTATION'
+          : 'ENGINEERING';
+
+  const recommendedService = catalog?.services.find((s) => s.id === finderServiceId);
+
   const [briefNotes, setBriefNotes] = useState('');
-  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>('ENGINEERING');
-  const [scopeFocus, setScopeFocus] = useState('');
+  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>(initialTrack);
+  const [scopeFocus, setScopeFocus] = useState(() =>
+    finderServiceId
+      ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
+      : '',
+  );
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
   const [consentMap, setConsentMap] = useState<Record<string, boolean>>({});
@@ -40,17 +61,27 @@ export const QuoteNewPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     if (!session) {
-      navigate('/login?redirect=/quotes/new');
+      navigate(`/login?redirect=${encodeURIComponent(`/quotes/new${search}`)}`);
       return;
     }
-    if (cart.length === 0) {
-      setErrorMsg(locale === 'bn' ? 'কার্টে অন্তত একটি সেবা যোগ করুন।' : 'Add at least one service item before submitting a quote.');
+    if (cart.length === 0 && briefNotes.trim().length < 5) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'কার্টে সেবা যোগ করুন অথবা প্রজেক্ট ব্রিফে কমপক্ষে ৫ অক্ষরের বিবরণ লিখুন।'
+          : 'Add a service to your cart or provide at least 5 characters in your project brief.',
+      );
       return;
     }
     setSubmitting(true);
-    const structuredPrefix = scopeFocus.trim()
-      ? `[${scopeTrack}] ${scopeFocus.trim()} — `
-      : `[${scopeTrack}] `;
+    const discoveryMeta = [
+      finderObjective ? `Objective:${finderObjective}` : '',
+      finderMode ? `Mode:${finderMode}` : '',
+      finderComplexity ? `Complexity:${finderComplexity}` : '',
+      finderServiceId ? `Service:${finderServiceId}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    const structuredPrefix = `[${scopeTrack}]${scopeFocus.trim() ? ` ${scopeFocus.trim()}` : ''}${discoveryMeta ? ` (${discoveryMeta})` : ''} — `;
     const finalBrief = `${structuredPrefix}${briefNotes.trim() || 'Scoped quote inquiry submitted from storefront.'}`;
     const res = await repo.requestQuote(cart, finalBrief);
     setSubmitting(false);
@@ -115,10 +146,27 @@ export const QuoteNewPage: React.FC = () => {
           <p className="text-sm font-medium text-[var(--text-primary)]">{t.checkout.signInRequiredTitle}</p>
           <p className="text-xs text-[var(--text-secondary)]">{t.checkout.signInRequiredDesc}</p>
           <AppLink
-            to="/login?redirect=/quotes/new"
+            to={`/login?redirect=${encodeURIComponent(`/quotes/new${search}`)}`}
             className="inline-flex rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
           >
             {t.checkout.goToLogin}
+          </AppLink>
+        </div>
+      )}
+
+      {recommendedService && (
+        <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-semibold text-[var(--accent-gold)] mr-2">
+              {locale === 'bn' ? 'ডিসকভারি প্রসঙ্গ:' : 'Discovery Context:'}
+            </span>
+            <span className="text-[var(--text-primary)] font-medium">
+              {recommendedService.id} · {locale === 'bn' ? recommendedService.name_bn : recommendedService.name_en}
+            </span>
+            {finderMode && <span className="text-[var(--text-muted)] ml-2">({finderMode})</span>}
+          </div>
+          <AppLink to={`/services/${recommendedService.slug}`} className="text-[var(--accent-primary)] hover:underline">
+            {locale === 'bn' ? 'সেবা কনফিগার দেখুন →' : 'Configure Service →'}
           </AppLink>
         </div>
       )}
