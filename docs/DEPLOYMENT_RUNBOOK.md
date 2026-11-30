@@ -1,16 +1,16 @@
-# Deployment & Operations Runbook — MeticulouSaaS IT (C7)
+# Deployment & Operations Runbook — MeticulouSaaS IT (Work Order AG-04)
 
 ## 1. Prerequisites & Pinned Tooling
-- Node.js `v22.23.5`, Bun `1.4.4` (with frozen `bun.lock`), npm `10.9.9`
-- Supabase CLI `2.22.6`, PostgreSQL client (`psql`), Docker (for local `supabase start`), and a zero-cost-tier Supabase project (Staging first; Production only after founder go-live approval)
-- Git repository access (`https://github.com/bhaifreakinsazzad-ops/MeticulouSaaS-IT`)
+- Node.js `v22.23.5`+, Bun `1.4.4` (with frozen `bun.lock`), npm `10.9.9`
+- Supabase CLI `v2.22.6`+ / `v3.4.0`+, PostgreSQL client (`psql`), Docker (for local `supabase start`), and a zero-cost-tier Supabase project (Staging `qovpnxibcdwfqltvbsgq`; Production only after founder go-live approval)
+- Git repository: `https://github.com/bhaifreakinsazzad-ops/MeticulouSaaS-IT` (Branch: `feat/ag03-complete-mvp-release`)
 
 ## 2. Environment Configuration
 ### Client Build Variables (Public Bundle)
 - `VITE_SUPABASE_URL=https://<project-ref>.supabase.co`
 - `VITE_SUPABASE_ANON_KEY=<supabase-anon-key>`
 - `VITE_DEMO_MODE=false` (MUST be `false` for staging & production builds)
-- `VITE_ENABLE_GOOGLE_OAUTH=false` / `VITE_ENABLE_PHONE_OTP=false` (unless explicitly enabled by founder)
+- `VITE_ENABLE_GOOGLE_OAUTH=false` / `VITE_ENABLE_PHONE_OTP=false` (truthful auth capabilities)
 
 ### Server / Edge Function Secrets (Never Prefix with `VITE_`)
 Configure via `supabase secrets set`:
@@ -20,19 +20,24 @@ Configure via `supabase secrets set`:
 - `APP_URL=https://<your-staging-or-prod-domain>`
 - `ALLOWED_ORIGINS=https://<your-staging-or-prod-domain>` (strict CORS allowlist; never `*`)
 
-## 3. Git Branch & PR Setup (Run on Git Clone)
+## 3. Git Branch & Repository Workflow
 ```bash
-git checkout -b feat/c7-live-integration-hardening
+git checkout feat/ag03-complete-mvp-release
 git status
+npm test
+npm run typecheck
+npm run import:catalog -- --dry-run
+npm run build
+npm run verify:assets
 git add .
-git commit -m "feat(c7): fix smoke ci, add 0008-0009 financial/storage hardening, split bundles, and live integration suites"
-git push -u origin feat/c7-live-integration-hardening
+git commit -m "feat(ag04): restore acceptance traceability, harden payment QR, draft rates, and complete AG-04 release suite"
+git push origin feat/ag03-complete-mvp-release
 ```
 
-## 4. Database Schema (`0001–0009`), Seed, Upgrade Check & Smoke Verification (Staging)
-1. **Link Supabase Project & Apply Forward-Only Migrations (`0001`–`0009`)**:
+## 4. Database Schema (`0001–0011`), Seed, Upgrade Check & Smoke Verification (Staging)
+1. **Link Supabase Project & Apply Forward-Only Migrations (`0001`–`0011`)**:
    ```bash
-   supabase link --project-ref <staging-project-ref>
+   supabase link --project-ref qovpnxibcdwfqltvbsgq
    supabase db push
    ```
 2. **Verify Canonical Catalog Dry-Run**:
@@ -49,12 +54,12 @@ git push -u origin feat/c7-live-integration-hardening
    ```sql
    SELECT * FROM public.migration_conflict_reports WHERE resolved = false;
    ```
-5. **Run Non-Destructive RLS, Storage, Receiver & Ledger Smoke Suite (`BEGIN; ... ROLLBACK;`)** *(disposable staging/local DB only)*:
+5. **Run Non-Destructive RLS, Storage, Receiver, Ledger & Rate Privacy Smoke Suite (`BEGIN; ... ROLLBACK;`)** *(disposable staging/local DB only)*:
    ```bash
    psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
    ```
 
-## 5. Edge Function Deployment, Concurrency & Live Runtime Verification
+## 5. Edge Function Deployment & Live Runtime Verification
 1. Confirm private bucket `msit-private` (`public = false`) exists with `0007` + `0009` policies applied.
 2. Deploy hardened Edge Functions:
    ```bash
@@ -62,14 +67,9 @@ git push -u origin feat/c7-live-integration-hardening
    supabase functions deploy catalog-import
    supabase functions deploy private-file-access
    ```
-3. Run live multi-connection concurrency & Edge HTTP verification:
+3. Run live Edge HTTP verification and concurrency tests:
    ```bash
-   SUPABASE_URL="https://<staging-ref>.supabase.co" \
-   SUPABASE_ANON_KEY="<anon-key>" \
-   SUPABASE_SERVICE_ROLE_KEY="<service-role-key>" \
-   npm run test:db:concurrency
-
-   SUPABASE_URL="https://<staging-ref>.supabase.co" \
+   SUPABASE_URL="https://qovpnxibcdwfqltvbsgq.supabase.co" \
    SUPABASE_ANON_KEY="<anon-key>" \
    SUPABASE_SERVICE_ROLE_KEY="<service-role-key>" \
    EDGE_TEST_ORIGIN="https://<staging-domain>" \
@@ -86,20 +86,23 @@ git push -u origin feat/c7-live-integration-hardening
    ```
 3. Enroll TOTP Authenticator MFA and verify code to elevate JWT to `aal2`.
 4. Only after founder approval:
-   - Configure authorized receiver accounts & confirm commercial terms in `/admin/settings` (format validated; history logged to `payment_method_secret_history`).
-   - Approve selected draft rates in `/admin/prices`.
+   - Configure authorized receiver accounts for the approved 5 rails (`bKash`, `Nagad`, `upay`, `Rocket`, `Pathao Pay Bangla QR`) & confirm commercial terms in `/admin/settings`.
+   - Upload payment QR images (`image/png`, `image/jpeg`, `image/webp` max 5MB).
+   - Review draft prices via `adminListCatalogDrafts()` and approve selected rates in `/admin/prices`.
 
-## 7. Frontend Build, Hygiene Scan, Mode C Integration E2E & Static Hosting
+## 7. Frontend Build, Hygiene Scan, Vercel Pro Hosting & Mode C E2E
 ```bash
-bun install --frozen-lockfile
+bun install --frozen-lockfile # or npm install --legacy-peer-deps
 npm run typecheck
 npm test
 VITE_DEMO_MODE=false npm run build
-VITE_DEMO_MODE=false npm run verify:assets
+npm run verify:assets
 ```
-Deploy `dist/` to static hosting with SPA rewrite (`/* -> /index.html`, excluding `/assets/*`, `/brand/*`, `/manifest.webmanifest`, `/sw.js`, `/workbox-*.js`) and security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`). Then execute Mode C fail-closed real integration browser E2E (`npm run test:e2e:integration`) against the live staging URL.
+1. Deploy `dist/` to Vercel Pro team `db-x-codex` for commercial compliance.
+2. Ensure SPA rewrite (`/* -> /index.html`) and security headers are active.
+3. Execute Mode C fail-closed real integration browser E2E (`npm run test:e2e:integration`) against the live staging URL.
 
 ## 8. Backup, Restore & Forward-Only Rollback
 - **Pre-Migration Backup**: `pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f "backup_$(date -u +%Y%m%d_%H%M%SZ).dump"`
 - **Restore**: `pg_restore --clean --if-exists --no-owner --no-privileges -d "$DATABASE_URL" backup_YYYYMMDD_HHMMSSZ.dump`
-- **Migration Policy**: Never alter applied migrations `0001`–`0009`; roll forward with `0010_*.sql`.
+- **Migration Policy**: Never alter applied migrations `0001`–`0011`; roll forward strictly with `0012_*.sql`+.

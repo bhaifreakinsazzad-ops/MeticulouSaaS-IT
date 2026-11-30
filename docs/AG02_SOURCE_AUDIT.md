@@ -19,3 +19,10 @@
 6. **Vercel & Git History Audit (Read-Only):**
    - Verified `db-x-codex` (`pro` plan) hosts 6 projects (`cusinier`, `ai-shala`, `pawbond-mvp-app`, `moonopoly`, `freakin-si`, `vibe-coder`) with no `meticulousaas` collision.
    - Git history scan: `0` tracked `.env*` files.
+7. **Supabase Database Linter Error `0010_security_definer_view` (`0010_security_invoker_views.sql`):**
+   - Supabase flagged `public.content_settings_public_view`, `public.rate_options_public_view`, and `public.payment_methods_authorized_view` as `SECURITY DEFINER`.
+   - Created forward-only migration `supabase/migrations/0010_security_invoker_views.sql` setting `security_invoker = true` and configuring appropriate table grants and RLS read policies.
+8. **Edge Function Vary Header Assertion (`scripts/edge-runtime-test.ts`):**
+   - CI Step 13 returned `Vary: Accept-Encoding, Origin` due to Deno compression negotiation. Updated line 167 to parse RFC 7231 comma-separated tokens and verify that `origin` is included.
+9. **Environment Variable Alignment (Vercel Legacy Compatibility):**
+   - Added static fallback in `src/data/supabaseClient.ts` and `scripts/verify-assets.ts` to support legacy `VITE_PUBLIC_SUPABASE_*` if present, without restoring dynamic `import.meta.env` access.

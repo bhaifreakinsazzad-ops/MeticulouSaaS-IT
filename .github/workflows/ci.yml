@@ -77,18 +77,18 @@ jobs:
         run: |
           supabase start --exclude realtime,imgproxy,inbucket,studio,logflare,vector,supavisor
 
-      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0010)
+      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0011)
         run: |
-          mkdir -p /tmp/msit_migs_06_10
-          mv supabase/migrations/0006_*.sql supabase/migrations/0007_*.sql supabase/migrations/0008_*.sql supabase/migrations/0009_*.sql supabase/migrations/0010_*.sql /tmp/msit_migs_06_10/
+          mkdir -p /tmp/msit_migs_06_11
+          mv supabase/migrations/0006_*.sql supabase/migrations/0007_*.sql supabase/migrations/0008_*.sql supabase/migrations/0009_*.sql supabase/migrations/0010_*.sql supabase/migrations/0011_*.sql /tmp/msit_migs_06_11/
           supabase db reset
-          mv /tmp/msit_migs_06_10/*.sql supabase/migrations/
-          rmdir /tmp/msit_migs_06_10
+          mv /tmp/msit_migs_06_11/*.sql supabase/migrations/
+          rmdir /tmp/msit_migs_06_11
           supabase migration up
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
 
-      - name: Reset to fresh 0001-0010 install
+      - name: Reset to fresh 0001-0011 install
         run: supabase db reset
 
       - name: Verify repeated seed.sql idempotency

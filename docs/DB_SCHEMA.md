@@ -1,4 +1,4 @@
-# Database Schema & Transactional Contract (`supabase/migrations/`) — C7
+# Database Schema & Transactional Contract (`supabase/migrations/`) — AG-04
 
 ## Migration Inventory (Strictly Forward-Only)
 1. `0001_core_identity_and_businesses.sql`
@@ -10,6 +10,8 @@
 7. `0007_rls_privileges_and_storage_hardening.sql` *(C6)*
 8. `0008_atomic_idempotency_pricing_allocations.sql` *(C7)*
 9. `0009_rls_storage_and_receiver_hardening.sql` *(C7)*
+10. `0010_view_security_invoker.sql` *(AG-02)*
+11. `0011_published_rate_options_projection.sql` *(AG-03)*
 
 ## Logical Entity Summary (41 RLS-Enabled Tables + 3 Public/Authorized Views)
 
@@ -46,6 +48,6 @@ All `SECURITY DEFINER` RPCs revoke `PUBLIC`/`anon` privileges and grant `EXECUTE
 `rpc_create_order`, `rpc_admin_offer_quote`, `rpc_accept_quote`, `rpc_submit_payment`, `rpc_admin_verify_payment`, `rpc_admin_reject_payment`, `rpc_admin_refund_payment`, `rpc_admin_update_order_state`, `rpc_admin_publish_delivery`, `rpc_submit_delivery_feedback`, `rpc_request_subscription_renewal`, `rpc_admin_activate_subscription`, `rpc_admin_reconcile_subscription_entitlement`, `rpc_admin_upsert_rate_draft`, `rpc_admin_configure_payment_method`, `rpc_admin_toggle_payment_method`, `rpc_get_order_payment_instructions`, `rpc_admin_apply_catalog_import`.
 
 ## Rollback & Safe Reset Guidance
-- Never modify applied migrations `0001`–`0009`; always author a new forward-only `0010_*.sql` migration.
+- Never modify applied migrations `0001`–`0011`; always author a new forward-only `0012_*.sql`+ migration.
 - Disposable staging/local smoke testing requires explicit opt-in:
   `psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql`

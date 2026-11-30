@@ -105,11 +105,16 @@ export interface FileValidationRule {
   allowedExtensions: string[];
 }
 
-export const UPLOAD_RULES: Record<'PROOF' | 'ASSET' | 'DELIVERY', FileValidationRule> = {
+export const UPLOAD_RULES: Record<'PROOF' | 'ASSET' | 'DELIVERY' | 'PAYMENT_QR', FileValidationRule> = {
   PROOF: {
     maxBytes: 10 * 1024 * 1024, // 10 MB
     allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
     allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.pdf'],
+  },
+  PAYMENT_QR: {
+    maxBytes: 5 * 1024 * 1024, // 5 MB image-only
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
   },
   ASSET: {
     maxBytes: 10 * 1024 * 1024, // 10 MB
@@ -135,7 +140,7 @@ const BLOCKED_EXECUTABLE_EXTENSIONS = ['.svg', '.html', '.htm', '.js', '.mjs', '
 
 export function validatePrivateUploadFile(
   file: Pick<File, 'name' | 'size' | 'type'>,
-  purpose: 'PROOF' | 'ASSET' | 'DELIVERY',
+  purpose: 'PROOF' | 'ASSET' | 'DELIVERY' | 'PAYMENT_QR',
 ): { ok: true; safeFileName: string } | { ok: false; error: string; errorBn: string } {
   const rule = UPLOAD_RULES[purpose];
   const lowerName = file.name.trim().toLowerCase();

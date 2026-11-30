@@ -73,9 +73,10 @@ Whenever a partial/full refund creates a shortfall on an active `FIXED_30_DAYS` 
 ---
 
 ## 7. Updating Prices & Rotating Payment Receivers Safely
-- **Prices (`/admin/prices`)**: Browse all 4 kinds (`CORE`, `ADDON`, `SOLUTION`, `PLAN_TIER`). Every update generates a unique monotonic `price_version` (`rate_version_seq`) so stale customer carts are automatically prompted to refresh before checkout. Draft/inactive prices remain invisible to guests and customers (`rate_options_public_view` masks them to `NULL`).
+- **Prices (`/admin/prices`)**: Browse all 4 kinds (`CORE`, `ADDON`, `SOLUTION`, `PLAN_TIER`). Draft prices are loaded securely via `adminListCatalogDrafts()`, preserving draft rates for Founder inspection and editing while keeping them strictly sealed from guests and public contexts. Every update generates a unique monotonic `price_version` (`rate_version_seq`) so stale customer carts are prompted to refresh before checkout.
 - **Payment Receivers (`/admin/settings`)**:
-  - Every rail enforces provider-appropriate validation (11-digit BD mobile wallet / structured merchant code for MFS, bank account >= 8 chars & 6 digits, or uploaded `payment-qr/` image for Pathao Pay QR; placeholders like `1234` or `test` are blocked).
+  - The approved 5 manual rails (`bKash`, `Nagad`, `upay`, `Rocket`, and `Pathao Pay Bangla QR`) enforce provider-appropriate validation (11-digit BD mobile wallet / structured merchant code for MFS, or uploaded `payment-qr/` image).
+  - Payment QR uploads enforce strict `PAYMENT_QR` validation (PNG, JPEG, WEBP; max 5MB; PDF, SVG, HTML blocked) with collision-resistant UUID object keys and explicit method binding.
   - Every change appends an immutable snapshot to `payment_method_secret_history` and logs to `audit_events`.
   - Customers only see full receiver instructions on their own unpaid orders via `rpc_get_order_payment_instructions(order_id)`.
 
