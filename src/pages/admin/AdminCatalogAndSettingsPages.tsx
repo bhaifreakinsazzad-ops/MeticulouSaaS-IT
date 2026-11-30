@@ -6,7 +6,7 @@ import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { formatMinorToDecimalInput, parseDecimalBDTToMinor } from '../../domain/validation';
 import type {
   ContentSettingsRecord,
-  PaymentMethodConfig,
+  PaymentMethodAdminConfig,
   PublicationState,
   RateOptionDTO,
   ReleaseStatus,
@@ -217,6 +217,7 @@ export const AdminCatalogPage: React.FC = () => {
 
 export const AdminPricesPage: React.FC = () => {
   const { catalog, approvedRates, repo, locale, t, isDemoMode } = useApp();
+  const [categoryTab, setCategoryTab] = useState<'core' | 'addons' | 'solutions' | 'plans'>('core');
   const [editingRate, setEditingRate] = useState<RateOptionDTO | null>(null);
   const [priceMajor, setPriceMajor] = useState('');
   const [isNullPrice, setIsNullPrice] = useState(true);
@@ -271,10 +272,20 @@ export const AdminPricesPage: React.FC = () => {
       return;
     }
     setStatusMsg(
-      `Saved ${editingRate.id} (${res.data.source_release_status}, active=${String(res.data.active)}, price=${formatBDTMinor(res.data.price_minor, locale)}).`,
+      `Saved ${editingRate.id} (${res.data.source_release_status}, active=${String(res.data.active)}, version=${res.data.price_version}, price=${formatBDTMinor(res.data.price_minor, locale)}).`,
     );
     setEditingRate(null);
   };
+
+  const visibleCanonicalRates: RateOptionDTO[] = catalog
+    ? categoryTab === 'core'
+      ? catalog.core_rate_options
+      : categoryTab === 'addons'
+        ? catalog.addons
+        : categoryTab === 'solutions'
+          ? catalog.solutions
+          : catalog.managed_plan_tiers
+    : [];
 
   return (
     <AdminLayout>
@@ -397,12 +408,32 @@ export const AdminPricesPage: React.FC = () => {
         </section>
 
         {catalog && (
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Canonical Core Rates ({catalog.core_rate_options.length})
-            </h2>
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {(
+                [
+                  ['core', `Core Rates (${catalog.core_rate_options.length})`],
+                  ['addons', `Add-ons (${catalog.addons.length})`],
+                  ['solutions', `Solutions (${catalog.solutions.length})`],
+                  ['plans', `Managed Plans (${catalog.managed_plan_tiers.length})`],
+                ] as const
+              ).map(([tabKey, label]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setCategoryTab(tabKey)}
+                  className={`rounded-lg border px-3 py-1.5 font-medium transition-colors ${
+                    categoryTab === tabKey
+                      ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)] max-h-[420px] overflow-y-auto">
-              {catalog.core_rate_options.map((r) => (
+              {visibleCanonicalRates.map((r) => (
                 <div key={r.id} className="p-3 flex items-center justify-between gap-3 text-xs">
                   <span>
                     <span className="font-tabular text-[#C6A66D] mr-2">{r.id}</span>
@@ -524,59 +555,223 @@ export const AdminContentPage: React.FC = () => {
 
 export const AdminSettingsPage: React.FC = () => {
   const { repo, session, t, isDemoMode } = useApp();
-  const [methods, setMethods] = useState<PaymentMethodConfig[]>([]);
+  const [methods, setMethods] = useState<PaymentMethodAdminConfig[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
+  const [editingMethod, setEditingMethod] = useState<PaymentMethodAdminConfig | null>(null);
+  const [accountType, setAccountType] = useState<'MERCHANT' | 'PERSONAL' | 'PAYMENT_GATEWAY_QR' | 'BANK'>('MERCHANT');
+  const [destinationAccount, setDestinationAccount] = useState('');
+  const [qrObjectKey, setQrObjectKey] = useState('');
+  const [instructionsEn, setInstructionsEn] = useState('');
+  const [instructionsBn, setInstructionsBn] = useState('');
+  const [termsConfirmed, setTermsConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const load = async () => {
+    setLoading(true);
+    const [m, c] = await Promise.all([repo.adminListPaymentMethodConfigs(), repo.getContentSettings()]);
+    if (m.data) setMethods(m.data);
+    if (c.data) setContent(c.data);
+    if (m.error) setErrorMsg(m.error.message);
+    setLoading(false);
+  };
+
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
-      setLoading(true);
-      Promise.all([repo.listPaymentMethods(), repo.getContentSettings()]).then(([m, c]) => {
-        if (m.data) setMethods(m.data);
-        if (c.data) setContent(c.data);
-        if (m.error) setErrorMsg(m.error.message);
-        setLoading(false);
-      });
+      load();
     } else {
       setLoading(false);
     }
   }, [repo, session]);
+
+  const beginEditMethod = (m: PaymentMethodAdminConfig) => {
+    setEditingMethod(m);
+    setAccountType(m.account_type ?? (m.id === 'pathao_pay_qr' ? 'PAYMENT_GATEWAY_QR' : 'MERCHANT'));
+    setDestinationAccount(m.destination_account ?? '');
+    setQrObjectKey(m.qr_object_key ?? '');
+    setInstructionsEn(m.destination_instructions_en ?? m.account_hint_en);
+    setInstructionsBn(m.destination_instructions_bn ?? m.account_hint_bn);
+    setTermsConfirmed(m.founder_terms_confirmed);
+    setErrorMsg(null);
+    setStatusMsg(null);
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMethod) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await repo.adminConfigurePaymentMethod({
+      method_id: editingMethod.id,
+      account_type: accountType,
+      destination_account: destinationAccount.trim(),
+      account_hint_en: editingMethod.account_hint_en,
+      account_hint_bn: editingMethod.account_hint_bn,
+      qr_object_key: qrObjectKey.trim() || null,
+      instructions_en: instructionsEn.trim(),
+      instructions_bn: instructionsBn.trim(),
+      founder_terms_confirmed: termsConfirmed,
+      enabled: editingMethod.enabled,
+    });
+    setSaving(false);
+    if (res.error) {
+      setErrorMsg(res.error.message);
+      return;
+    }
+    setStatusMsg(`Saved protected receiver configuration for ${editingMethod.label_en}.`);
+    setEditingMethod(null);
+    await load();
+  };
 
   return (
     <AdminLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.settings}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
+        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
 
         {loading ? (
           <ConsoleSkeleton variant="form" />
         ) : (
           <>
+            {editingMethod && (
+              <form
+                onSubmit={handleSaveConfig}
+                className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">
+                    Configure Protected Receiver: {editingMethod.label_en}
+                  </p>
+                  <button type="button" onClick={() => setEditingMethod(null)} className="text-[var(--text-muted)]">
+                    {t.common.cancel}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[var(--text-secondary)] mb-1">Account Type</label>
+                    <select
+                      value={accountType}
+                      onChange={(e) => setAccountType(e.target.value as 'MERCHANT' | 'PERSONAL' | 'PAYMENT_GATEWAY_QR' | 'BANK')}
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                    >
+                      <option value="MERCHANT">MERCHANT</option>
+                      <option value="PERSONAL">PERSONAL</option>
+                      <option value="PAYMENT_GATEWAY_QR">PAYMENT_GATEWAY_QR</option>
+                      <option value="BANK">BANK</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] mb-1">
+                      Destination Wallet / Account Number (Private — Order-Scoped Only)
+                    </label>
+                    <input
+                      type="text"
+                      value={destinationAccount}
+                      onChange={(e) => setDestinationAccount(e.target.value)}
+                      placeholder="Stored in protected payment_method_secrets"
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] mb-1">
+                    Private QR Storage Object Key (Optional — e.g. payment-qr/pathao.png)
+                  </label>
+                  <input
+                    type="text"
+                    value={qrObjectKey}
+                    onChange={(e) => setQrObjectKey(e.target.value)}
+                    placeholder="payment-qr/method-qr.png"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[var(--text-secondary)] mb-1">Order Payment Instructions (EN)</label>
+                    <textarea
+                      rows={2}
+                      value={instructionsEn}
+                      onChange={(e) => setInstructionsEn(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-2.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] mb-1">Order Payment Instructions (BN)</label>
+                    <textarea
+                      rows={2}
+                      value={instructionsBn}
+                      onChange={(e) => setInstructionsBn(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-2.5"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={termsConfirmed}
+                    onChange={(e) => setTermsConfirmed(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Founder Commercial Gate: I confirm this receiver account complies with provider merchant/commercial terms and is authorized for authenticated order payment instructions.
+                  </span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+                >
+                  {saving ? 'Saving...' : 'Save Receiver Configuration'}
+                </button>
+              </form>
+            )}
+
             <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4">
               <h2 className="text-base font-semibold text-[var(--text-primary)]">
                 {isDemoMode
                   ? 'Demo Manual Payment Methods (No real wallets or API keys stored)'
-                  : 'Manual Payment Methods Configuration'}
+                  : 'Protected Manual Payment Methods Configuration'}
               </h2>
               <div className="space-y-2.5">
                 {methods.map((m) => (
-                  <label
+                  <div
                     key={m.id}
-                    className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3.5 text-sm"
                   >
-                    <span>{m.label_en}</span>
-                    <input
-                      type="checkbox"
-                      checked={m.enabled}
-                      onChange={async (e) => {
-                        setErrorMsg(null);
-                        const res = await repo.adminTogglePaymentMethod(m.id, e.target.checked);
-                        if (res.error) setErrorMsg(res.error.message);
-                        else if (res.data) setMethods(res.data);
-                      }}
-                    />
-                  </label>
+                    <div className="space-y-0.5">
+                      <p className="font-medium text-[var(--text-primary)]">{m.label_en}</p>
+                      <p className="text-xs font-tabular text-[var(--text-muted)]">
+                        {m.account_type ?? 'UNSET'} · {m.destination_account ? 'Account configured' : m.qr_object_key ? 'QR configured' : 'Receiver not configured'} ·{' '}
+                        {m.founder_terms_confirmed ? 'Terms confirmed' : 'Terms pending'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => beginEditMethod(m)}
+                        className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs hover:border-[#C6A66D]"
+                      >
+                        Configure
+                      </button>
+                      <label className="inline-flex items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={m.enabled}
+                          onChange={async (e) => {
+                            setErrorMsg(null);
+                            const res = await repo.adminTogglePaymentMethod(m.id, e.target.checked);
+                            if (res.error) setErrorMsg(res.error.message);
+                            else await load();
+                          }}
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    </div>
+                  </div>
                 ))}
               </div>
             </section>

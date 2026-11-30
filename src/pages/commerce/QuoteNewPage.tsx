@@ -1,25 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
-import type { QuoteRecord } from '../../domain/types';
+import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
 export const QuoteNewPage: React.FC = () => {
-  const { cart, session, repo, locale, t, clearCart, isOnline } = useApp();
+  const { cart, session, repo, locale, t, clearCart, isOnline, isDemoMode } = useApp();
   const { navigate } = useRouter();
   const [briefNotes, setBriefNotes] = useState('');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
+  const [content, setContent] = useState<ContentSettingsRecord | null>(null);
+  const [consentMap, setConsentMap] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const loadQuotes = async () => {
     setLoading(true);
-    const res = await repo.listQuotes();
-    if (res.data) setQuotes(res.data);
+    const [qRes, cRes] = await Promise.all([repo.listQuotes(), repo.getContentSettings()]);
+    if (qRes.data) setQuotes(qRes.data);
+    if (cRes.data) setContent(cRes.data);
     setLoading(false);
   };
 
@@ -54,11 +57,31 @@ export const QuoteNewPage: React.FC = () => {
     await loadQuotes();
   };
 
-  const handleAcceptOffer = async (quoteId: string) => {
+  const activePolicyVersion = content?.universal_policy_version ?? (isDemoMode ? 'MSIT-POLICY-DEMO-v1' : '');
+
+  const handleAcceptOffer = async (qt: QuoteRecord) => {
     setErrorMsg(null);
-    const res = await repo.acceptQuote(quoteId);
+    if (!activePolicyVersion) {
+      setErrorMsg('Active policy version could not be verified. Reload and try again.');
+      return;
+    }
+    if (!consentMap[qt.id]) {
+      setErrorMsg(
+        locale === 'bn'
+          ? 'কোটেশন অফার গ্রহণের আগে নীতিমালা সম্মতিতে টিক দিন।'
+          : 'You must acknowledge the universal service policy before accepting this quote.',
+      );
+      return;
+    }
+    const res = await repo.acceptQuote(qt.id, {
+      policy_accepted: true,
+      policy_version: activePolicyVersion,
+      expected_offer_version: qt.offer_version ?? 1,
+      expected_amount_minor: qt.offered_amount_minor ?? undefined,
+      idempotency_key: `qt-accept-${qt.id}-v${qt.offer_version ?? 1}`,
+    });
     if (res.error || !res.data) {
-      setErrorMsg(res.error?.message ?? 'Could not accept quote.');
+      setErrorMsg(locale === 'bn' && res.error?.messageBn ? res.error.messageBn : res.error?.message ?? 'Could not accept quote.');
       return;
     }
     navigate(`/checkout/${res.data.id}`);
@@ -133,43 +156,87 @@ export const QuoteNewPage: React.FC = () => {
               {locale === 'bn' ? 'আপনার কোটেশনসমূহ' : 'Your Quotes'} ({quotes.length})
             </h2>
             <div className="space-y-3">
-              {quotes.map((qt) => (
-                <div
-                  key={qt.id}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="font-tabular font-semibold text-[#C6A66D]">{qt.quote_code}</span>
-                      <StatusLabel
-                        tone={qt.state === 'OFFERED' ? 'gold' : qt.state === 'ACCEPTED' ? 'emerald' : 'neutral'}
-                        label={t.quoteStates[qt.state]}
-                      />
-                    </div>
-                    <p className="text-sm font-medium text-[var(--text-primary)]">{qt.brief_notes}</p>
-                    {qt.offer_notes && <p className="text-xs text-[var(--text-secondary)]">{qt.offer_notes}</p>}
-                    <p className="text-xs font-tabular text-[var(--text-muted)]">
-                      {locale === 'bn' ? 'মেয়াদ:' : 'Expires:'} {formatDhakaTime(qt.expires_at_utc, locale)}
-                    </p>
-                  </div>
+              {quotes.map((qt) => {
+                const isExpired = new Date(qt.expires_at_utc).getTime() <= Date.now();
+                return (
+                  <div
+                    key={qt.id}
+                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-3 text-xs">
+                          <span className="font-tabular font-semibold text-[#C6A66D]">
+                            {qt.quote_code} {qt.offer_version ? `· v${qt.offer_version}` : ''}
+                          </span>
+                          <StatusLabel
+                            tone={qt.state === 'OFFERED' ? 'gold' : qt.state === 'ACCEPTED' ? 'emerald' : 'neutral'}
+                            label={t.quoteStates[qt.state]}
+                          />
+                        </div>
+                        <p className="text-sm font-medium text-[var(--text-primary)]">{qt.brief_notes}</p>
+                        {qt.offer_notes && <p className="text-xs text-[var(--text-secondary)]">{qt.offer_notes}</p>}
+                        <p className="text-xs font-tabular text-[var(--text-muted)]">
+                          {locale === 'bn' ? 'মেয়াদ:' : 'Expires:'} {formatDhakaTime(qt.expires_at_utc, locale)}
+                        </p>
+                      </div>
 
-                  <div className="flex items-center gap-3">
-                    <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
-                      {formatBDTMinor(qt.offered_amount_minor, locale)}
-                    </span>
-                    {qt.state === 'OFFERED' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAcceptOffer(qt.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
+                      <div className="text-right">
+                        <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                          {formatBDTMinor(qt.offered_amount_minor, locale)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {qt.state === 'OFFERED' && !isExpired && (
+                      <div className="pt-3 border-t border-[var(--border-hairline)] space-y-3">
+                        {content && (
+                          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-xs text-[var(--text-secondary)] space-y-1">
+                            <p className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#C6A66D]" />
+                              <span>{activePolicyVersion}</span>
+                            </p>
+                            <p>{locale === 'bn' ? content.universal_policy_summary_bn : content.universal_policy_summary_en}</p>
+                          </div>
+                        )}
+                        <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[var(--text-primary)]">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(consentMap[qt.id])}
+                            onChange={(e) => setConsentMap({ ...consentMap, [qt.id]: e.target.checked })}
+                            className="mt-0.5 h-4 w-4 accent-[#2459E0]"
+                          />
+                          <span>{t.checkout.policyConsentLabel}</span>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!isOnline || !consentMap[qt.id]}
+                          onClick={() => handleAcceptOffer(qt)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{locale === 'bn' ? 'অফার গ্রহণ ও পেমেন্ট' : 'Accept & Checkout'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {qt.state === 'OFFERED' && isExpired && (
+                      <p className="text-xs text-rose-400">
+                        {locale === 'bn' ? 'এই কোটেশনটির মেয়াদ উত্তীর্ণ হয়েছে।' : 'This quote offer has expired.'}
+                      </p>
+                    )}
+
+                    {qt.state === 'ACCEPTED' && qt.accepted_order_id && (
+                      <AppLink
+                        to={`/app/orders/${qt.accepted_order_id}`}
+                        className="inline-flex text-xs text-[#2459E0] dark:text-sky-400 hover:underline"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{locale === 'bn' ? 'অফার গ্রহণ ও পেমেন্ট' : 'Accept & Checkout'}</span>
-                      </button>
+                        {t.checkout.goToWorkspaceOrder} →
+                      </AppLink>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )
@@ -177,3 +244,4 @@ export const QuoteNewPage: React.FC = () => {
     </PageTransition>
   );
 };
+

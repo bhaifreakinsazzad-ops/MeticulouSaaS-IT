@@ -6,9 +6,11 @@ import {
   canTransitionSubscription,
   evaluateAmountMismatch,
   normalizePaymentReference,
+  reconcileLedgerTotals,
 } from '../domain/stateMachines';
 import { validatePrivateUploadFile } from '../domain/validation';
 import type {
+  AcceptQuoteInput,
   AddonDTO,
   AdminRateDraftInput,
   AdminServiceDraftInput,
@@ -20,20 +22,26 @@ import type {
   CartCalculationResult,
   CartItemInput,
   CatalogSummary,
+  ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
   ErrorCode,
+  LedgerEntryRecord,
   ManagedPlanDTO,
   NotificationRecord,
+  OrderPaymentInstructionDTO,
   OrderRecord,
   OrderState,
+  PaymentMethodAdminConfig,
   PaymentMethodConfig,
+  PaymentMethodId,
   PaymentSubmissionRecord,
   QuoteRecord,
   RateOptionDTO,
   ReceiptRecord,
   ResultEnvelope,
   ServiceFamilyDTO,
+  SubscriptionBillingCycleRecord,
   SubscriptionRecord,
   SupportThreadRecord,
   UserSession,
@@ -82,6 +90,39 @@ function deepClone<T>(val: T): T {
   return JSON.parse(JSON.stringify(val)) as T;
 }
 
+function stablePayloadHash(payload: unknown): string {
+  const canonicalize = (val: unknown): unknown => {
+    if (Array.isArray(val)) return val.map(canonicalize);
+    if (val && typeof val === 'object') {
+      return Object.keys(val as Record<string, unknown>)
+        .sort()
+        .reduce<Record<string, unknown>>((acc, key) => {
+          const v = (val as Record<string, unknown>)[key];
+          if (v !== undefined) acc[key] = canonicalize(v);
+          return acc;
+        }, {});
+    }
+    return val;
+  };
+  return JSON.stringify(canonicalize(payload));
+}
+
+interface StoredIdempotencyRecord {
+  payloadHash: string;
+  response: unknown;
+}
+
+interface PaymentMethodSecretMock {
+  method_id: PaymentMethodId;
+  account_type: PaymentMethodAdminConfig['account_type'];
+  destination_account: string | null;
+  qr_object_key: string | null;
+  instructions_en: string | null;
+  instructions_bn: string | null;
+  founder_terms_confirmed: boolean;
+  founder_confirmed_at_utc: string | null;
+}
+
 export class MockRepository implements IRepository {
   readonly mode = 'DEMO_MOCK' as const;
 
@@ -93,6 +134,21 @@ export class MockRepository implements IRepository {
   private demoPlans: ManagedPlanDTO[] = deepClone(DEMO_PLAN_FIXTURES);
 
   private paymentMethods: PaymentMethodConfig[] = deepClone(INITIAL_PAYMENT_METHODS);
+  private paymentMethodSecrets: Map<PaymentMethodId, PaymentMethodSecretMock> = new Map(
+    INITIAL_PAYMENT_METHODS.map((m) => [
+      m.id,
+      {
+        method_id: m.id,
+        account_type: m.id === 'pathao_pay_qr' ? 'PAYMENT_GATEWAY_QR' : 'MERCHANT',
+        destination_account: m.id === 'pathao_pay_qr' ? '' : `DEMO-${m.id.toUpperCase()}-PLACEHOLDER`,
+        qr_object_key: m.id === 'pathao_pay_qr' ? 'demo/payment-qr/pathao-placeholder.png' : null,
+        instructions_en: m.account_hint_en,
+        instructions_bn: m.account_hint_bn,
+        founder_terms_confirmed: true,
+        founder_confirmed_at_utc: '2026-11-26T00:00:00.000Z',
+      },
+    ]),
+  );
   private businesses: Map<string, BusinessProfileRecord> = new Map([
     [DEMO_CUSTOMER_ACCOUNT.user_id, deepClone(INITIAL_BUSINESS_PROFILE)],
     [
@@ -116,6 +172,24 @@ export class MockRepository implements IRepository {
   private supportThreads: SupportThreadRecord[] = deepClone(INITIAL_SUPPORT_THREADS);
   private auditEvents: AuditEventRecord[] = deepClone(INITIAL_AUDIT_EVENTS);
   private contentSettings: ContentSettingsRecord = deepClone(INITIAL_CONTENT_SETTINGS);
+  private verifiedReferences: Set<string> = new Set(
+    INITIAL_PAYMENTS.filter((p) => p.status === 'VERIFIED').map(
+      (p) => `${p.method_id}:${normalizePaymentReference(p.reference_raw, p.method_id)}`,
+    ),
+  );
+  private ledgerEntries: LedgerEntryRecord[] = INITIAL_PAYMENTS.filter((p) => p.status === 'VERIFIED').map((p) => ({
+    id: `led-${p.id}`,
+    order_id: p.order_id,
+    payment_id: p.id,
+    entry_type: 'CREDIT_VERIFIED' as const,
+    amount_minor: p.verified_amount_minor ?? p.submitted_amount_minor,
+    currency: 'BDT' as const,
+    note: p.review_note ?? 'Demo verified fixture.',
+    actor_id: DEMO_FOUNDER_ACCOUNT.user_id,
+    created_at_utc: p.reviewed_at_utc ?? p.submitted_at_utc,
+  }));
+  private idempotencyStore: Map<string, StoredIdempotencyRecord> = new Map();
+  private rateVersionCounter = 1;
 
   constructor(isOnlineProvider?: () => boolean) {
     this.isOnlineProvider =
@@ -145,6 +219,21 @@ export class MockRepository implements IRepository {
         if (Array.isArray(parsed.supportThreads)) this.supportThreads = parsed.supportThreads as SupportThreadRecord[];
         if (Array.isArray(parsed.auditEvents)) this.auditEvents = parsed.auditEvents as AuditEventRecord[];
         if (Array.isArray(parsed.paymentMethods)) this.paymentMethods = parsed.paymentMethods as PaymentMethodConfig[];
+        if (Array.isArray(parsed.paymentMethodSecrets)) {
+          this.paymentMethodSecrets = new Map(parsed.paymentMethodSecrets as Array<[PaymentMethodId, PaymentMethodSecretMock]>);
+        }
+        if (Array.isArray(parsed.verifiedReferences)) {
+          this.verifiedReferences = new Set(parsed.verifiedReferences as string[]);
+        }
+        if (Array.isArray(parsed.ledgerEntries)) {
+          this.ledgerEntries = parsed.ledgerEntries as LedgerEntryRecord[];
+        }
+        if (Array.isArray(parsed.idempotencyStore)) {
+          this.idempotencyStore = new Map(parsed.idempotencyStore as Array<[string, StoredIdempotencyRecord]>);
+        }
+        if (typeof parsed.rateVersionCounter === 'number') {
+          this.rateVersionCounter = parsed.rateVersionCounter;
+        }
         if (parsed.contentSettings) this.contentSettings = parsed.contentSettings as ContentSettingsRecord;
       }
     } catch {
@@ -175,12 +264,51 @@ export class MockRepository implements IRepository {
           supportThreads: this.supportThreads,
           auditEvents: this.auditEvents,
           paymentMethods: this.paymentMethods,
+          paymentMethodSecrets: Array.from(this.paymentMethodSecrets.entries()),
+          verifiedReferences: Array.from(this.verifiedReferences.values()),
+          ledgerEntries: this.ledgerEntries,
+          idempotencyStore: Array.from(this.idempotencyStore.entries()),
+          rateVersionCounter: this.rateVersionCounter,
           contentSettings: this.contentSettings,
         }),
       );
     } catch {
       // ignore storage quota errors
     }
+  }
+
+  private checkIdempotency<T>(
+    actorId: string,
+    operation: string,
+    key: string | undefined,
+    payload: unknown,
+  ): { hit: true; result: ResultEnvelope<T> } | { hit: false; scopeKey: string | null; payloadHash: string } {
+    const cleanKey = key?.trim();
+    const payloadHash = stablePayloadHash(payload);
+    if (!cleanKey) {
+      return { hit: false, scopeKey: null, payloadHash };
+    }
+    const scopeKey = `${actorId}::${operation}::${cleanKey}`;
+    const existing = this.idempotencyStore.get(scopeKey);
+    if (existing) {
+      if (existing.payloadHash !== payloadHash) {
+        return {
+          hit: true,
+          result: err(
+            'CONFLICT',
+            'Idempotency key was already used with a different request payload.',
+            'এই আইডেমপোটেন্সি কী ইতিমধ্যেই ভিন্ন অনুরোধের জন্য ব্যবহৃত হয়েছে।',
+          ),
+        };
+      }
+      return { hit: true, result: ok(deepClone(existing.response as T)) };
+    }
+    return { hit: false, scopeKey, payloadHash };
+  }
+
+  private recordIdempotency(scopeKey: string | null, payloadHash: string, response: unknown) {
+    if (!scopeKey) return;
+    this.idempotencyStore.set(scopeKey, { payloadHash, response: deepClone(response) });
   }
 
   private buildLookup(): CatalogLookup {
@@ -195,6 +323,7 @@ export class MockRepository implements IRepository {
     return {
       ratesById: new Map(allRates.map((r) => [r.id, r])),
       addonsById: new Map(allAddons.map((a) => [a.id, a])),
+      solutionsById: new Map(this.catalog.solutions.map((s) => [s.id, s])),
     };
   }
 
@@ -579,31 +708,86 @@ export class MockRepository implements IRepository {
     return ok(deepClone(this.quotes.filter((q) => q.owner_id === user.user_id)));
   }
 
-  async acceptQuote(quoteId: string, _idempotencyKey?: string): Promise<ResultEnvelope<OrderRecord>> {
+  async getOrderPaymentInstructions(orderId: string): Promise<ResultEnvelope<OrderPaymentInstructionDTO[]>> {
+    const user = this.requireAuth();
+    if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+    const order = this.orders.find((o) => o.id === orderId);
+    if (!order) return err('NOT_FOUND', 'Order not found.', 'অর্ডার পাওয়া যায়নি।');
+    if (user.role !== 'FOUNDER_ADMIN' && order.owner_id !== user.user_id) {
+      return err('FORBIDDEN', 'Access denied.', 'অনুমতি নেই।');
+    }
+
+    const instructions: OrderPaymentInstructionDTO[] = [];
+    for (const m of this.paymentMethods) {
+      if (!m.enabled) continue;
+      const secret = this.paymentMethodSecrets.get(m.id);
+      if (!secret || !secret.founder_terms_confirmed) continue;
+      const hasConfig = Boolean(secret.destination_account?.trim() || secret.qr_object_key?.trim());
+      if (!hasConfig) continue;
+      const dest = secret.destination_account?.trim() ?? '';
+      const masked = dest.length > 4 ? `${dest.slice(0, 3)}***${dest.slice(-4)}` : dest;
+      instructions.push({
+        id: m.id,
+        label_en: m.label_en,
+        label_bn: m.label_bn,
+        account_type: secret.account_type,
+        destination_account: dest,
+        destination_wallet_masked: masked,
+        instructions_en: secret.instructions_en ?? m.account_hint_en,
+        instructions_bn: secret.instructions_bn ?? m.account_hint_bn,
+        qr_object_key: secret.qr_object_key,
+        order_code: order.order_code,
+        balance_due_minor: order.balance_due_minor,
+      });
+    }
+    return ok(instructions);
+  }
+
+  async acceptQuote(quoteId: string, input: AcceptQuoteInput): Promise<ResultEnvelope<OrderRecord>> {
     if (!this.checkOnline()) {
       return err('OFFLINE', 'Checkout disabled while offline.', 'অফলাইন অবস্থায় চেকআউট বন্ধ রয়েছে।');
     }
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+
+    const idem = this.checkIdempotency<OrderRecord>(user.user_id, 'accept_quote', input.idempotency_key, {
+      quoteId,
+      policy_version: input.policy_version,
+      expected_offer_version: input.expected_offer_version ?? null,
+      expected_amount_minor: input.expected_amount_minor ?? null,
+    });
+    if (idem.hit) return idem.result;
+
+    if (!input.policy_accepted || !input.policy_version?.trim()) {
+      return err(
+        'VALIDATION',
+        'Explicit policy acceptance and active policy version are required before accepting a quote.',
+        'কোটেশন গ্রহণের আগে নীতিমালা সম্মতি ও কার্যকর নীতি সংস্করণ আবশ্যক।',
+      );
+    }
+
     const quote = this.quotes.find((q) => q.id === quoteId);
     if (!quote) return err('NOT_FOUND', 'Quote not found.', 'কোটেশন পাওয়া যায়নি।');
     if (quote.owner_id !== user.user_id) return err('FORBIDDEN', 'Access denied.', 'অনুমতি নেই।');
     if (quote.state === 'ACCEPTED') {
-      const existingOrder = this.orders.find((o) => o.brief_summary === quote.brief_notes && o.owner_id === user.user_id);
-      if (existingOrder) return ok(deepClone(existingOrder));
-      return err('CONFLICT', 'Quote already accepted.', 'কোটেশন ইতিমধ্যেই গৃহীত হয়েছে।');
+      return err('CONFLICT', 'Quote has already been accepted.', 'কোটেশন ইতিমধ্যেই গৃহীত হয়েছে।');
     }
-    if (new Date(quote.expires_at_utc).getTime() < Date.now()) {
-      quote.state = 'EXPIRED';
+    if (new Date(quote.expires_at_utc).getTime() <= Date.now()) {
       return err('INVALID_TRANSITION', 'Quote has expired and cannot be accepted.', 'কোটেশনের মেয়াদ উত্তীর্ণ হয়েছে।');
     }
-    if (!canTransitionQuote(quote.state, 'ACCEPTED') || quote.offered_amount_minor === null) {
+    if (!canTransitionQuote(quote.state, 'ACCEPTED') || quote.offered_amount_minor === null || quote.offered_amount_minor <= 0) {
       return err('INVALID_TRANSITION', 'Only an offered quote with an approved amount can be accepted.', 'শুধুমাত্র অফারকৃত কোটেশন গ্রহণ করা যাবে।');
     }
+    if (input.expected_offer_version !== undefined && (quote.offer_version ?? 1) !== input.expected_offer_version) {
+      return err('PRICE_CHANGED', 'Quote offer version changed. Refresh before accepting.', 'কোটেশন অফার পরিবর্তিত হয়েছে। অনুগ্রহ করে রিফ্রেশ করুন।');
+    }
+    if (input.expected_amount_minor !== undefined && quote.offered_amount_minor !== input.expected_amount_minor) {
+      return err('PRICE_CHANGED', 'Quote offer amount changed. Refresh before accepting.', 'কোটেশনের মূল্য পরিবর্তিত হয়েছে। অনুগ্রহ করে রিফ্রেশ করুন।');
+    }
 
-    quote.state = 'ACCEPTED';
-    const orderId = uid('ord');
     const now = new Date().toISOString();
+    const orderId = uid('ord');
+    const offerVersion = quote.offer_version ?? 1;
     const order: OrderRecord = {
       id: orderId,
       order_code: `MSIT-DEMO-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -628,7 +812,7 @@ export class MockRepository implements IRepository {
           is_recurring: false,
           instant_checkout_eligible: true,
           requires_quote: false,
-          price_version: 'accepted-quote-v1',
+          price_version: `quote-offer-v${offerVersion}`,
           stale_price_detected: false,
           warnings: [],
         },
@@ -638,7 +822,9 @@ export class MockRepository implements IRepository {
       total_payable_minor: quote.offered_amount_minor,
       verified_paid_minor: 0,
       balance_due_minor: quote.offered_amount_minor,
-      policy_version: this.contentSettings.universal_policy_version,
+      overpayment_minor: 0,
+      refunded_total_minor: 0,
+      policy_version: input.policy_version.trim(),
       policy_accepted_at_utc: now,
       brief_summary: quote.brief_notes,
       is_demo: true,
@@ -653,13 +839,16 @@ export class MockRepository implements IRepository {
           from_state: null,
           to_state: 'AWAITING_PAYMENT',
           actor_role: 'CUSTOMER',
-          reason: `Created from accepted quote ${quote.quote_code}.`,
+          reason: `Created from accepted quote ${quote.quote_code} (offer v${offerVersion}, policy ${input.policy_version.trim()}).`,
           created_at_utc: now,
         },
       ],
       deliveries: [],
     };
+    quote.state = 'ACCEPTED';
+    quote.accepted_order_id = orderId;
     this.orders.unshift(order);
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, order);
     return ok(deepClone(order));
   }
 
@@ -669,7 +858,15 @@ export class MockRepository implements IRepository {
     }
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required before checkout.', 'চেকআউটের আগে লগইন করুন।');
-    if (!input.policy_accepted) {
+
+    const idem = this.checkIdempotency<OrderRecord>(user.user_id, 'create_order', input.idempotency_key, {
+      items: input.items,
+      brief_summary: input.brief_summary.trim(),
+      policy_version: input.policy_version,
+    });
+    if (idem.hit) return idem.result;
+
+    if (!input.policy_accepted || !input.policy_version.trim()) {
       return err('VALIDATION', 'You must acknowledge the service policy and scoped terms.', 'সেবা নীতিমালা ও শর্তাবলী সম্মতি প্রদান আবশ্যক।');
     }
     if (!input.items.length) {
@@ -707,9 +904,11 @@ export class MockRepository implements IRepository {
       total_payable_minor: calc.grand_initial_payable_minor,
       verified_paid_minor: 0,
       balance_due_minor: calc.grand_initial_payable_minor,
+      overpayment_minor: 0,
+      refunded_total_minor: 0,
       policy_version: input.policy_version,
       policy_accepted_at_utc: now,
-      brief_summary: input.brief_summary.trim() || 'Standard scoped brief',
+      brief_summary: input.brief_summary.trim(),
       is_demo: true,
       created_at_utc: now,
       updated_at_utc: now,
@@ -730,11 +929,11 @@ export class MockRepository implements IRepository {
     };
     this.orders.unshift(order);
 
-    // If order includes a recurring plan fixture, create a PENDING subscription (never active until verified payment + manual activation!)
     const recurringLine = calc.lines.find((l) => l.is_recurring);
     if (recurringLine) {
+      const subId = uid('sub');
       this.subscriptions.unshift({
-        id: uid('sub'),
+        id: subId,
         owner_id: user.user_id,
         plan_id: recurringLine.rate_id,
         plan_name_en: recurringLine.name_en,
@@ -747,10 +946,28 @@ export class MockRepository implements IRepository {
         allowance_summary_bn: 'পেমেন্ট যাচাই ও ম্যানুয়াল অ্যাক্টিভেশনের অপেক্ষায়।',
         linked_order_id: orderId,
         renewal_requested: false,
+        pending_renewal_order_id: null,
+        cycles: [
+          {
+            id: uid('cyc'),
+            subscription_id: subId,
+            cycle_number: 1,
+            cycle_type: 'INITIAL',
+            billing_basis: 'FIXED_30_DAYS',
+            amount_minor: recurringLine.line_total_minor ?? 0,
+            linked_order_id: orderId,
+            is_free_intro: false,
+            status: 'PENDING_PAYMENT',
+            period_start_utc: null,
+            period_end_utc: null,
+            activated_at_utc: null,
+          },
+        ],
         is_demo: true,
       });
     }
 
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, order);
     return ok(deepClone(order));
   }
 
@@ -761,7 +978,7 @@ export class MockRepository implements IRepository {
     const check = validatePrivateUploadFile(file, 'PROOF');
     if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
     return ok({
-      object_key: `demo/${user.user_id}/orders/${orderId}/proofs/${check.safeFileName}`,
+      object_key: `owners/${user.user_id}/orders/${orderId}/proofs/${check.safeFileName}`,
       file_name: check.safeFileName,
     });
   }
@@ -773,32 +990,53 @@ export class MockRepository implements IRepository {
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
 
+    const normalizedRef = normalizePaymentReference(input.reference_raw, input.method_id);
+    const idem = this.checkIdempotency<PaymentSubmissionRecord>(user.user_id, 'submit_payment', input.idempotency_key, {
+      order_id: input.order_id,
+      method_id: input.method_id,
+      reference_normalized: normalizedRef,
+      submitted_amount_minor: input.submitted_amount_minor,
+      proof_object_key: input.proof_object_key ?? null,
+    });
+    if (idem.hit) return idem.result;
+
     const order = this.orders.find((o) => o.id === input.order_id);
     if (!order) return err('NOT_FOUND', 'Order not found.', 'অর্ডার পাওয়া যায়নি।');
     if (order.owner_id !== user.user_id) return err('FORBIDDEN', 'Access denied.', 'অনুমতি নেই।');
     if (order.state !== 'AWAITING_PAYMENT' && order.state !== 'PAYMENT_REVIEW') {
       return err('INVALID_TRANSITION', `Order state ${order.state} cannot accept payment submissions.`, 'এই অবস্থায় পেমেন্ট জমা দেওয়া যাবে না।');
     }
-
-    const existingIdem = this.payments.find((p) => p.idempotency_key === input.idempotency_key);
-    if (existingIdem) return ok(deepClone(existingIdem));
+    if (order.balance_due_minor <= 0) {
+      return err('CONFLICT', 'Order already has zero balance due.', 'এই অর্ডারের কোনো বকেয়া নেই।');
+    }
 
     const method = this.paymentMethods.find((m) => m.id === input.method_id && m.enabled);
     if (!method) return err('VALIDATION', 'Selected payment method is not enabled.', 'নির্বাচিত পেমেন্ট মাধ্যম সক্রিয় নয়।');
 
-    const normalizedRef = normalizePaymentReference(input.reference_raw);
     if (normalizedRef.length < 4) {
       return err('VALIDATION', 'Enter a valid transaction reference (min 4 alphanumeric characters).', 'সঠিক ট্রানজেকশন রেফারেন্স দিন (কমপক্ষে ৪ অক্ষর)।');
     }
-    if (!Number.isFinite(input.submitted_amount_minor) || !Number.isInteger(input.submitted_amount_minor) || input.submitted_amount_minor <= 0) {
+    if (!Number.isSafeInteger(input.submitted_amount_minor) || input.submitted_amount_minor <= 0) {
       return err('VALIDATION', 'Submitted amount must be a positive integer in minor units.', 'জমাকৃত টাকার পরিমাণ শূন্যের বেশি হতে হবে।');
     }
+    if (input.proof_object_key) {
+      const expectedPrefix = `owners/${user.user_id}/orders/${order.id}/proofs/`;
+      const demoPrefix = `demo/${user.user_id}/orders/${order.id}/proofs/`;
+      if (
+        input.proof_object_key.includes('..') ||
+        (!input.proof_object_key.startsWith(expectedPrefix) && !input.proof_object_key.startsWith(demoPrefix))
+      ) {
+        return err('VALIDATION', 'Proof object path does not belong to this order.', 'প্রমাণ ফাইলের পাথ এই অর্ডারের জন্য বৈধ নয়।');
+      }
+    }
 
-    const alreadyVerifiedRef = this.payments.find(
-      (p) => p.method_id === input.method_id && p.reference_normalized === normalizedRef && p.status === 'VERIFIED',
-    );
-    if (alreadyVerifiedRef) {
-      return err('DUPLICATE_REFERENCE', `Reference ${normalizedRef} was already verified on another submission.`, `রেফারেন্স ${normalizedRef} ইতিপূর্বে যাচাইকৃত।`);
+    const refRegistryKey = `${input.method_id}:${normalizedRef}`;
+    if (this.verifiedReferences.has(refRegistryKey)) {
+      return err(
+        'DUPLICATE_REFERENCE',
+        'This transaction reference cannot be reused because it has already been verified.',
+        'এই ট্রানজেকশন রেফারেন্সটি পূর্বে যাচাইকৃত হওয়ায় পুনরায় ব্যবহার করা যাবে না।',
+      );
     }
 
     const duplicatePendingRef = this.payments.some(
@@ -817,6 +1055,7 @@ export class MockRepository implements IRepository {
       submitted_amount_minor: Math.round(input.submitted_amount_minor),
       expected_amount_minor: order.balance_due_minor,
       verified_amount_minor: null,
+      refunded_amount_minor: 0,
       proof_file_name: input.proof_file_name,
       proof_object_key: input.proof_object_key,
       status: 'SUBMITTED',
@@ -843,6 +1082,7 @@ export class MockRepository implements IRepository {
       });
     }
 
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, submission);
     return ok(deepClone(submission));
   }
 
@@ -900,6 +1140,15 @@ export class MockRepository implements IRepository {
 
     const delivery = order.deliveries.find((d) => d.id === deliveryId && d.published);
     if (!delivery) return err('NOT_FOUND', 'Published delivery not found.', 'প্রকাশিত ডেলিভারি পাওয়া যায়নি।');
+    if (delivery.superseded) {
+      return err('CONFLICT', 'This delivery version was superseded by a newer publication.', 'এই ডেলিভারি সংস্করণটি নতুন সংস্করণ দ্বারা প্রতিস্থাপিত হয়েছে।');
+    }
+    if (delivery.customer_status !== 'PENDING_REVIEW') {
+      return err('CONFLICT', 'This delivery version has already been reviewed.', 'এই ডেলিভারিটি ইতিমধ্যেই পর্যালোচনা করা হয়েছে।');
+    }
+    if (decision === 'APPROVED' && order.balance_due_minor > 0) {
+      return err('CONFLICT', 'Cannot complete order while an unpaid balance remains due.', 'বকেয়া থাকা অবস্থায় অর্ডার সম্পন্ন করা যাবে না।');
+    }
 
     if (decision === 'REVISION_REQUESTED' && order.revisions_used >= order.revision_allowance) {
       return err('CONFLICT', 'Included revision allowance is exhausted. Request extra revision add-on.', 'অন্তর্ভুক্ত রিভিশন সীমা শেষ হয়েছে।');
@@ -961,16 +1210,115 @@ export class MockRepository implements IRepository {
     return ok(deepClone(this.subscriptions.filter((s) => s.owner_id === user.user_id)));
   }
 
-  async requestSubscriptionRenewal(subscriptionId: string): Promise<ResultEnvelope<SubscriptionRecord>> {
+  async requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>> {
+    if (!this.checkOnline()) {
+      return err('OFFLINE', 'Renewal request disabled while offline.', 'অফলাইন অবস্থায় নবায়ন অনুরোধ বন্ধ।');
+    }
     const user = this.requireAuth();
     if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+
+    const idem = this.checkIdempotency<SubscriptionRecord>(user.user_id, 'request_renewal', idempotencyKey, {
+      subscriptionId,
+    });
+    if (idem.hit) return idem.result;
+
     const sub = this.subscriptions.find((s) => s.id === subscriptionId);
     if (!sub) return err('NOT_FOUND', 'Subscription not found.', 'সাবস্ক্রিপশন পাওয়া যায়নি।');
     if (sub.owner_id !== user.user_id) return err('FORBIDDEN', 'Access denied.', 'অনুমতি নেই।');
     if (sub.status === 'CANCELLED') {
       return err('INVALID_TRANSITION', 'Cancelled subscription cannot be renewed.', 'বাতিলকৃত সাবস্ক্রিপশন নবায়ন করা যাবে না।');
     }
+    if (sub.status === 'PENDING') {
+      return err('INVALID_TRANSITION', 'Pending subscription must be initially activated before renewal.', 'প্রাথমিক অ্যাক্টিভেশনের আগে নবায়ন করা যাবে না।');
+    }
+    if (sub.renewal_requested || sub.pending_renewal_order_id) {
+      return err('CONFLICT', 'A renewal order is already open for this subscription.', 'এই সাবস্ক্রিপশনের জন্য ইতিমধ্যেই নবায়ন অর্ডার খোলা আছে।');
+    }
+
+    const biz = (await this.getBusinessProfile()).data!;
+    const now = new Date().toISOString();
+    const renewalOrderId = uid('ord-ren');
+    const cycles = sub.cycles ?? [];
+    const nextCycleNumber = cycles.reduce((max, c) => Math.max(max, c.cycle_number), 0) + 1;
+
+    const renewalOrder: OrderRecord = {
+      id: renewalOrderId,
+      order_code: `MSIT-REN-${Math.floor(1000 + Math.random() * 9000)}`,
+      owner_id: user.user_id,
+      business_name: biz.business_name,
+      state: 'AWAITING_PAYMENT',
+      lines: [
+        {
+          rate_id: sub.plan_id,
+          name_en: `${sub.plan_name_en} (Renewal Cycle #${nextCycleNumber})`,
+          mode: 'fixed',
+          unit: 'month',
+          requested_qty: 1,
+          included_qty: 0,
+          billable_qty: 1,
+          unit_price_minor: sub.monthly_amount_minor,
+          discount_minor: 0,
+          service_amount_minor: sub.monthly_amount_minor,
+          external_cost_minor: 0,
+          tax_minor: 0,
+          line_total_minor: sub.monthly_amount_minor,
+          is_recurring: true,
+          instant_checkout_eligible: true,
+          requires_quote: false,
+          price_version: `renewal-cycle-${nextCycleNumber}`,
+          stale_price_detected: false,
+          warnings: [],
+        },
+      ],
+      one_time_total_minor: 0,
+      recurring_monthly_total_minor: sub.monthly_amount_minor,
+      total_payable_minor: sub.monthly_amount_minor,
+      verified_paid_minor: 0,
+      balance_due_minor: sub.monthly_amount_minor,
+      overpayment_minor: 0,
+      refunded_total_minor: 0,
+      policy_version: this.contentSettings.universal_policy_version,
+      policy_accepted_at_utc: now,
+      brief_summary: `Manual renewal cycle #${nextCycleNumber} for ${sub.plan_name_en}.`,
+      is_demo: true,
+      created_at_utc: now,
+      updated_at_utc: now,
+      revision_allowance: 0,
+      revisions_used: 0,
+      events: [
+        {
+          id: uid('evt'),
+          order_id: renewalOrderId,
+          from_state: null,
+          to_state: 'AWAITING_PAYMENT',
+          actor_role: 'CUSTOMER',
+          reason: `Renewal order created for subscription ${sub.id} cycle #${nextCycleNumber}.`,
+          created_at_utc: now,
+        },
+      ],
+      deliveries: [],
+    };
+    this.orders.unshift(renewalOrder);
+
+    const newCycle: SubscriptionBillingCycleRecord = {
+      id: uid('cyc'),
+      subscription_id: sub.id,
+      cycle_number: nextCycleNumber,
+      cycle_type: 'RENEWAL',
+      billing_basis: 'FIXED_30_DAYS',
+      amount_minor: sub.monthly_amount_minor,
+      linked_order_id: renewalOrderId,
+      is_free_intro: false,
+      status: 'PENDING_PAYMENT',
+      period_start_utc: null,
+      period_end_utc: null,
+      activated_at_utc: null,
+    };
+    sub.cycles = [...cycles, newCycle];
     sub.renewal_requested = true;
+    sub.pending_renewal_order_id = renewalOrderId;
+
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, sub);
     return ok(deepClone(sub));
   }
 
@@ -1052,7 +1400,14 @@ export class MockRepository implements IRepository {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin privileges required.', 'শুধুমাত্র ফাউন্ডার অ্যাডমিনের অনুমতি রয়েছে।');
 
-    const verifiedRevenueMinor = this.receipts.reduce((sum, r) => sum + r.verified_amount_minor, 0);
+    const grossVerifiedMinor = this.ledgerEntries
+      .filter((e) => e.entry_type === 'CREDIT_VERIFIED')
+      .reduce((sum, e) => sum + e.amount_minor, 0);
+    const refundedTotalMinor = this.ledgerEntries
+      .filter((e) => e.entry_type === 'DEBIT_REFUND')
+      .reduce((sum, e) => sum + e.amount_minor, 0);
+    const netVerifiedMinor = Math.max(0, grossVerifiedMinor - refundedTotalMinor);
+
     const pendingReviewMinor = this.payments
       .filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW')
       .reduce((sum, p) => sum + p.submitted_amount_minor, 0);
@@ -1090,8 +1445,11 @@ export class MockRepository implements IRepository {
       subscriptions: deepClone(this.subscriptions),
       customers: Array.from(customerMap.values()),
       audit_events: deepClone(this.auditEvents),
+      support_threads: deepClone(this.supportThreads),
       metrics: {
-        verified_revenue_minor: verifiedRevenueMinor,
+        verified_revenue_minor: grossVerifiedMinor,
+        refunded_total_minor: refundedTotalMinor,
+        net_verified_revenue_minor: netVerifiedMinor,
         pending_review_minor: pendingReviewMinor,
         unpaid_balance_minor: unpaidBalanceMinor,
         total_orders: this.orders.length,
@@ -1100,7 +1458,17 @@ export class MockRepository implements IRepository {
     });
   }
 
-  async adminApprovePayment(paymentId: string, verifiedAmountMinor: number, ledgerNote: string) {
+  private reconcileOrderFromLedger(order: OrderRecord) {
+    const entries = this.ledgerEntries.filter((e) => e.order_id === order.id);
+    const totals = reconcileLedgerTotals(entries, order.total_payable_minor);
+    order.verified_paid_minor = totals.netVerifiedPaidMinor;
+    order.balance_due_minor = totals.balanceDueMinor;
+    order.overpayment_minor = totals.overpaymentMinor;
+    order.refunded_total_minor = totals.refundedTotalMinor;
+    return totals;
+  }
+
+  async adminApprovePayment(paymentId: string, verifiedAmountMinor: number, ledgerNote: string, idempotencyKey?: string) {
     const admin = this.requireFounder();
     if (!admin) {
       return err<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
@@ -1109,6 +1477,15 @@ export class MockRepository implements IRepository {
         'অ্যাডমিন অনুমতি প্রয়োজন।',
       );
     }
+
+    const idem = this.checkIdempotency<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
+      admin.user_id,
+      'admin_verify_payment',
+      idempotencyKey,
+      { paymentId, verifiedAmountMinor, ledgerNote: ledgerNote.trim() },
+    );
+    if (idem.hit) return idem.result;
+
     if (!ledgerNote.trim() || ledgerNote.trim().length < 5) {
       return err<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
         'VALIDATION',
@@ -1139,20 +1516,6 @@ export class MockRepository implements IRepository {
         'এই পেমেন্টটি ইতিমধ্যেই যাচাই বা বাতিল হয়েছে। পুনরায় অনুমোদন করা যাবে না।',
       );
     }
-    const alreadyVerifiedElsewhere = this.payments.find(
-      (p) =>
-        p.id !== payment.id &&
-        p.method_id === payment.method_id &&
-        p.reference_normalized === payment.reference_normalized &&
-        p.status === 'VERIFIED',
-    );
-    if (alreadyVerifiedElsewhere) {
-      return err<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
-        'DUPLICATE_REFERENCE',
-        `Reference ${payment.reference_normalized} was already verified on payment ${alreadyVerifiedElsewhere.id}.`,
-        'এই রেফারেন্সটি ইতিমধ্যেই অন্য পেমেন্টে যাচাইকৃত হয়েছে।',
-      );
-    }
 
     const order = this.orders.find((o) => o.id === payment.order_id);
     if (!order) {
@@ -1160,6 +1523,22 @@ export class MockRepository implements IRepository {
         'NOT_FOUND',
         'Linked order not found.',
         'সংশ্লিষ্ট অর্ডার পাওয়া যায়নি।',
+      );
+    }
+    if (order.state === 'DRAFT' || order.state === 'CANCELLED' || order.state === 'COMPLETED') {
+      return err<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
+        'INVALID_TRANSITION',
+        `Cannot verify payment for order in state ${order.state}.`,
+        'এই অবস্থার অর্ডারের পেমেন্ট যাচাই করা যাবে না।',
+      );
+    }
+
+    const refKey = `${payment.method_id}:${payment.reference_normalized}`;
+    if (this.verifiedReferences.has(refKey)) {
+      return err<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(
+        'DUPLICATE_REFERENCE',
+        `Reference ${payment.reference_normalized} was already permanently verified on another payment.`,
+        'এই রেফারেন্সটি ইতিমধ্যেই অন্য পেমেন্টে যাচাইকৃত হয়েছে।',
       );
     }
 
@@ -1173,25 +1552,46 @@ export class MockRepository implements IRepository {
     }
 
     const now = new Date().toISOString();
+    this.verifiedReferences.add(refKey);
     payment.status = 'VERIFIED';
     payment.verified_amount_minor = verifiedAmountMinor;
+    payment.refunded_amount_minor = payment.refunded_amount_minor ?? 0;
     payment.reviewed_at_utc = now;
     payment.review_actor_id = admin.user_id;
     payment.review_note = ledgerNote.trim();
 
-    order.verified_paid_minor += verifiedAmountMinor;
-    order.balance_due_minor = Math.max(0, order.total_payable_minor - order.verified_paid_minor);
+    this.ledgerEntries.push({
+      id: uid('led'),
+      order_id: order.id,
+      payment_id: payment.id,
+      entry_type: 'CREDIT_VERIFIED',
+      amount_minor: verifiedAmountMinor,
+      note: ledgerNote.trim(),
+      created_at_utc: now,
+    });
+
+    const totals = this.reconcileOrderFromLedger(order);
     order.updated_at_utc = now;
 
     const prevState = order.state;
     if (order.balance_due_minor === 0 && (order.state === 'PAYMENT_REVIEW' || order.state === 'AWAITING_PAYMENT')) {
       order.state = 'CONFIRMED';
     } else if (order.balance_due_minor > 0 && order.state === 'PAYMENT_REVIEW') {
-      // Partial payment verified; balance remains due
       order.state = 'AWAITING_PAYMENT';
     }
 
-    const overpaymentMinor = Math.max(0, order.verified_paid_minor - order.total_payable_minor);
+    // Mark matching subscription billing cycle PAID_READY once order balance reaches 0
+    if (order.balance_due_minor === 0) {
+      for (const sub of this.subscriptions) {
+        if (!sub.cycles) continue;
+        for (const cyc of sub.cycles) {
+          if (cyc.linked_order_id === order.id && cyc.status === 'PENDING_PAYMENT') {
+            cyc.status = 'PAID_READY';
+          }
+        }
+      }
+    }
+
     const evtId = uid('evt');
     order.events.push({
       id: evtId,
@@ -1200,8 +1600,8 @@ export class MockRepository implements IRepository {
       to_state: order.state,
       actor_role: 'FOUNDER_ADMIN',
       reason: `Verified ${payment.reference_normalized} (${verifiedAmountMinor} poisha). ${
-        overpaymentMinor > 0
-          ? `Overpayment of ${overpaymentMinor} poisha recorded pending founder refund/credit resolution.`
+        totals.overpaymentMinor > 0
+          ? `Overpayment of ${totals.overpaymentMinor} poisha recorded pending founder refund/credit resolution.`
           : order.balance_due_minor > 0
             ? 'Partial balance remains due.'
             : 'Order confirmed.'
@@ -1235,18 +1635,28 @@ export class MockRepository implements IRepository {
 
     this.appendAudit(admin, 'PAYMENT_VERIFIED', 'PAYMENT', payment.id, `Verified ${payment.reference_normalized} -> ${receipt.receipt_number}`);
 
-    return ok({
+    const response = {
       payment: deepClone(payment),
       receipt: deepClone(receipt),
       order: deepClone(order),
-    });
+    };
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, response);
+    return ok(response);
   }
 
-  async adminRejectPayment(paymentId: string, reason: string) {
+  async adminRejectPayment(paymentId: string, reason: string, idempotencyKey?: string) {
     const admin = this.requireFounder();
     if (!admin) {
       return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
     }
+    const idem = this.checkIdempotency<{ payment: PaymentSubmissionRecord; order: OrderRecord }>(
+      admin.user_id,
+      'admin_reject_payment',
+      idempotencyKey,
+      { paymentId, reason: reason.trim() },
+    );
+    if (idem.hit) return idem.result;
+
     if (!reason.trim() || reason.trim().length < 4) {
       return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('VALIDATION', 'Provide rejection reason.', 'প্রত্যাখ্যানের কারণ উল্লেখ করুন।');
     }
@@ -1294,38 +1704,82 @@ export class MockRepository implements IRepository {
 
     this.appendAudit(admin, 'PAYMENT_REJECTED', 'PAYMENT', payment.id, `Rejected ${payment.reference_normalized}: ${payment.review_note}`);
 
-    return ok({
+    const response = {
       payment: deepClone(payment),
       order: deepClone(order),
-    });
+    };
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, response);
+    return ok(response);
   }
 
-  async adminRefundPayment(paymentId: string, refundAmountMinor: number, reason: string) {
+  async adminRefundPayment(
+    paymentId: string,
+    refundAmountMinor: number,
+    reason: string,
+    refundReference?: string,
+    idempotencyKey?: string,
+  ) {
     const admin = this.requireFounder();
     if (!admin) return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('FORBIDDEN', 'Founder admin required.');
+
+    const idem = this.checkIdempotency<{ payment: PaymentSubmissionRecord; order: OrderRecord }>(
+      admin.user_id,
+      'admin_refund_payment',
+      idempotencyKey,
+      { paymentId, refundAmountMinor, reason: reason.trim(), refundReference: refundReference?.trim() ?? null },
+    );
+    if (idem.hit) return idem.result;
+
     const payment = this.payments.find((p) => p.id === paymentId);
     if (!payment) return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('NOT_FOUND', 'Payment not found.');
-    if (!canTransitionPayment(payment.status, 'REFUNDED')) {
-      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('INVALID_TRANSITION', 'Only verified payments can be refunded.');
+    if (payment.status !== 'VERIFIED' && payment.status !== 'PARTIALLY_REFUNDED') {
+      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('INVALID_TRANSITION', 'Only verified or partially refunded payments can be refunded.');
     }
-    const maxRefundable = payment.verified_amount_minor ?? payment.submitted_amount_minor;
-    if (!Number.isSafeInteger(refundAmountMinor) || refundAmountMinor <= 0 || refundAmountMinor > maxRefundable) {
-      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('VALIDATION', 'Invalid refund amount.');
+
+    const verifiedTotal = payment.verified_amount_minor ?? payment.submitted_amount_minor;
+    const alreadyRefunded = payment.refunded_amount_minor ?? 0;
+    const remainingRefundable = verifiedTotal - alreadyRefunded;
+    if (!Number.isSafeInteger(refundAmountMinor) || refundAmountMinor <= 0 || refundAmountMinor > remainingRefundable) {
+      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>(
+        'VALIDATION',
+        `Invalid refund amount. Remaining refundable balance is ${remainingRefundable} minor units.`,
+      );
     }
-    if (!reason.trim()) return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('VALIDATION', 'Refund reason required.');
+    if (reason.trim().length < 5) {
+      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('VALIDATION', 'Refund reason (min 5 characters) required.');
+    }
 
     const order = this.orders.find((o) => o.id === payment.order_id)!;
     const now = new Date().toISOString();
-    payment.status = 'REFUNDED';
-    payment.review_note = `${payment.review_note ?? ''} | REFUND(${refundAmountMinor}): ${reason.trim()}`.trim();
+    const newRefundedTotal = alreadyRefunded + refundAmountMinor;
+    const nextPaymentStatus = newRefundedTotal >= verifiedTotal ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+    if (!canTransitionPayment(payment.status, nextPaymentStatus)) {
+      return err<{ payment: PaymentSubmissionRecord; order: OrderRecord }>('INVALID_TRANSITION', 'Refund state transition is not permitted.');
+    }
 
-    order.verified_paid_minor = Math.max(0, order.verified_paid_minor - refundAmountMinor);
-    order.balance_due_minor = Math.max(0, order.total_payable_minor - order.verified_paid_minor);
+    payment.refunded_amount_minor = newRefundedTotal;
+    payment.status = nextPaymentStatus;
+    payment.review_note = `${payment.review_note ?? ''} | REFUND(${refundAmountMinor}${refundReference ? `, ref=${refundReference.trim()}` : ''}): ${reason.trim()}`.trim();
+
+    // Note: verifiedReferences is NEVER cleared on refund (CIO-004).
+    this.ledgerEntries.push({
+      id: uid('led'),
+      order_id: order.id,
+      payment_id: payment.id,
+      entry_type: 'DEBIT_REFUND',
+      amount_minor: refundAmountMinor,
+      note: `${reason.trim()}${refundReference ? ` [ref: ${refundReference.trim()}]` : ''}`,
+      created_at_utc: now,
+    });
+
+    this.reconcileOrderFromLedger(order);
     const prevState = order.state;
+    // Never force CANCELLED; only reopen AWAITING_PAYMENT if CONFIRMED now has unpaid balance
     if (order.balance_due_minor > 0 && order.state === 'CONFIRMED') {
       order.state = 'AWAITING_PAYMENT';
     }
     order.updated_at_utc = now;
+
     const evtId = uid('evt');
     order.events.push({
       id: evtId,
@@ -1333,11 +1787,25 @@ export class MockRepository implements IRepository {
       from_state: prevState,
       to_state: order.state,
       actor_role: 'FOUNDER_ADMIN',
-      reason: `Compensating refund entry recorded (${refundAmountMinor} poisha): ${reason.trim()}`,
+      reason: `Compensating ${nextPaymentStatus === 'REFUNDED' ? 'full' : 'partial'} refund entry recorded (${refundAmountMinor} poisha): ${reason.trim()}`,
       created_at_utc: now,
     });
-    this.appendAudit(admin, 'PAYMENT_REFUNDED', 'PAYMENT', payment.id, `Refunded ${refundAmountMinor} minor units`);
-    return ok({ payment: deepClone(payment), order: deepClone(order) });
+
+    this.pushNotification(
+      order.owner_id,
+      evtId,
+      'PAYMENT',
+      `Refund recorded for ${order.order_code}`,
+      `${order.order_code} অর্ডারের রিফান্ড রেকর্ড হয়েছে`,
+      `Compensating refund of ${refundAmountMinor} poisha recorded (${nextPaymentStatus}).`,
+      `${refundAmountMinor} পয়সা রিফান্ড রেকর্ড করা হয়েছে।`,
+      `/app/orders/${order.id}`,
+    );
+    this.appendAudit(admin, 'PAYMENT_REFUNDED', 'PAYMENT', payment.id, `Refunded ${refundAmountMinor} minor units (${nextPaymentStatus})`);
+
+    const response = { payment: deepClone(payment), order: deepClone(order) };
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, response);
+    return ok(response);
   }
 
   async adminUpdateOrderState(orderId: string, nextState: OrderState, reason: string): Promise<ResultEnvelope<OrderRecord>> {
@@ -1347,6 +1815,9 @@ export class MockRepository implements IRepository {
     if (!order) return err('NOT_FOUND', 'Order not found.', 'পাওয়া যায়নি।');
     if (!canTransitionOrder(order.state, nextState)) {
       return err('INVALID_TRANSITION', `Transition ${order.state} -> ${nextState} is not permitted.`, `${order.state} থেকে ${nextState} পরিবর্তন অনুমোদিত নয়।`);
+    }
+    if (nextState === 'CONFIRMED' && order.balance_due_minor > 0) {
+      return err('CONFLICT', 'Order cannot be confirmed while an unpaid balance remains due.', 'বকেয়া থাকা অবস্থায় অর্ডার নিশ্চিত করা যাবে না।');
     }
     if (nextState === 'COMPLETED' && order.balance_due_minor > 0) {
       return err('CONFLICT', 'Order cannot be completed with unpaid balance due.', 'বকেয়া থাকা অবস্থায় অর্ডার সম্পন্ন করা যাবে না।');
@@ -1386,13 +1857,32 @@ export class MockRepository implements IRepository {
     file: File | null,
     fileNameFallback: string,
     notes: string,
+    idempotencyKey?: string,
   ): Promise<ResultEnvelope<DeliveryVersionRecord>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+
+    const idem = this.checkIdempotency<DeliveryVersionRecord>(admin.user_id, 'admin_publish_delivery', idempotencyKey, {
+      orderId,
+      versionLabel: versionLabel.trim(),
+      fileName: file?.name ?? fileNameFallback.trim(),
+      notes: notes.trim(),
+    });
+    if (idem.hit) return idem.result;
+
     const order = this.orders.find((o) => o.id === orderId);
     if (!order) return err('NOT_FOUND', 'Order not found.', 'পাওয়া যায়নি।');
-    if (order.state !== 'IN_PROGRESS' && order.state !== 'CLIENT_REVIEW' && order.state !== 'REVISION_REQUESTED') {
-      return err('INVALID_TRANSITION', 'Order must be IN_PROGRESS or REVISION_REQUESTED to publish delivery.', 'ডেলিভারি প্রকাশের জন্য অর্ডার চলমান অবস্থায় থাকতে হবে।');
+    if (
+      order.state !== 'CONFIRMED' &&
+      order.state !== 'IN_PROGRESS' &&
+      order.state !== 'CLIENT_REVIEW' &&
+      order.state !== 'REVISION_REQUESTED'
+    ) {
+      return err(
+        'INVALID_TRANSITION',
+        `Order in state ${order.state} cannot accept delivery publication.`,
+        'ডেলিভারি প্রকাশের জন্য অর্ডার নিশ্চিত বা চলমান অবস্থায় থাকতে হবে।',
+      );
     }
 
     let safeName = fileNameFallback.trim() || 'demo-deliverable-package.zip';
@@ -1404,6 +1894,13 @@ export class MockRepository implements IRepository {
       sizeLabel = `${Math.max(1, Math.round(file.size / 1024))} KB`;
     }
 
+    // Supersede any previously pending delivery versions
+    for (const existing of order.deliveries) {
+      if (existing.published && existing.customer_status === 'PENDING_REVIEW' && !existing.superseded) {
+        existing.superseded = true;
+      }
+    }
+
     const now = new Date().toISOString();
     const delivery: DeliveryVersionRecord = {
       id: uid('del'),
@@ -1412,11 +1909,12 @@ export class MockRepository implements IRepository {
       file_name: safeName,
       file_size_label: sizeLabel,
       file_size_bytes: file?.size,
-      storage_object_key: `demo/deliveries/${order.id}/${safeName}`,
+      storage_object_key: `deliveries/${order.id}/${safeName}`,
       notes: notes.trim() || 'Published for client review.',
       published: true,
       published_at_utc: now,
       customer_status: 'PENDING_REVIEW',
+      superseded: false,
     };
     order.deliveries.push(delivery);
 
@@ -1445,48 +1943,83 @@ export class MockRepository implements IRepository {
       `/app/orders/${order.id}`,
     );
     this.appendAudit(admin, 'DELIVERY_PUBLISHED', 'DELIVERY', delivery.id, `Published ${delivery.version_label} for ${order.order_code}`);
+
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, delivery);
     return ok(deepClone(delivery));
   }
 
-  async adminActivatePlan(subscriptionId: string): Promise<ResultEnvelope<SubscriptionRecord>> {
+  async adminActivatePlan(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+
+    const idem = this.checkIdempotency<SubscriptionRecord>(admin.user_id, 'admin_activate_subscription', idempotencyKey, {
+      subscriptionId,
+    });
+    if (idem.hit) return idem.result;
+
     const sub = this.subscriptions.find((s) => s.id === subscriptionId);
     if (!sub) return err('NOT_FOUND', 'Subscription not found.', 'পাওয়া যায়নি।');
-
-    if (sub.linked_order_id) {
-      const linkedOrder = this.orders.find((o) => o.id === sub.linked_order_id);
-      if (linkedOrder && linkedOrder.verified_paid_minor <= 0) {
-        return err('CONFLICT', 'Cannot activate subscription before verified payment.', 'যাচাইকৃত পেমেন্ট ছাড়া সাবস্ক্রিপশন সক্রিয় করা যাবে না।');
-      }
-    }
-
-    if (sub.status === 'ACTIVE' && !sub.renewal_requested) {
-      return err('CONFLICT', 'Subscription is already active and no renewal was requested.', 'সাবস্ক্রিপশন ইতিমধ্যেই সক্রিয় রয়েছে।');
+    if (sub.status === 'CANCELLED') {
+      return err('INVALID_TRANSITION', 'Cancelled subscription cannot be activated.', 'বাতিলকৃত সাবস্ক্রিপশন সক্রিয় করা যাবে না।');
     }
     if (!canTransitionSubscription(sub.status, 'ACTIVE')) {
       return err('INVALID_TRANSITION', `Cannot activate from ${sub.status}.`, 'এই অবস্থা থেকে সক্রিয় করা যাবে না।');
     }
 
-    const start = sub.period_end_utc && sub.status === 'ACTIVE' ? new Date(sub.period_end_utc) : new Date();
-    const end = new Date(start.getTime() + 30 * 86400 * 1000);
+    const cycles = sub.cycles ?? [];
+    const readyCycle = cycles.find((c) => c.status === 'PAID_READY');
+    if (!readyCycle) {
+      return err(
+        'CONFLICT',
+        'No unactivated paid billing cycle exists. Verified payment on the initial or renewal order is required first.',
+        'সক্রিয়করণের জন্য কোনো যাচাইকৃত বিলিং সাইকেল পাওয়া যায়নি। আগে পেমেন্ট যাচাই করুন।',
+      );
+    }
+
+    const linkedOrder = this.orders.find((o) => o.id === readyCycle.linked_order_id);
+    if (!linkedOrder || linkedOrder.verified_paid_minor <= 0 || linkedOrder.balance_due_minor > 0) {
+      return err(
+        'CONFLICT',
+        'Cannot activate subscription cycle before full verified payment on its billing order.',
+        'সংশ্লিষ্ট অর্ডারের পূর্ণ যাচাইকৃত পেমেন্ট ছাড়া সাবস্ক্রিপশন সক্রিয় করা যাবে না।',
+      );
+    }
+
+    const nowMs = Date.now();
+    const existingEndMs = sub.period_end_utc ? new Date(sub.period_end_utc).getTime() : 0;
+    const startMs = sub.status === 'ACTIVE' && existingEndMs > nowMs ? existingEndMs : nowMs;
+    const endMs = startMs + 30 * 86400 * 1000;
+    const nowIso = new Date(nowMs).toISOString();
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(endMs).toISOString();
+
+    readyCycle.status = 'ACTIVE';
+    readyCycle.period_start_utc = startIso;
+    readyCycle.period_end_utc = endIso;
+    readyCycle.activated_at_utc = nowIso;
+
     sub.status = 'ACTIVE';
-    sub.period_start_utc = sub.period_start_utc ?? start.toISOString();
-    sub.period_end_utc = end.toISOString();
+    sub.period_start_utc = sub.period_start_utc ?? startIso;
+    sub.period_end_utc = endIso;
     sub.renewal_requested = false;
+    if (sub.pending_renewal_order_id === readyCycle.linked_order_id) {
+      sub.pending_renewal_order_id = null;
+    }
 
     const evtId = uid('evt');
     this.pushNotification(
       sub.owner_id,
       evtId,
       'SUBSCRIPTION',
-      `Subscription ${sub.plan_name_en} activated`,
-      `সাবস্ক্রিপশন ${sub.plan_name_bn} সক্রিয় হয়েছে`,
-      `Active through ${end.toISOString().slice(0, 10)}.`,
-      `মেয়াদ ${end.toISOString().slice(0, 10)} পর্যন্ত সক্রিয়।`,
+      `Subscription ${sub.plan_name_en} activated (Cycle #${readyCycle.cycle_number})`,
+      `সাবস্ক্রিপশন ${sub.plan_name_bn} সক্রিয় হয়েছে (সাইকেল #${readyCycle.cycle_number})`,
+      `Active through ${endIso.slice(0, 10)}.`,
+      `মেয়াদ ${endIso.slice(0, 10)} পর্যন্ত সক্রিয়।`,
       '/app/subscriptions',
     );
-    this.appendAudit(admin, 'SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION', sub.id, `Activated/renewed ${sub.plan_id}`);
+    this.appendAudit(admin, 'SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION', sub.id, `Activated cycle #${readyCycle.cycle_number} for ${sub.plan_id}`);
+
+    this.recordIdempotency(idem.scopeKey, idem.payloadHash, sub);
     return ok(deepClone(sub));
   }
 
@@ -1507,14 +2040,18 @@ export class MockRepository implements IRepository {
         if (input.price_minor !== null && (!Number.isSafeInteger(input.price_minor) || input.price_minor < 0)) {
           return err('VALIDATION', 'Price must be null or a non-negative safe integer.');
         }
+        if (input.active && (input.price_minor === null || input.source_release_status === 'PRE_RELEASE')) {
+          return err('VALIDATION', 'Active rate requires a non-null approved price.');
+        }
         target.price_minor = input.price_minor;
         target.active = input.active;
         target.source_release_status = input.source_release_status;
         if (input.scope_en !== undefined) target.scope_en = input.scope_en;
         if (input.scope_bn !== undefined) target.scope_bn = input.scope_bn;
         if (input.draftBn !== undefined) target.draftBn = input.draftBn;
-        target.price_version = `v-${Date.now().toString(36)}`;
-        this.appendAudit(admin, 'RATE_UPDATED', 'RATE', target.id, `active=${target.active}, status=${target.source_release_status}, price_minor=${target.price_minor}`);
+        this.rateVersionCounter += 1;
+        target.price_version = `v${this.rateVersionCounter}-${Math.random().toString(36).slice(2, 6)}`;
+        this.appendAudit(admin, 'RATE_UPDATED', 'RATE', target.id, `ver=${target.price_version}, active=${target.active}, status=${target.source_release_status}, price_minor=${target.price_minor}`);
         return ok(deepClone(target));
       }
     }
@@ -1543,11 +2080,98 @@ export class MockRepository implements IRepository {
     return ok(deepClone(this.contentSettings));
   }
 
+  async adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    const list: PaymentMethodAdminConfig[] = this.paymentMethods.map((m) => {
+      const secret = this.paymentMethodSecrets.get(m.id);
+      const dest = secret?.destination_account ?? '';
+      const masked = dest.length > 4 ? `${dest.slice(0, 3)}***${dest.slice(-4)}` : dest;
+      return {
+        ...deepClone(m),
+        account_type: secret?.account_type ?? (m.id === 'pathao_pay_qr' ? 'PAYMENT_GATEWAY_QR' : 'MERCHANT'),
+        destination_account: dest,
+        destination_wallet_masked: masked,
+        destination_instructions_en: secret?.instructions_en ?? m.account_hint_en,
+        destination_instructions_bn: secret?.instructions_bn ?? m.account_hint_bn,
+        qr_object_key: secret?.qr_object_key ?? null,
+        founder_terms_confirmed: Boolean(secret?.founder_terms_confirmed),
+      };
+    });
+    return ok(list);
+  }
+
+  async adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    const method = this.paymentMethods.find((m) => m.id === input.method_id);
+    if (!method) return err('NOT_FOUND', 'Payment method not found.', 'পাওয়া যায়নি।');
+
+    if (input.enabled && !input.founder_terms_confirmed) {
+      return err(
+        'VALIDATION',
+        'Founder commercial terms confirmation is required before enabling a payment receiver channel.',
+        'পেমেন্ট চ্যানেল চালু করার আগে প্রতিষ্ঠাতার বাণিজ্যিক শর্তাবলি নিশ্চিত করা আবশ্যক।',
+      );
+    }
+
+    const dest = input.destination_account.trim();
+    const qr = input.qr_object_key?.trim() || null;
+    if (input.enabled && !dest && !qr) {
+      return err(
+        'VALIDATION',
+        'A destination account or private QR object key is required before enabling a payment channel.',
+        'পেমেন্ট চ্যানেল চালু করার আগে অ্যাকাউন্ট নম্বর বা QR অবজেক্ট কী প্রদান করতে হবে।',
+      );
+    }
+
+    if (input.account_hint_en) method.account_hint_en = input.account_hint_en.trim();
+    if (input.account_hint_bn) method.account_hint_bn = input.account_hint_bn.trim();
+
+    const now = new Date().toISOString();
+    const secret: PaymentMethodSecretMock = {
+      method_id: input.method_id,
+      account_type: input.account_type,
+      destination_account: dest || null,
+      qr_object_key: qr,
+      instructions_en: input.instructions_en.trim() || null,
+      instructions_bn: input.instructions_bn.trim() || null,
+      founder_terms_confirmed: input.founder_terms_confirmed,
+      founder_confirmed_at_utc: input.founder_terms_confirmed ? now : null,
+    };
+    this.paymentMethodSecrets.set(input.method_id, secret);
+    method.enabled = Boolean(input.enabled && secret.founder_terms_confirmed && (dest || qr));
+
+    const masked = dest.length > 4 ? `${dest.slice(0, 3)}***${dest.slice(-4)}` : dest;
+    this.appendAudit(admin, 'PAYMENT_METHOD_CONFIGURED', 'PAYMENT_METHOD', input.method_id, `Configured ${input.method_id} (enabled=${method.enabled}, terms=${secret.founder_terms_confirmed})`);
+    return ok({
+      ...deepClone(method),
+      account_type: secret.account_type,
+      destination_account: dest,
+      destination_wallet_masked: masked,
+      destination_instructions_en: secret.instructions_en ?? method.account_hint_en,
+      destination_instructions_bn: secret.instructions_bn ?? method.account_hint_bn,
+      qr_object_key: secret.qr_object_key,
+      founder_terms_confirmed: secret.founder_terms_confirmed,
+    });
+  }
+
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
     const method = this.paymentMethods.find((m) => m.id === methodId);
     if (!method) return err('NOT_FOUND', 'Payment method not found.', 'পাওয়া যায়নি।');
+    if (enabled) {
+      const secret = this.paymentMethodSecrets.get(methodId);
+      const hasDestination = Boolean(secret?.destination_account?.trim() || secret?.qr_object_key?.trim());
+      if (!secret || !secret.founder_terms_confirmed || !hasDestination) {
+        return err(
+          'VALIDATION',
+          'Configure receiver destination/QR and confirm founder commercial terms before enabling this payment method.',
+          'এই পেমেন্ট মাধ্যম সক্রিয় করার আগে রিসিভার অ্যাকাউন্ট/QR এবং ফাউন্ডার শর্তাবলী নিশ্চিত করুন।',
+        );
+      }
+    }
     method.enabled = enabled;
     this.appendAudit(admin, 'PAYMENT_METHOD_TOGGLED', 'PAYMENT_METHOD', methodId, `${methodId} enabled=${enabled}`);
     return ok(deepClone(this.paymentMethods));
@@ -1593,10 +2217,11 @@ export class MockRepository implements IRepository {
       return err('INVALID_TRANSITION', 'Quote cannot be offered in current state.', 'কোটেশন অফার করা যাবে না।');
     }
     quote.state = 'OFFERED';
+    quote.offer_version = (quote.offer_version ?? 0) + 1;
     quote.offered_amount_minor = amountMinor;
     quote.offer_notes = offerNotes.trim();
     quote.expires_at_utc = new Date(Date.now() + Math.max(1, expiryDays) * 86400 * 1000).toISOString();
-    this.appendAudit(admin, 'QUOTE_OFFERED', 'QUOTE', quote.id, `Offered ${amountMinor} minor units`);
+    this.appendAudit(admin, 'QUOTE_OFFERED', 'QUOTE', quote.id, `Offered v${quote.offer_version}: ${amountMinor} minor units`);
     return ok(deepClone(quote));
   }
 

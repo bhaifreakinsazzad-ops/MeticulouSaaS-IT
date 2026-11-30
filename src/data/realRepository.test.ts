@@ -69,6 +69,23 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
       active: false,
       source_release_status: 'PILOT_GATE',
     }),
+    realRepository.getOrderPaymentInstructions('ord-1'),
+    realRepository.adminListPaymentMethodConfigs(),
+    realRepository.adminConfigurePaymentMethod({
+      method_id: 'bkash',
+      account_type: 'MERCHANT',
+      destination_account: 'test',
+      account_hint_en: 'hint',
+      account_hint_bn: 'নির্দেশনা',
+      instructions_en: 'instructions',
+      instructions_bn: 'নির্দেশনা',
+      founder_terms_confirmed: true,
+      enabled: true,
+    }),
+    realRepository.acceptQuote('qt-1', {
+      policy_accepted: true,
+      policy_version: 'MSIT-POLICY-v1',
+    }),
   ]);
 
   for (const res of checks) {

@@ -1,98 +1,86 @@
-# Deployment & Operations Runbook — MeticulouSaaS IT
+# Deployment & Operations Runbook — MeticulouSaaS IT (C6)
 
-## 1. Prerequisites & Tooling
-- Node.js `v22+` and npm `v10+`
-- Supabase CLI (`supabase`), PostgreSQL client (`psql`), and a free-tier Supabase project (Staging first; Production only after founder go-live approval)
+## 1. Prerequisites & Pinned Tooling
+- Node.js `v22.23.5`, Bun `1.4.4` (with `bun.lock`), npm `10.9.9`
+- Supabase CLI `2.22.6`, PostgreSQL client (`psql`), and a zero-cost-tier Supabase project (Staging first; Production only after founder go-live approval)
 - Git repository access (`https://github.com/bhaifreakinsazzad-ops/MeticulouSaaS-IT`)
 
 ## 2. Environment Configuration
-### Client Build Variables (Safe for Public Bundle)
-Configure in hosting dashboard or `.env.production.local` (never commit):
+### Client Build Variables (Public Bundle)
 - `VITE_SUPABASE_URL=https://<project-ref>.supabase.co`
 - `VITE_SUPABASE_ANON_KEY=<supabase-anon-key>`
 - `VITE_DEMO_MODE=false` (MUST be `false` for staging & production builds)
-- `VITE_APP_NAME=MeticulouSaaS IT`
+- `VITE_ENABLE_GOOGLE_OAUTH=false` / `VITE_ENABLE_PHONE_OTP=false` (unless explicitly enabled by founder)
 
 ### Server / Edge Function Secrets (Never Prefix with `VITE_`)
 Configure via `supabase secrets set`:
 - `SUPABASE_URL=https://<project-ref>.supabase.co`
-- `SUPABASE_SERVICE_ROLE_KEY=<service-role-key>` (for `catalog-import` & `private-file-access`)
-- `APP_URL=https://<your-staging-or-prod-domain>` (CORS allowlist origin)
+- `SUPABASE_ANON_KEY=<supabase-anon-key>`
+- `SUPABASE_SERVICE_ROLE_KEY=<service-role-key>`
+- `APP_URL=https://<your-staging-or-prod-domain>` (strict CORS allowlist origin)
 
-## 3. Git Branch & Handover Setup (Run in Repo Root)
+## 3. Git Branch & PR Setup (Run on Git Clone)
 ```bash
-git checkout -b feat/fe02-be01-mvp
+git checkout -b feat/c6-release-hardening
 git status
 git add .
-git commit -m "feat(fe02-be01): harden frontend and integrate supabase backend"
-git push -u origin feat/fe02-be01-mvp
+git commit -m "feat(c6): release candidate hardening, forward-only sql 0006-0007, and browser e2e"
+git push -u origin feat/c6-release-hardening
 ```
 
-## 4. Database Schema, Seed & Smoke Verification (Staging)
-1. **Link Supabase Project**:
+## 4. Database Schema (`0001–0007`), Seed & Disposable Smoke Verification (Staging)
+1. **Link Supabase Project & Apply Forward-Only Migrations (`0001`–`0007`)**:
    ```bash
    supabase link --project-ref <staging-project-ref>
-   ```
-2. **Apply Migrations (`0001` through `0005`)**:
-   ```bash
    supabase db push
    ```
-3. **Verify Canonical Import Dry-Run & Generate/Verify Seed**:
+2. **Verify Canonical Catalog Dry-Run**:
    ```bash
    npm run import:catalog -- --dry-run
    ```
-   Expected: source SHA-256 `0c78ff78973325f01e1f79b82577bf850f5c214cd950d6aaf0914a499c2bbce0`, counts `7 / 39 / 67 / 54 / 14 / 10 / 9` (`145` unique rows), `0` active rows, `0` non-null prices.
-4. **Load Idempotent Seed (`supabase/seed.sql`)**:
+   Expected: `7` departments, `39` services, `67` core, `54` add-ons, `14` solutions, `10` plan tiers (`9` families) = `145` unique rows; `0` active; `0` non-null prices.
+3. **Load Idempotent Seed (`supabase/seed.sql`)**:
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
+   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
    ```
-5. **Run Non-Destructive RLS & Ledger Smoke Test (`BEGIN; ... ROLLBACK;`)**:
+4. **Run Non-Destructive RLS & Ledger Smoke Suite (`BEGIN; ... ROLLBACK;`)** *(requires disposable-DB opt-in guard)*:
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_ledger_smoke.sql
+   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
    ```
-   Confirm all assertions pass cleanly and rollback leaves staging state untouched.
 
 ## 5. Edge Function Deployment & Storage Setup
-1. Confirm private storage bucket `msit-private` exists (created by `0004_fulfillment_support_audit_storage.sql`) with public access disabled.
-2. Set Edge Function secrets and deploy:
+1. Confirm private bucket `msit-private` (`public = false`) exists with `0007` policies applied.
+2. Deploy hardened Edge Functions:
    ```bash
    supabase secrets set APP_URL="https://<staging-domain>"
    supabase functions deploy catalog-import --no-verify-jwt=false
    supabase functions deploy private-file-access --no-verify-jwt=false
    ```
 
-## 6. Private Founder Bootstrap & TOTP MFA Enrollment
-1. Create the single founder user account through Supabase Auth (or sign up in `/auth` on staging).
-2. Copy the founder's `auth.users.id` UUID from Supabase Dashboard -> Authentication -> Users.
-3. Promote the single founder inside SQL Editor (replace `<FOUNDER_UUID>` and `<FOUNDER_EMAIL>`):
+## 6. Private Founder Bootstrap, AAL2 MFA & Commercial Activation
+1. Sign up the single founder account via Supabase Auth and copy `<FOUNDER_UUID>`.
+2. Insert into `public.founder_roles`:
    ```sql
-   INSERT INTO public.founder_roles (user_id, role, active)
-   VALUES ('<FOUNDER_UUID>', 'FOUNDER_ADMIN', true)
-   ON CONFLICT (user_id) DO UPDATE SET role = 'FOUNDER_ADMIN', active = true;
+   INSERT INTO public.founder_roles (user_id, active)
+   VALUES ('<FOUNDER_UUID>', true)
+   ON CONFLICT (user_id) DO UPDATE SET active = true;
    ```
-   (`uq_single_active_founder_admin` prevents adding a second active `FOUNDER_ADMIN`.)
-4. Sign into `/admin` -> **Security / MFA**, enroll a TOTP authenticator app, and verify a 6-digit code so the JWT reaches `aal2`.
-5. Keep all `145` catalog rates inactive and all 5 payment rails disabled (`enabled = false`) until explicit founder commercial signoff.
+3. Enroll TOTP Authenticator MFA and verify code to elevate JWT to `aal2`.
+4. Only after founder approval:
+   - Configure authorized receiver accounts & confirm commercial terms in `/admin/settings`.
+   - Approve selected draft rates in `/admin/prices`.
 
-## 7. Frontend Build, Asset Scan & Static Hosting
-1. Run local checks and production build:
-   ```bash
-   npm run typecheck
-   npm test
-   VITE_DEMO_MODE=false npm run build
-   VITE_DEMO_MODE=false npm run verify:assets
-   ```
-2. Deploy `dist/` to static hosting (Cloudflare Pages, Vercel static output, or Netlify) with:
-   - SPA fallback rewrite (`/* -> /index.html` status 200) **excluding** `/api/*`, `/assets/*`, `/brand/*`, `/manifest.webmanifest`, `/sw.js`, `/workbox-*.js`.
-   - Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`.
+## 7. Frontend Build, Hygiene Scan & Static Hosting
+```bash
+bun install --frozen-lockfile
+npm run typecheck
+npm test
+VITE_DEMO_MODE=false npm run build
+VITE_DEMO_MODE=false npm run verify:assets
+```
+Deploy `dist/` to static hosting with SPA rewrite (`/* -> /index.html`, excluding `/assets/*`, `/brand/*`, `/manifest.webmanifest`, `/sw.js`, `/workbox-*.js`) and security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`).
 
-## 8. Backup, Restore & Rollback
-- **Logical Backup (Before any price publish or migration)**:
-  ```bash
-  pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f "backup_$(date +%Y%m%d_%H%M%S).dump"
-  ```
-- **Restore**:
-  ```bash
-  pg_restore --clean --if-exists --no-owner --no-privileges -d "$DATABASE_URL" backup_YYYYMMDD_HHMMSS.dump
-  ```
-- **Schema / App Rollback**: Never edit historical applied migrations (`0001`–`0005`); apply a new forward-only corrective migration (`0006_*.sql`). Static hosting rollbacks revert directly to the previous immutable `dist/` deployment artifact.
+## 8. Backup, Restore & Forward-Only Rollback
+- **Pre-Migration Backup**: `pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f "backup_$(date -u +%Y%m%d_%H%M%SZ).dump"`
+- **Restore**: `pg_restore --clean --if-exists --no-owner --no-privileges -d "$DATABASE_URL" backup_YYYYMMDD_HHMMSSZ.dump`
+- **Migration Policy**: Never alter applied migrations `0001`–`0007`; roll forward with `0008_*.sql`.

@@ -38,20 +38,42 @@ export const AdminDashboardPage: React.FC = () => {
             {t.admin.overview}
           </h1>
 
-          {/* Verified vs Pending vs Unpaid Metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Truthful Ledger Metrics (Never labeled as profit) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">
                 {isDemoMode
                   ? locale === 'bn'
-                    ? 'যাচাইকৃত নগদ (ডেমো)'
-                    : 'Verified Cash (Demo)'
+                    ? 'মোট যাচাইকৃত প্রাপ্তি (ডেমো)'
+                    : 'Gross Verified Receipts (Demo)'
                   : locale === 'bn'
-                    ? 'যাচাইকৃত নগদ'
-                    : 'Verified Cash'}
+                    ? 'মোট যাচাইকৃত প্রাপ্তি'
+                    : 'Gross Verified Receipts'}
               </p>
               <p className="font-tabular text-xl font-semibold text-emerald-400">
                 {formatBDTMinor(queues.metrics.verified_revenue_minor, locale)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
+              <p className="text-xs text-[var(--text-muted)]">
+                {locale === 'bn' ? 'রেকর্ডকৃত রিফান্ড' : 'Recorded Refunds'}
+              </p>
+              <p className="font-tabular text-xl font-semibold text-rose-400">
+                {formatBDTMinor(queues.metrics.refunded_total_minor, locale)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 space-y-1">
+              <p className="text-xs text-[var(--text-muted)]">
+                {isDemoMode
+                  ? locale === 'bn'
+                    ? 'নিট যাচাইকৃত প্রাপ্তি (ডেমো)'
+                    : 'Net Verified Receipts (Demo)'
+                  : locale === 'bn'
+                    ? 'নিট যাচাইকৃত প্রাপ্তি'
+                    : 'Net Verified Receipts'}
+              </p>
+              <p className="font-tabular text-xl font-semibold text-[#C6A66D]">
+                {formatBDTMinor(queues.metrics.net_verified_revenue_minor, locale)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-1">
@@ -103,7 +125,11 @@ export const AdminDashboardPage: React.FC = () => {
               <p className="text-xs text-[var(--text-secondary)]">
                 {queues.quotes.filter((q) => q.state === 'REQUESTED').length}{' '}
                 {locale === 'bn' ? 'টি কোটেশন অনুরোধ এবং' : 'quote request(s) and'} {queues.orders.length}{' '}
-                {locale === 'bn' ? 'টি অর্ডার।' : 'total demo orders.'}
+                {locale === 'bn'
+                  ? 'টি অর্ডার।'
+                  : isDemoMode
+                    ? 'total demo orders.'
+                    : 'total orders.'}
               </p>
             </div>
           </div>
@@ -112,3 +138,4 @@ export const AdminDashboardPage: React.FC = () => {
     </AdminLayout>
   );
 };
+

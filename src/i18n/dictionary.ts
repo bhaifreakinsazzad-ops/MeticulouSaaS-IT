@@ -460,6 +460,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       UNDER_REVIEW: 'পর্যালোচনায়',
       VERIFIED: 'যাচাইকৃত',
       REJECTED: 'প্রত্যাখ্যাত',
+      PARTIALLY_REFUNDED: 'আংশিক ফেরতকৃত',
       REFUNDED: 'ফেরতকৃত',
     },
     quoteStates: {
@@ -750,6 +751,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       UNDER_REVIEW: 'Under Review',
       VERIFIED: 'Verified',
       REJECTED: 'Rejected',
+      PARTIALLY_REFUNDED: 'Partially Refunded',
       REFUNDED: 'Refunded',
     },
     quoteStates: {

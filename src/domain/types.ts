@@ -184,11 +184,12 @@ export type OrderState =
   | 'COMPLETED'
   | 'CANCELLED';
 
-export type PaymentState = 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REFUNDED';
+export type PaymentState = 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'PARTIALLY_REFUNDED' | 'REJECTED' | 'REFUNDED';
 export type QuoteState = 'REQUESTED' | 'OFFERED' | 'ACCEPTED' | 'EXPIRED';
 export type SubscriptionState = 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
 
 export type PaymentMethodId = 'bkash' | 'nagad' | 'upay' | 'rocket' | 'pathao_pay_qr';
+export type PaymentAccountType = 'MERCHANT' | 'PERSONAL' | 'PAYMENT_GATEWAY_QR' | 'BANK';
 
 export interface PaymentMethodConfig {
   id: PaymentMethodId;
@@ -198,6 +199,43 @@ export interface PaymentMethodConfig {
   account_hint_en: string;
   account_hint_bn: string;
   is_demo_placeholder: boolean;
+}
+
+export interface PaymentMethodAdminConfig extends PaymentMethodConfig {
+  account_type: PaymentAccountType;
+  destination_account?: string;
+  destination_wallet_masked: string;
+  destination_instructions_en: string;
+  destination_instructions_bn: string;
+  qr_object_key?: string | null;
+  founder_terms_confirmed: boolean;
+}
+
+export interface ConfigurePaymentMethodInput {
+  method_id: PaymentMethodId;
+  account_type: PaymentAccountType;
+  destination_account: string;
+  account_hint_en: string;
+  account_hint_bn: string;
+  instructions_en: string;
+  instructions_bn: string;
+  qr_object_key?: string | null;
+  founder_terms_confirmed: boolean;
+  enabled: boolean;
+}
+
+export interface OrderPaymentInstructionDTO {
+  id: PaymentMethodId;
+  label_en: string;
+  label_bn: string;
+  account_type: PaymentAccountType;
+  destination_account: string;
+  destination_wallet_masked: string;
+  instructions_en: string;
+  instructions_bn: string;
+  qr_object_key?: string | null;
+  order_code: string;
+  balance_due_minor: number;
 }
 
 export interface OrderEventRecord {
@@ -224,6 +262,7 @@ export interface DeliveryVersionRecord {
   storage_object_key?: string;
   file_size_bytes?: number;
   checksum_sha256?: string;
+  superseded?: boolean;
 }
 
 export interface PaymentSubmissionRecord {
@@ -236,6 +275,7 @@ export interface PaymentSubmissionRecord {
   submitted_amount_minor: number;
   expected_amount_minor: number;
   verified_amount_minor?: number | null;
+  refunded_amount_minor?: number;
   proof_file_name?: string;
   proof_object_key?: string;
   status: PaymentState;
@@ -247,6 +287,16 @@ export interface PaymentSubmissionRecord {
   review_note?: string;
   review_actor_id?: string | null;
   idempotency_key: string;
+}
+
+export interface LedgerEntryRecord {
+  id: string;
+  order_id: string;
+  payment_id: string;
+  entry_type: 'CREDIT_VERIFIED' | 'DEBIT_REFUND';
+  amount_minor: number;
+  note: string;
+  created_at_utc: string;
 }
 
 export interface ReceiptRecord {
@@ -273,6 +323,8 @@ export interface OrderRecord {
   total_payable_minor: number;
   verified_paid_minor: number;
   balance_due_minor: number;
+  overpayment_minor?: number;
+  refunded_total_minor?: number;
   policy_version: string;
   policy_accepted_at_utc: string;
   brief_summary: string;
@@ -295,9 +347,37 @@ export interface QuoteRecord {
   brief_notes: string;
   offered_amount_minor: number | null;
   offer_notes?: string;
+  offer_version?: number;
+  policy_version?: string;
+  policy_accepted_at_utc?: string;
+  accepted_order_id?: string;
   expires_at_utc: string;
   created_at_utc: string;
   is_demo: boolean;
+}
+
+export interface AcceptQuoteInput {
+  policy_accepted: boolean;
+  policy_version: string;
+  expected_offer_version?: number;
+  expected_amount_minor?: number;
+  idempotency_key?: string;
+}
+
+export interface SubscriptionBillingCycleRecord {
+  id: string;
+  subscription_id: string;
+  cycle_number: number;
+  cycle_type: 'INITIAL' | 'RENEWAL';
+  billing_basis: 'FIXED_30_DAYS';
+  amount_minor: number;
+  linked_order_id?: string | null;
+  allocated_payment_id?: string | null;
+  is_free_intro: boolean;
+  status: 'PENDING_PAYMENT' | 'PAID_READY' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  period_start_utc: string | null;
+  period_end_utc: string | null;
+  activated_at_utc?: string | null;
 }
 
 export interface SubscriptionRecord {
@@ -314,6 +394,9 @@ export interface SubscriptionRecord {
   allowance_summary_bn: string;
   linked_order_id?: string;
   renewal_requested: boolean;
+  billing_policy?: string;
+  pending_renewal_order_id?: string | null;
+  cycles?: SubscriptionBillingCycleRecord[];
   is_demo: boolean;
 }
 

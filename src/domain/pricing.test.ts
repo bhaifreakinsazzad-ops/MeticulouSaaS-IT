@@ -497,3 +497,106 @@ test('decimal BDT parser, redirect sanitizer, and private upload validator rejec
   assert.equal(validatePrivateUploadFile({ name: 'bundle.zip', size: 4096, type: 'application/zip' }, 'DELIVERY').ok, true);
 });
 
+import { MAX_CART_ITEMS } from './pricing';
+import { reconcileLedgerTotals } from './stateMachines';
+import type { SolutionDTO } from './types';
+
+test('C6 hardening: method-aware normalization, ledger reconciliation, cart max limit, and solution-component overlap', () => {
+  // Method-aware normalization strips hyphens/spaces for MFS rails while preserving hyphens for QR/bank
+  assert.equal(normalizePaymentReference(' bkash-ref 9021 ', 'bkash'), 'BKASHREF9021');
+  assert.equal(normalizePaymentReference('BKASH REF 9021', 'bkash'), 'BKASHREF9021');
+  assert.equal(normalizePaymentReference('qr-ref 9021', 'pathao_pay_qr'), 'QR-REF9021');
+
+  // Partial refund + overpayment ledger reconciliation
+  const rec = reconcileLedgerTotals(
+    [
+      { entry_type: 'CREDIT_VERIFIED', amount_minor: 200000 },
+      { entry_type: 'DEBIT_REFUND', amount_minor: 30000 },
+    ],
+    150000,
+  );
+  assert.equal(rec.grossVerifiedMinor, 200000);
+  assert.equal(rec.refundedTotalMinor, 30000);
+  assert.equal(rec.netVerifiedPaidMinor, 170000);
+  assert.equal(rec.balanceDueMinor, 0);
+  assert.equal(rec.overpaymentMinor, 20000);
+
+  const recShort = reconcileLedgerTotals(
+    [
+      { entry_type: 'CREDIT_VERIFIED', amount_minor: 150000 },
+      { entry_type: 'DEBIT_REFUND', amount_minor: 60000 },
+    ],
+    150000,
+  );
+  assert.equal(recShort.netVerifiedPaidMinor, 90000);
+  assert.equal(recShort.balanceDueMinor, 60000);
+  assert.equal(recShort.overpaymentMinor, 0);
+
+  // Solution-component overlap detection
+  const lookup = makeLookup();
+  const demoSolution: SolutionDTO = {
+    id: 'DEMO-SOL-BUNDLE',
+    parent_id: 'K02',
+    name_en: 'Demo Bundle',
+    name_bn: 'ডেমো বান্ডেল',
+    mode: 'fixed',
+    unit: 'package',
+    unit_bn: 'প্যাকেজ',
+    quote_basis_qty: 1,
+    scope_en: 'Includes DEMO-SLIDES',
+    scope_bn: 'ডেমো স্লাইড অন্তর্ভুক্ত',
+    draftBn: true,
+    source_release_status: 'DEMO_SYNTHETIC',
+    active: true,
+    price_minor: 500000,
+    currency: 'BDT',
+    price_version: 'demo-v1',
+    component_rate_ids: ['DEMO-SLIDES'],
+    scope_keys: ['slides'],
+    source_component_expression: 'DEMO-SLIDES',
+  };
+  lookup.ratesById.set(demoSolution.id, demoSolution);
+  lookup.solutionsById = new Map([[demoSolution.id, demoSolution]]);
+
+  const overlapRes = calculateAuthoritativePricing(
+    [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-SOL-BUNDLE',
+        parent_id: 'K02',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 500000,
+      },
+      {
+        item_id: '2',
+        rate_id: 'DEMO-SLIDES',
+        parent_id: 'D01',
+        requested_qty: 4,
+        addons: [],
+        snapshot_price_version: 'demo-v1',
+        snapshot_unit_price_minor: 25000,
+      },
+    ],
+    lookup,
+  );
+  assert.equal(overlapRes.can_instant_checkout, false);
+  assert.ok(overlapRes.errors.some((e) => e.code === 'CONFLICT' && e.message.includes('signature solution')));
+
+  // Max cart items guard
+  const tooMany = Array.from({ length: MAX_CART_ITEMS + 1 }, (_, idx) => ({
+    item_id: `item-${idx}`,
+    rate_id: 'DEMO-LAUNCHSITE',
+    parent_id: 'W03',
+    requested_qty: 1,
+    addons: [],
+    snapshot_price_version: 'demo-v1',
+    snapshot_unit_price_minor: 149900,
+  }));
+  const maxRes = calculateAuthoritativePricing(tooMany, lookup);
+  assert.equal(maxRes.can_instant_checkout, false);
+  assert.ok(maxRes.errors.some((e) => e.code === 'VALIDATION' && e.message.includes(`${MAX_CART_ITEMS}`)));
+});
+
+

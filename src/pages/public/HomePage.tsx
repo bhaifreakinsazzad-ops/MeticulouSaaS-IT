@@ -58,9 +58,11 @@ export const HomePage: React.FC = () => {
     <PageTransition>
       {/* Hero Section with lazy Three.js Orbital Scene & Unmodified Official Emblem */}
       <section className="relative overflow-hidden border-b border-[var(--border-hairline)]">
-        <Suspense fallback={<div aria-hidden="true" className="absolute inset-0 bg-[#101114]" />}>
-          <HeroOrbitalScene />
-        </Suspense>
+        <div aria-hidden="true" className="absolute inset-0 opacity-35 lg:opacity-90 pointer-events-none">
+          <Suspense fallback={<div className="absolute inset-0 bg-[#101114]" />}>
+            <HeroOrbitalScene />
+          </Suspense>
+        </div>
 
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16 lg:py-20">
           {/* Transparent Mode / Configuration Notice */}

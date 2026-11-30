@@ -7,3 +7,7 @@ coverage/
 .env*
 !.env.example
 private/
+dev-dist/
+.playwright-cli/
+test-results/
+

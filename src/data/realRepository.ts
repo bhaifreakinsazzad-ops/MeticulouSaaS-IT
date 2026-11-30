@@ -1,6 +1,7 @@
 import { calculateAuthoritativePricing, type CatalogLookup } from '../domain/pricing';
 import { validatePrivateUploadFile } from '../domain/validation';
 import type {
+  AcceptQuoteInput,
   AddonDTO,
   AdminRateDraftInput,
   AdminServiceDraftInput,
@@ -12,13 +13,16 @@ import type {
   CartCalculationResult,
   CartItemInput,
   CatalogSummary,
+  ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
   ErrorCode,
   ManagedPlanDTO,
   NotificationRecord,
+  OrderPaymentInstructionDTO,
   OrderRecord,
   OrderState,
+  PaymentMethodAdminConfig,
   PaymentMethodConfig,
   PaymentSubmissionRecord,
   QuoteRecord,
@@ -26,13 +30,14 @@ import type {
   ReceiptRecord,
   ResultEnvelope,
   ServiceFamilyDTO,
+  SolutionDTO,
   SubscriptionRecord,
   SupportThreadRecord,
   UserSession,
 } from '../domain/types';
 import { PUBLIC_CATALOG } from './catalog.public';
 import type { AdminQueuesDTO, CreateOrderInput, IRepository, SearchResultsDTO, SubmitPaymentInput } from './repository';
-import { getConfiguredAuthCapabilities, getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+import { getConfiguredAuthCapabilities, getSupabaseClient } from './supabaseClient';
 
 const PRIVATE_BUCKET = 'msit-private';
 
@@ -122,16 +127,27 @@ export class RealRepository implements IRepository {
       };
     }
 
-    const { data: compatRows } = await client.from('addon_compatibility').select('addon_id, parent_service_id');
+    const [{ data: compatRows }, { data: solCompRows }] = await Promise.all([
+      client.from('addon_compatibility').select('addon_id, parent_service_id'),
+      client.from('solution_components').select('solution_id, component_rate_id, scope_key'),
+    ]);
     const compatMap = new Map<string, string[]>();
     for (const c of compatRows ?? []) {
       const list = compatMap.get(c.addon_id) ?? [];
       list.push(c.parent_service_id);
       compatMap.set(c.addon_id, list);
     }
+    const solMap = new Map<string, { ids: string[]; scopes: string[] }>();
+    for (const sc of solCompRows ?? []) {
+      const existing = solMap.get(sc.solution_id) ?? { ids: [], scopes: [] };
+      existing.ids.push(sc.component_rate_id);
+      if (sc.scope_key) existing.scopes.push(sc.scope_key);
+      solMap.set(sc.solution_id, existing);
+    }
 
     const ratesById = new Map<string, RateOptionDTO>();
     const addonsById = new Map<string, AddonDTO>();
+    const solutionsById = new Map<string, SolutionDTO>();
     for (const row of rateRows as Array<Record<string, unknown>>) {
       const dto: RateOptionDTO = {
         id: String(row.id),
@@ -162,9 +178,18 @@ export class RealRepository implements IRepository {
         });
       } else {
         ratesById.set(dto.id, dto);
+        if (row.kind === 'SOLUTION') {
+          const comp = solMap.get(dto.id) ?? { ids: [], scopes: [] };
+          solutionsById.set(dto.id, {
+            ...dto,
+            source_component_expression: String(row.source_component_expression ?? ''),
+            component_rate_ids: comp.ids,
+            scope_keys: comp.scopes,
+          });
+        }
       }
     }
-    return { ratesById, addonsById };
+    return { ratesById, addonsById, solutionsById };
   }
 
   // --- Catalog ---
@@ -614,6 +639,16 @@ export class RealRepository implements IRepository {
     return ok((data ?? []) as PaymentMethodConfig[]);
   }
 
+  async getOrderPaymentInstructions(orderId: string) {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<OrderPaymentInstructionDTO[]>();
+    const { data, error } = await client.rpc('rpc_get_order_payment_instructions', {
+      p_order_id: orderId,
+    });
+    if (error) return mapSupabaseError<OrderPaymentInstructionDTO[]>(error, 'Failed to load authorized payment instructions.');
+    return ok((Array.isArray(data) ? data : []) as OrderPaymentInstructionDTO[]);
+  }
+
   async requestQuote(items: CartItemInput[], briefNotes: string) {
     if (!isOnline()) return fail<QuoteRecord>('OFFLINE', 'Quote request disabled offline.');
     const client = getSupabaseClient();
@@ -634,13 +669,20 @@ export class RealRepository implements IRepository {
     return ok((data ?? []) as QuoteRecord[]);
   }
 
-  async acceptQuote(quoteId: string, idempotencyKey?: string) {
+  async acceptQuote(quoteId: string, input: AcceptQuoteInput) {
     if (!isOnline()) return fail<OrderRecord>('OFFLINE', 'Offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<OrderRecord>();
+    if (!input.policy_accepted) {
+      return fail<OrderRecord>('VALIDATION', 'Explicit policy consent is required to accept a quote.', 'কোটেশন গ্রহণের জন্য নীতিমালায় সম্মতি আবশ্যক।');
+    }
     const { data, error } = await client.rpc('rpc_accept_quote', {
       p_quote_id: quoteId,
-      p_idempotency_key: idempotencyKey ?? `qt-${quoteId}`,
+      p_policy_accepted: input.policy_accepted,
+      p_policy_version: input.policy_version,
+      p_expected_offer_version: input.expected_offer_version ?? null,
+      p_expected_amount_minor: input.expected_amount_minor ?? null,
+      p_idempotency_key: input.idempotency_key ?? `qt-${quoteId}`,
     });
     if (error || !data) return mapSupabaseError<OrderRecord>(error, 'Failed to accept quote.');
     return ok(data as OrderRecord);
@@ -743,7 +785,7 @@ export class RealRepository implements IRepository {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ url: string; fileName: string; isSampleOnly: boolean }>();
     const { data, error } = await client.functions.invoke('private-file-access', {
-      body: { order_id: orderId, delivery_id: deliveryId },
+      body: { purpose: 'DELIVERY', order_id: orderId, delivery_id: deliveryId },
     });
     if (error || !data?.url) {
       return mapSupabaseError<{ url: string; fileName: string; isSampleOnly: boolean }>(error, 'Failed to sign private download URL.');
@@ -758,15 +800,30 @@ export class RealRepository implements IRepository {
   async listSubscriptions() {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<SubscriptionRecord[]>();
-    const { data, error } = await client.from('subscriptions').select('*').order('created_at_utc', { ascending: false });
+    const { data, error } = await client
+      .from('subscriptions')
+      .select('*, cycles:subscription_billing_cycles(*), renewal_requests(renewal_order_id, status)')
+      .order('created_at_utc', { ascending: false });
     if (error) return mapSupabaseError<SubscriptionRecord[]>(error, 'Failed to list subscriptions.');
-    return ok((data ?? []) as SubscriptionRecord[]);
+    const mapped = (data ?? []).map((row: Record<string, unknown>) => {
+      const rrs = Array.isArray(row.renewal_requests) ? (row.renewal_requests as Array<{ renewal_order_id?: string; status?: string }>) : [];
+      const pending = rrs.find((r) => r.status === 'PENDING');
+      return {
+        ...(row as unknown as SubscriptionRecord),
+        pending_renewal_order_id: pending?.renewal_order_id ?? null,
+      };
+    });
+    return ok(mapped);
   }
 
-  async requestSubscriptionRenewal(subscriptionId: string) {
+  async requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string) {
+    if (!isOnline()) return fail<SubscriptionRecord>('OFFLINE', 'Renewal request disabled offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<SubscriptionRecord>();
-    const { data, error } = await client.rpc('rpc_request_subscription_renewal', { p_subscription_id: subscriptionId });
+    const { data, error } = await client.rpc('rpc_request_subscription_renewal', {
+      p_subscription_id: subscriptionId,
+      p_idempotency_key: idempotencyKey ?? null,
+    });
     if (error || !data) return mapSupabaseError<SubscriptionRecord>(error, 'Failed to request renewal.');
     return ok(data as SubscriptionRecord);
   }
@@ -842,14 +899,16 @@ export class RealRepository implements IRepository {
     if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
       return fail('FORBIDDEN', 'Founder admin privileges required.');
     }
-    const [ordRes, payRes, rcptRes, qtRes, subRes, bizRes, audRes] = await Promise.all([
+    const [ordRes, payRes, rcptRes, qtRes, subRes, bizRes, audRes, supRes, ledgerRes] = await Promise.all([
       client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*)').order('created_at_utc', { ascending: false }),
       client.from('payment_submissions').select('*').order('submitted_at_utc', { ascending: false }),
       client.from('receipts').select('*').order('issued_at_utc', { ascending: false }),
       client.from('quotes').select('*').order('created_at_utc', { ascending: false }),
-      client.from('subscriptions').select('*').order('created_at_utc', { ascending: false }),
+      client.from('subscriptions').select('*, cycles:subscription_billing_cycles(*), renewal_requests(renewal_order_id, status)').order('created_at_utc', { ascending: false }),
       client.from('businesses').select('owner_id, business_name'),
       client.from('audit_events').select('*').order('created_at_utc', { ascending: false }).limit(200),
+      client.from('support_threads').select('*, messages:support_messages(*)').order('updated_at_utc', { ascending: false }),
+      client.from('verified_ledger_entries').select('entry_type, amount_minor'),
     ]);
     if (ordRes.error || payRes.error || rcptRes.error) {
       return mapSupabaseError(ordRes.error ?? payRes.error ?? rcptRes.error, 'Failed to load admin queues.');
@@ -858,7 +917,15 @@ export class RealRepository implements IRepository {
     const payments = (payRes.data ?? []) as PaymentSubmissionRecord[];
     const receipts = (rcptRes.data ?? []) as ReceiptRecord[];
     const quotes = (qtRes.data ?? []) as QuoteRecord[];
-    const subscriptions = (subRes.data ?? []) as SubscriptionRecord[];
+    const subscriptions = (subRes.data ?? []).map((row: Record<string, unknown>) => {
+      const rrs = Array.isArray(row.renewal_requests) ? (row.renewal_requests as Array<{ renewal_order_id?: string; status?: string }>) : [];
+      const pending = rrs.find((r) => r.status === 'PENDING');
+      return {
+        ...(row as unknown as SubscriptionRecord),
+        pending_renewal_order_id: pending?.renewal_order_id ?? null,
+      };
+    });
+    const support_threads = (supRes.data ?? []) as SupportThreadRecord[];
     const audit_events = (audRes.data ?? []) as AuditEventRecord[];
 
     const customerMap = new Map<string, { user_id: string; business_name: string; orders_count: number; verified_paid_minor: number }>();
@@ -872,16 +939,24 @@ export class RealRepository implements IRepository {
       customerMap.set(o.owner_id, cur);
     }
 
+    const grossVerified = receipts.reduce((s, r) => s + r.verified_amount_minor, 0);
+    const refundedTotal = (ledgerRes.data ?? [])
+      .filter((e: { entry_type: string }) => e.entry_type === 'DEBIT_REFUND')
+      .reduce((s: number, e: { amount_minor: number }) => s + Number(e.amount_minor ?? 0), 0);
+
     return ok({
       orders,
       payments,
       receipts,
       quotes,
       subscriptions,
+      support_threads,
       customers: Array.from(customerMap.values()),
       audit_events,
       metrics: {
-        verified_revenue_minor: receipts.reduce((s, r) => s + r.verified_amount_minor, 0),
+        verified_revenue_minor: grossVerified,
+        refunded_total_minor: refundedTotal,
+        net_verified_revenue_minor: Math.max(0, grossVerified - refundedTotal),
         pending_review_minor: payments.filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW').reduce((s, p) => s + p.submitted_amount_minor, 0),
         unpaid_balance_minor: orders.filter((o) => o.state !== 'CANCELLED').reduce((s, o) => s + o.balance_due_minor, 0),
         total_orders: orders.length,
@@ -890,13 +965,14 @@ export class RealRepository implements IRepository {
     });
   }
 
-  async adminApprovePayment(paymentId: string, verifiedAmountMinor: number, ledgerNote: string) {
+  async adminApprovePayment(paymentId: string, verifiedAmountMinor: number, ledgerNote: string, idempotencyKey?: string) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>();
     const { data, error } = await client.rpc('rpc_admin_verify_payment', {
       p_payment_id: paymentId,
       p_verified_amount_minor: verifiedAmountMinor,
       p_ledger_note: ledgerNote.trim(),
+      p_idempotency_key: idempotencyKey ?? null,
     });
     if (error || !data) return mapSupabaseError<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>(error, 'Failed to verify payment.');
     return ok(data as { payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord });
@@ -913,13 +989,21 @@ export class RealRepository implements IRepository {
     return ok(data as { payment: PaymentSubmissionRecord; order: OrderRecord });
   }
 
-  async adminRefundPayment(paymentId: string, refundAmountMinor: number, reason: string) {
+  async adminRefundPayment(
+    paymentId: string,
+    refundAmountMinor: number,
+    reason: string,
+    refundReference = '',
+    idempotencyKey?: string,
+  ) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ payment: PaymentSubmissionRecord; order: OrderRecord }>();
     const { data, error } = await client.rpc('rpc_admin_refund_payment', {
       p_payment_id: paymentId,
       p_refund_amount_minor: refundAmountMinor,
       p_reason: reason.trim(),
+      p_refund_reference: refundReference.trim(),
+      p_idempotency_key: idempotencyKey ?? null,
     });
     if (error || !data) return mapSupabaseError<{ payment: PaymentSubmissionRecord; order: OrderRecord }>(error, 'Failed to record refund.');
     return ok(data as { payment: PaymentSubmissionRecord; order: OrderRecord });
@@ -937,7 +1021,14 @@ export class RealRepository implements IRepository {
     return ok(data as OrderRecord);
   }
 
-  async adminPublishDelivery(orderId: string, versionLabel: string, file: File | null, fileNameFallback: string, notes: string) {
+  async adminPublishDelivery(
+    orderId: string,
+    versionLabel: string,
+    file: File | null,
+    fileNameFallback: string,
+    notes: string,
+    idempotencyKey?: string,
+  ) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<DeliveryVersionRecord>();
     if (!file) {
@@ -960,6 +1051,7 @@ export class RealRepository implements IRepository {
       p_file_size_bytes: file.size,
       p_storage_object_key: objectKey,
       p_notes: notes.trim(),
+      p_idempotency_key: idempotencyKey ?? null,
     });
     if (error || !data) {
       await client.storage.from(PRIVATE_BUCKET).remove([objectKey]);
@@ -968,10 +1060,13 @@ export class RealRepository implements IRepository {
     return ok(data as DeliveryVersionRecord);
   }
 
-  async adminActivatePlan(subscriptionId: string) {
+  async adminActivatePlan(subscriptionId: string, idempotencyKey?: string) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<SubscriptionRecord>();
-    const { data, error } = await client.rpc('rpc_admin_activate_subscription', { p_subscription_id: subscriptionId });
+    const { data, error } = await client.rpc('rpc_admin_activate_subscription', {
+      p_subscription_id: subscriptionId,
+      p_idempotency_key: idempotencyKey ?? null,
+    });
     if (error || !data) return mapSupabaseError<SubscriptionRecord>(error, 'Failed to activate subscription.');
     return ok(data as SubscriptionRecord);
   }
@@ -1013,6 +1108,55 @@ export class RealRepository implements IRepository {
     const { data, error } = await client.rpc('rpc_admin_save_content', { p_settings: settings });
     if (error || !data) return mapSupabaseError<ContentSettingsRecord>(error, 'Failed to save content settings.');
     return ok(data as ContentSettingsRecord);
+  }
+
+  async adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>> {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured();
+    const [cfgRes, secRes] = await Promise.all([
+      client.from('payment_method_configs').select('*').order('id'),
+      client.from('payment_method_secrets').select('*'),
+    ]);
+    if (cfgRes.error || secRes.error) {
+      return mapSupabaseError(cfgRes.error ?? secRes.error, 'Failed to load payment method configs.');
+    }
+    const secMap = new Map<string, Record<string, unknown>>();
+    for (const s of (secRes.data ?? []) as Array<Record<string, unknown>>) {
+      secMap.set(String(s.method_id), s);
+    }
+    const merged: PaymentMethodAdminConfig[] = ((cfgRes.data ?? []) as PaymentMethodConfig[]).map((c) => {
+      const sec = secMap.get(c.id);
+      return {
+        ...c,
+        account_type: (sec?.account_type as PaymentMethodAdminConfig['account_type']) ?? 'MERCHANT',
+        destination_account: String(sec?.destination_account ?? ''),
+        destination_wallet_masked: String(sec?.destination_wallet_masked ?? ''),
+        destination_instructions_en: String(sec?.destination_instructions_en ?? c.account_hint_en ?? ''),
+        destination_instructions_bn: String(sec?.destination_instructions_bn ?? c.account_hint_bn ?? ''),
+        qr_object_key: sec?.qr_object_key ? String(sec.qr_object_key) : null,
+        founder_terms_confirmed: Boolean(sec?.founder_terms_confirmed ?? false),
+      };
+    });
+    return ok(merged);
+  }
+
+  async adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>> {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured();
+    const { data, error } = await client.rpc('rpc_admin_configure_payment_method', {
+      p_method_id: input.method_id,
+      p_account_type: input.account_type,
+      p_destination_account: input.destination_account.trim(),
+      p_account_hint_en: input.account_hint_en.trim(),
+      p_account_hint_bn: input.account_hint_bn.trim(),
+      p_instructions_en: input.instructions_en.trim(),
+      p_instructions_bn: input.instructions_bn.trim(),
+      p_qr_object_key: input.qr_object_key ?? null,
+      p_founder_terms_confirmed: input.founder_terms_confirmed,
+      p_enabled: input.enabled,
+    });
+    if (error || !data) return mapSupabaseError<PaymentMethodAdminConfig>(error, 'Failed to configure payment method.');
+    return ok(data as PaymentMethodAdminConfig);
   }
 
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean) {

@@ -19,6 +19,9 @@ export const AdminPaymentsPage: React.FC = () => {
   const [verifiedAmountMap, setVerifiedAmountMap] = useState<Record<string, string>>({});
   const [refundAmountMap, setRefundAmountMap] = useState<Record<string, string>>({});
   const [refundReasonMap, setRefundReasonMap] = useState<Record<string, string>>({});
+  const [refundRefMap, setRefundRefMap] = useState<Record<string, string>>({});
+  const [confirmVerifyMap, setConfirmVerifyMap] = useState<Record<string, boolean>>({});
+  const [confirmRefundMap, setConfirmRefundMap] = useState<Record<string, boolean>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -31,10 +34,14 @@ export const AdminPaymentsPage: React.FC = () => {
       const nextRefunds: Record<string, string> = {};
       for (const pay of res.data.payments) {
         nextAmounts[pay.id] = formatMinorToDecimalInput(pay.submitted_amount_minor);
-        nextRefunds[pay.id] = formatMinorToDecimalInput(pay.verified_amount_minor ?? pay.submitted_amount_minor);
+        const remaining = Math.max(
+          0,
+          (pay.verified_amount_minor ?? pay.submitted_amount_minor) - (pay.refunded_amount_minor ?? 0),
+        );
+        nextRefunds[pay.id] = formatMinorToDecimalInput(remaining);
       }
       setVerifiedAmountMap((prev) => ({ ...nextAmounts, ...prev }));
-      setRefundAmountMap((prev) => ({ ...nextRefunds, ...prev }));
+      setRefundAmountMap(nextRefunds);
     }
     if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
@@ -47,6 +54,15 @@ export const AdminPaymentsPage: React.FC = () => {
   const handleApprove = async (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
+    if (!confirmVerifyMap[paymentId]) {
+      const msg =
+        locale === 'bn'
+          ? 'পেমেন্ট অনুমোদনের আগে নিশ্চিতকরণ বক্সে টিক দিন।'
+          : 'Check the explicit verification confirmation box before approving.';
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
     const note = (noteMap[paymentId] ?? '').trim();
     if (note.length < 5) {
       const msg =
@@ -64,7 +80,12 @@ export const AdminPaymentsPage: React.FC = () => {
       toast.error(msg);
       return;
     }
-    const res = await repo.adminApprovePayment(paymentId, parsed.minor, note);
+    const res = await repo.adminApprovePayment(
+      paymentId,
+      parsed.minor,
+      note,
+      `verify-${paymentId}-${parsed.minor}`,
+    );
     if (res.error || !res.data) {
       const msg = res.error?.message ?? 'Approval failed.';
       setErrorMsg(msg);
@@ -105,6 +126,15 @@ export const AdminPaymentsPage: React.FC = () => {
   const handleRefund = async (paymentId: string) => {
     setErrorMsg(null);
     setFeedback(null);
+    if (!confirmRefundMap[paymentId]) {
+      const msg =
+        locale === 'bn'
+          ? 'রিফান্ড রেকর্ড করার আগে নিশ্চিতকরণ বক্সে টিক দিন।'
+          : 'Check the explicit refund confirmation box before recording a refund.';
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
     const reason = (refundReasonMap[paymentId] ?? '').trim();
     if (reason.length < 5) {
       const msg =
@@ -122,12 +152,20 @@ export const AdminPaymentsPage: React.FC = () => {
       toast.error(msg);
       return;
     }
-    const res = await repo.adminRefundPayment(paymentId, parsed.minor, reason);
+    const refundRef = (refundRefMap[paymentId] ?? '').trim() || undefined;
+    const res = await repo.adminRefundPayment(
+      paymentId,
+      parsed.minor,
+      reason,
+      refundRef,
+      `refund-${paymentId}-${parsed.minor}-${Date.now().toString(36)}`,
+    );
     if (res.error) {
       setErrorMsg(res.error.message);
       toast.error(res.error.message);
       return;
     }
+    setConfirmRefundMap((prev) => ({ ...prev, [paymentId]: false }));
     const okMsg = `Recorded refund of ${formatBDTMinor(parsed.minor, locale)} for payment ${paymentId}.`;
     setFeedback(okMsg);
     toast.success(okMsg);
@@ -149,7 +187,11 @@ export const AdminPaymentsPage: React.FC = () => {
           <div className="space-y-4">
             {queues.payments.map((pay) => {
               const canReview = pay.status === 'SUBMITTED' || pay.status === 'UNDER_REVIEW';
-              const canRefund = pay.status === 'VERIFIED';
+              const verifiedMinor = pay.verified_amount_minor ?? pay.submitted_amount_minor;
+              const refundedMinor = pay.refunded_amount_minor ?? 0;
+              const remainingRefundable = Math.max(0, verifiedMinor - refundedMinor);
+              const canRefund =
+                (pay.status === 'VERIFIED' || pay.status === 'PARTIALLY_REFUNDED') && remainingRefundable > 0;
               return (
                 <div
                   key={pay.id}
@@ -164,6 +206,12 @@ export const AdminPaymentsPage: React.FC = () => {
                         Submitted: {formatBDTMinor(pay.submitted_amount_minor, locale)} / Expected:{' '}
                         {formatBDTMinor(pay.expected_amount_minor, locale)}
                       </p>
+                      {refundedMinor > 0 && (
+                        <p className="text-xs font-tabular text-rose-400">
+                          Refunded so far: {formatBDTMinor(refundedMinor, locale)} · Remaining refundable:{' '}
+                          {formatBDTMinor(remainingRefundable, locale)}
+                        </p>
+                      )}
                     </div>
                     <span className="font-tabular text-xs font-semibold text-[var(--text-primary)]">
                       {t.paymentStates[pay.status]}
@@ -211,6 +259,19 @@ export const AdminPaymentsPage: React.FC = () => {
                           className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-xs"
                         />
                       </div>
+                      <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(confirmVerifyMap[pay.id])}
+                          onChange={(e) => setConfirmVerifyMap({ ...confirmVerifyMap, [pay.id]: e.target.checked })}
+                          className="mt-0.5 accent-[#2459E0]"
+                        />
+                        <span>
+                          {locale === 'bn'
+                            ? 'আমি সরাসরি ওয়ালেট/ব্যাংক স্টেটমেন্টে এই রেফারেন্স ও পরিমাণ মিলিয়ে নিশ্চিত হয়েছি।'
+                            : 'I have manually verified this transaction reference and received amount in the wallet/bank ledger.'}
+                        </span>
+                      </label>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -244,30 +305,55 @@ export const AdminPaymentsPage: React.FC = () => {
                         Reviewed: {pay.review_note} ({pay.reviewed_at_utc ? formatDhakaTime(pay.reviewed_at_utc, locale) : ''})
                       </p>
                       {canRefund && (
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={refundAmountMap[pay.id] ?? ''}
-                            onChange={(e) => setRefundAmountMap({ ...refundAmountMap, [pay.id]: e.target.value })}
-                            aria-label={`Refund amount BDT for ${pay.id}`}
-                            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
-                          />
-                          <input
-                            type="text"
-                            value={refundReasonMap[pay.id] ?? ''}
-                            onChange={(e) => setRefundReasonMap({ ...refundReasonMap, [pay.id]: e.target.value })}
-                            placeholder="Refund reason (min 5 chars)..."
-                            className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRefund(pay.id)}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/10"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{locale === 'bn' ? 'রিফান্ড রেকর্ড' : 'Record Refund'}</span>
-                          </button>
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={refundAmountMap[pay.id] ?? ''}
+                              onChange={(e) => setRefundAmountMap({ ...refundAmountMap, [pay.id]: e.target.value })}
+                              aria-label={`Refund amount BDT for ${pay.id}`}
+                              placeholder="Refund BDT"
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                            />
+                            <input
+                              type="text"
+                              value={refundRefMap[pay.id] ?? ''}
+                              onChange={(e) => setRefundRefMap({ ...refundRefMap, [pay.id]: e.target.value })}
+                              placeholder="Optional refund TrxID..."
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-tabular"
+                            />
+                            <input
+                              type="text"
+                              value={refundReasonMap[pay.id] ?? ''}
+                              onChange={(e) => setRefundReasonMap({ ...refundReasonMap, [pay.id]: e.target.value })}
+                              placeholder="Refund reason (min 5 chars)..."
+                              className="sm:col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-start gap-2 text-xs text-amber-200 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(confirmRefundMap[pay.id])}
+                                onChange={(e) =>
+                                  setConfirmRefundMap({ ...confirmRefundMap, [pay.id]: e.target.checked })
+                                }
+                                className="mt-0.5 accent-amber-500"
+                              />
+                              <span>
+                                Confirm compensating debit ledger entry (reference stays permanently locked).
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleRefund(pay.id)}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/10"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{locale === 'bn' ? 'রিফান্ড রেকর্ড' : 'Record Refund'}</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -289,6 +375,7 @@ export const AdminOrdersPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [offerMajor, setOfferMajor] = useState<Record<string, string>>({});
   const [offerExpiryDays, setOfferExpiryDays] = useState<Record<string, string>>({});
+  const [supportReplyMap, setSupportReplyMap] = useState<Record<string, string>>({});
 
   const load = async () => {
     setLoading(true);
@@ -424,6 +511,59 @@ export const AdminOrdersPage: React.FC = () => {
                 </div>
               ))}
             </section>
+
+            {/* Founder Support Inbox Queue */}
+            {queues.support_threads.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  Support Inbox ({queues.support_threads.length})
+                </h2>
+                {queues.support_threads.map((th) => (
+                  <div
+                    key={th.id}
+                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
+                  >
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">{th.subject}</span>
+                      <span className="font-tabular text-[#C6A66D]">{th.status}</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {th.messages.slice(-2).map((m) => (
+                        <p key={m.id} className="text-xs text-[var(--text-secondary)]">
+                          <span className="font-semibold text-[var(--text-primary)]">{m.sender_name}:</span> {m.body}
+                        </p>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={supportReplyMap[th.id] ?? ''}
+                        onChange={(e) => setSupportReplyMap({ ...supportReplyMap, [th.id]: e.target.value })}
+                        placeholder="Founder reply..."
+                        className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const txt = (supportReplyMap[th.id] ?? '').trim();
+                          if (!txt) return;
+                          setErrorMsg(null);
+                          const res = await repo.adminReplySupportThread(th.id, txt);
+                          if (res.error) setErrorMsg(res.error.message);
+                          else {
+                            setSupportReplyMap({ ...supportReplyMap, [th.id]: '' });
+                            await load();
+                          }
+                        }}
+                        className="rounded-lg bg-[#2459E0] px-3.5 py-1.5 text-xs font-medium text-white"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
           </>
         )}
       </PageTransition>
@@ -439,6 +579,7 @@ export const AdminDeliveriesPage: React.FC = () => {
   const [deliveryFile, setDeliveryFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState('deliverable-package-v1.1.zip');
   const [notes, setNotes] = useState('Reviewed and ready for client inspection.');
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -480,18 +621,30 @@ export const AdminDeliveriesPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     setMsg(null);
+    if (!confirmPublish) {
+      setErrorMsg('Confirm delivery publication checkbox before notifying the customer.');
+      return;
+    }
     if (!isDemoMode && !deliveryFile) {
       setErrorMsg('Please attach a valid deliverable file (.zip, .pdf, .png, .jpg, .webp, .txt).');
       return;
     }
     setUploading(true);
-    const res = await repo.adminPublishDelivery(selectedOrderId, versionLabel, deliveryFile, fileName, notes);
+    const res = await repo.adminPublishDelivery(
+      selectedOrderId,
+      versionLabel,
+      deliveryFile,
+      fileName,
+      notes,
+      `del-${selectedOrderId}-${versionLabel.trim()}-${fileName.trim()}`,
+    );
     setUploading(false);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
       return;
     }
     setDeliveryFile(null);
+    setConfirmPublish(false);
     setMsg(`Published ${versionLabel} (${res.data?.file_name ?? fileName}) to order ${selectedOrderId}.`);
     await load();
   };
@@ -565,9 +718,20 @@ export const AdminDeliveriesPage: React.FC = () => {
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
               />
             </div>
+            <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmPublish}
+                onChange={(e) => setConfirmPublish(e.target.checked)}
+                className="mt-0.5 accent-[#2459E0]"
+              />
+              <span>
+                Confirm publication: moves order to CLIENT_REVIEW, notifies customer, and supersedes any prior unreviewed delivery version.
+              </span>
+            </label>
             <button
               type="submit"
-              disabled={uploading}
+              disabled={uploading || !confirmPublish}
               className="rounded-lg bg-[#2459E0] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {uploading ? 'Uploading & Publishing...' : 'Publish Delivery Version'}
@@ -582,6 +746,7 @@ export const AdminDeliveriesPage: React.FC = () => {
 export const AdminSubscriptionsPage: React.FC = () => {
   const { repo, session, locale, t } = useApp();
   const [queues, setQueues] = useState<AdminQueuesDTO | null>(null);
+  const [confirmSubMap, setConfirmSubMap] = useState<Record<string, boolean>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
@@ -603,34 +768,64 @@ export const AdminSubscriptionsPage: React.FC = () => {
           <ConsoleSkeleton variant="list" rows={3} />
         ) : (
           <div className="space-y-3">
-            {queues.subscriptions.map((sub) => (
-              <div
-                key={sub.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 flex flex-wrap items-center justify-between gap-4"
-              >
-                <div>
-                  <p className="font-tabular text-xs text-[#C6A66D]">
-                    {sub.plan_id} · {t.subscriptionStates[sub.status]}
-                  </p>
-                  <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.plan_name_en}</p>
-                  <p className="font-tabular text-xs text-[var(--text-muted)]">
-                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / month
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setErrorMsg(null);
-                    const res = await repo.adminActivatePlan(sub.id);
-                    if (res.error) setErrorMsg(res.error.message);
-                    else await load();
-                  }}
-                  className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white"
+            {queues.subscriptions.map((sub) => {
+              const readyCycle = sub.cycles?.find((c) => c.status === 'PAID_READY');
+              return (
+                <div
+                  key={sub.id}
+                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 space-y-3"
                 >
-                  {sub.status === 'PENDING' ? 'Activate 30-Day Period' : 'Manual Renew +30 Days'}
-                </button>
-              </div>
-            ))}
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="font-tabular text-xs text-[#C6A66D]">
+                        {sub.plan_id} · {t.subscriptionStates[sub.status]}
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.plan_name_en}</p>
+                      <p className="font-tabular text-xs text-[var(--text-muted)]">
+                        {formatBDTMinor(sub.monthly_amount_minor, locale)} / month
+                        {sub.period_end_utc ? ` · Ends ${sub.period_end_utc.slice(0, 10)}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-xs font-tabular">
+                      {readyCycle ? (
+                        <span className="text-emerald-400">Cycle #{readyCycle.cycle_number} PAID_READY</span>
+                      ) : (
+                        <span className="text-[var(--text-muted)]">Awaiting paid billing cycle</span>
+                      )}
+                    </div>
+                  </div>
+                  {readyCycle && sub.status !== 'CANCELLED' && (
+                    <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(confirmSubMap[sub.id])}
+                          onChange={(e) => setConfirmSubMap({ ...confirmSubMap, [sub.id]: e.target.checked })}
+                          className="accent-[#2459E0]"
+                        />
+                        <span>Confirm manual +30 day activation for paid cycle #{readyCycle.cycle_number}</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!confirmSubMap[sub.id]}
+                        onClick={async () => {
+                          setErrorMsg(null);
+                          const res = await repo.adminActivatePlan(sub.id, `act-${sub.id}-c${readyCycle.cycle_number}`);
+                          if (res.error) setErrorMsg(res.error.message);
+                          else {
+                            setConfirmSubMap((prev) => ({ ...prev, [sub.id]: false }));
+                            await load();
+                          }
+                        }}
+                        className="rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
+                      >
+                        {sub.status === 'PENDING' ? 'Activate 30-Day Period' : 'Manual Renew +30 Days'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </PageTransition>

@@ -1,14 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
-import type { ContentSettingsRecord } from '../../domain/types';
+import type { ContentSettingsRecord, ErrorCode } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
+  const { cart, cartCalc, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
@@ -17,6 +17,33 @@ export const CheckoutPage: React.FC = () => {
   const [contentError, setContentError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<ErrorCode | undefined>(undefined);
+
+  // Stable idempotency key per cart + brief + policy fingerprint so network retries reuse the same key
+  const cartFingerprint = useMemo(
+    () =>
+      JSON.stringify({
+        items: cart.map((i) => ({
+          r: i.rate_id,
+          q: i.requested_qty,
+          v: i.snapshot_price_version,
+          a: i.addons.map((ad) => `${ad.addon_id}:${ad.requested_qty}:${ad.snapshot_price_version}`),
+        })),
+        brief: briefSummary.trim(),
+        policy: content?.universal_policy_version ?? '',
+      }),
+    [cart, briefSummary, content?.universal_policy_version],
+  );
+  const idemKeyRef = useRef<{ fp: string; key: string }>({ fp: '', key: '' });
+  const getStableIdempotencyKey = () => {
+    if (idemKeyRef.current.fp !== cartFingerprint || !idemKeyRef.current.key) {
+      idemKeyRef.current = {
+        fp: cartFingerprint,
+        key: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      };
+    }
+    return idemKeyRef.current.key;
+  };
 
   useEffect(() => {
     let active = true;
@@ -83,9 +110,22 @@ export const CheckoutPage: React.FC = () => {
 
   const activePolicyVersion = content?.universal_policy_version ?? (isDemoMode ? 'MSIT-POLICY-DEMO-v1' : '');
 
+  const handleRefreshPrices = () => {
+    refreshCartSnapshots();
+    setErrorMsg(null);
+    setErrorCode(undefined);
+    idemKeyRef.current = { fp: '', key: '' };
+    toast.success(
+      locale === 'bn'
+        ? 'কার্টের মূল্য সংস্করণ হালনাগাদ হয়েছে। পুনরায় যাচাই করে অর্ডার নিশ্চিত করুন।'
+        : 'Cart price snapshots refreshed. Review updated totals before confirming.',
+    );
+  };
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setErrorCode(undefined);
     if (!activePolicyVersion) {
       const msg = 'Active policy version could not be verified.';
       setErrorMsg(msg);
@@ -117,12 +157,16 @@ export const CheckoutPage: React.FC = () => {
       brief_summary: cleanBrief,
       policy_accepted: policyAccepted,
       policy_version: activePolicyVersion,
-      idempotency_key: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      idempotency_key: getStableIdempotencyKey(),
     });
     setSubmitting(false);
     if (res.error || !res.data) {
-      const msg = res.error?.message ?? 'Order creation failed.';
+      const msg =
+        locale === 'bn' && res.error?.messageBn
+          ? res.error.messageBn
+          : res.error?.message ?? 'Order creation failed.';
       setErrorMsg(msg);
+      setErrorCode(res.error?.code);
       toast.error(msg);
       return;
     }
@@ -135,6 +179,8 @@ export const CheckoutPage: React.FC = () => {
     navigate(`/checkout/${res.data.id}`);
   };
 
+  const showStaleRecovery = errorCode === 'PRICE_CHANGED' || Boolean(cartCalc?.has_stale_prices);
+
   return (
     <PageTransition className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-8">
       <div className="space-y-2">
@@ -145,7 +191,21 @@ export const CheckoutPage: React.FC = () => {
       </div>
 
       {!isOnline && <ErrorView code="OFFLINE" message={t.checkout.offlineBlocked} />}
-      {errorMsg && <ErrorView message={errorMsg} />}
+      {errorMsg && <ErrorView code={errorCode} message={errorMsg} />}
+
+      {showStaleRecovery && (
+        <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-amber-200">{t.cart.staleWarning}</p>
+          <button
+            type="button"
+            onClick={handleRefreshPrices}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D49BD]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{t.cart.refreshPrices}</span>
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleCreateOrder} className="space-y-6">
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-3">
@@ -153,20 +213,33 @@ export const CheckoutPage: React.FC = () => {
             {locale === 'bn' ? 'অর্ডার স্ন্যাপশট' : 'Order Snapshot'}
           </h2>
           {cartCalc?.lines.map((line) => (
-            <div key={line.rate_id} className="flex items-center justify-between text-sm">
+            <div key={`${line.rate_id}-${line.price_version}`} className="flex items-center justify-between gap-3 text-sm">
               <span className="text-[var(--text-secondary)]">
                 {line.rate_id} · {line.name_en} (×{line.billable_qty})
+                {line.is_recurring ? (locale === 'bn' ? ' · মাসিক' : ' · Monthly') : ''}
               </span>
-              <span className="font-tabular text-[var(--text-primary)]">
+              <span className="font-tabular text-[var(--text-primary)] shrink-0">
                 {formatBDTMinor(line.line_total_minor, locale)}
               </span>
             </div>
           ))}
-          <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between font-semibold">
-            <span>{locale === 'bn' ? 'মোট প্রদেয়' : 'Total Payable'}</span>
-            <span className="font-tabular text-[#C6A66D]">
-              {formatBDTMinor(cartCalc?.grand_initial_payable_minor ?? 0, locale)}
-            </span>
+          <div className="pt-3 border-t border-[var(--border-hairline)] space-y-1.5 text-xs">
+            <div className="flex items-center justify-between text-[var(--text-secondary)]">
+              <span>{t.cart.oneTimeTotal}</span>
+              <span className="font-tabular">{formatBDTMinor(cartCalc?.one_time_total_minor ?? 0, locale)}</span>
+            </div>
+            {(cartCalc?.recurring_monthly_total_minor ?? 0) > 0 && (
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span>{t.cart.monthlyTotal}</span>
+                <span className="font-tabular">{formatBDTMinor(cartCalc?.recurring_monthly_total_minor ?? 0, locale)}</span>
+              </div>
+            )}
+            <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between text-sm font-semibold">
+              <span>{locale === 'bn' ? 'প্রাথমিক মোট প্রদেয়' : 'Initial Total Payable'}</span>
+              <span className="font-tabular text-[#C6A66D]">
+                {formatBDTMinor(cartCalc?.grand_initial_payable_minor ?? 0, locale)}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -207,7 +280,7 @@ export const CheckoutPage: React.FC = () => {
 
         <button
           type="submit"
-          disabled={submitting || !isOnline || !cartCalc?.can_instant_checkout}
+          disabled={submitting || !isOnline || !cartCalc?.can_instant_checkout || showStaleRecovery}
           className="w-full rounded-lg bg-[#2459E0] px-6 py-3.5 text-sm font-medium text-white hover:bg-[#1D49BD] disabled:opacity-50"
         >
           {t.checkout.createOrderBtn}
@@ -216,3 +289,4 @@ export const CheckoutPage: React.FC = () => {
     </PageTransition>
   );
 };
+

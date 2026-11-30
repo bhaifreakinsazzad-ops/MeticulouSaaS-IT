@@ -57,12 +57,53 @@ test('MockRepository enforces guest -> customer -> payment -> founder verify -> 
     brief_summary: 'LaunchSite test order',
     policy_accepted: true,
     policy_version: 'MSIT-POLICY-DEMO-v1',
+    idempotency_key: 'ord-idem-1',
   });
   assert.equal(orderRes.error, null);
   const orderId = orderRes.data!.id;
   assert.equal(orderRes.data!.state, 'AWAITING_PAYMENT');
 
-  // Submit manual partial payment (underpayment flagged)
+  // Idempotency replay returns identical order; payload mismatch returns CONFLICT (CIO-003)
+  const orderReplay = await repo.createOrder({
+    items: [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-APPROVED-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-fixture-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    brief_summary: 'LaunchSite test order',
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+    idempotency_key: 'ord-idem-1',
+  });
+  assert.equal(orderReplay.error, null);
+  assert.equal(orderReplay.data!.id, orderId);
+
+  const orderConflict = await repo.createOrder({
+    items: [
+      {
+        item_id: '1',
+        rate_id: 'DEMO-APPROVED-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'demo-fixture-v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    brief_summary: 'DIFFERENT BRIEF SAME KEY',
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+    idempotency_key: 'ord-idem-1',
+  });
+  assert.equal(orderConflict.error?.code, 'CONFLICT');
+
+  // Submit manual partial payment (underpayment flagged) — MFS method strips hyphens/spaces (CIO-004)
   const pay1 = await repo.submitPayment({
     order_id: orderId,
     method_id: 'bkash',
@@ -74,7 +115,7 @@ test('MockRepository enforces guest -> customer -> payment -> founder verify -> 
   assert.equal(pay1.data!.status, 'SUBMITTED');
   assert.equal(pay1.data!.amount_mismatch_warning, true);
   assert.equal(pay1.data!.mismatch_type, 'UNDERPAYMENT');
-  assert.equal(pay1.data!.reference_normalized, 'TEST-REF-4099');
+  assert.equal(pay1.data!.reference_normalized, 'TESTREF4099');
 
   // Verify no receipt yet before admin approval
   const beforeDetail = await repo.getOrder(orderId);
@@ -87,22 +128,30 @@ test('MockRepository enforces guest -> customer -> payment -> founder verify -> 
 
   // Founder Admin verifies partial payment -> balance remains 49900, order stays AWAITING_PAYMENT
   await repo.demoSignIn('FOUNDER_ADMIN');
-  const verifyPartial = await repo.adminApprovePayment(pay1.data!.id, 100000, 'Verified partial payment 1');
+  const verifyPartial = await repo.adminApprovePayment(pay1.data!.id, 100000, 'Verified partial payment 1', 'verify-idem-1');
   assert.equal(verifyPartial.error, null);
   assert.equal(verifyPartial.data!.order.state, 'AWAITING_PAYMENT');
   assert.equal(verifyPartial.data!.order.balance_due_minor, 49900);
   assert.equal(verifyPartial.data!.receipt.watermark, 'DEMO_NON_LEGAL_RECEIPT');
 
-  // Second verification attempt on same payment blocked
-  const verifyDuplicate = await repo.adminApprovePayment(pay1.data!.id, 100000, 'Duplicate click');
+  // Unpaid order cannot be manually forced to CONFIRMED or COMPLETED (CIO-009)
+  const unpaidConfirm = await repo.adminUpdateOrderState(orderId, 'CONFIRMED', 'Attempt premature confirm');
+  assert.equal(unpaidConfirm.error?.code, 'INVALID_TRANSITION');
+
+  // Second verification attempt with different key blocked (CONFLICT), same key replays cleanly
+  const verifyReplay = await repo.adminApprovePayment(pay1.data!.id, 100000, 'Verified partial payment 1', 'verify-idem-1');
+  assert.equal(verifyReplay.error, null);
+  assert.equal(verifyReplay.data!.receipt.id, verifyPartial.data!.receipt.id);
+
+  const verifyDuplicate = await repo.adminApprovePayment(pay1.data!.id, 100000, 'Duplicate click', 'verify-idem-2');
   assert.equal(verifyDuplicate.error?.code, 'CONFLICT');
 
-  // Customer 1 pays remaining balance -> duplicate reference rejected
+  // Customer 1 pays remaining balance -> cross-format duplicate reference rejected (CIO-004)
   await repo.demoSignIn('CUSTOMER');
   const dupRef = await repo.submitPayment({
     order_id: orderId,
     method_id: 'bkash',
-    reference_raw: '  test-ref-4099 ',
+    reference_raw: '  TEST REF 4099 ',
     submitted_amount_minor: 49900,
     idempotency_key: 'idem-dup-ref',
   });
@@ -124,11 +173,46 @@ test('MockRepository enforces guest -> customer -> payment -> founder verify -> 
   assert.equal(verifyFinal.data!.order.state, 'CONFIRMED');
   assert.equal(verifyFinal.data!.order.balance_due_minor, 0);
 
-  // Refund reverses verified_paid_minor
-  const refundRes = await repo.adminRefundPayment(pay2.data!.id, 49900, 'Partial refund test');
-  assert.equal(refundRes.error, null);
-  assert.equal(refundRes.data!.order.balance_due_minor, 49900);
-  assert.equal(refundRes.data!.payment.status, 'REFUNDED');
+  // Partial refund transitions payment to PARTIALLY_REFUNDED without auto-cancelling order (CIO-005)
+  const partialRefund = await repo.adminRefundPayment(pay2.data!.id, 20000, 'Partial adjustment', 'RF-100', 'refund-idem-1');
+  assert.equal(partialRefund.error, null);
+  assert.equal(partialRefund.data!.payment.status, 'PARTIALLY_REFUNDED');
+  assert.equal(partialRefund.data!.payment.refunded_amount_minor, 20000);
+  assert.equal(partialRefund.data!.order.balance_due_minor, 20000);
+  assert.equal(partialRefund.data!.order.refunded_total_minor, 20000);
+  assert.equal(partialRefund.data!.order.state, 'AWAITING_PAYMENT');
+
+  // Over-refund exceeding remaining refundable amount is rejected
+  const overRefund = await repo.adminRefundPayment(pay2.data!.id, 30000, 'Too much');
+  assert.equal(overRefund.error?.code, 'VALIDATION');
+
+  // Remaining refund brings payment to REFUNDED
+  const finalRefund = await repo.adminRefundPayment(pay2.data!.id, 29900, 'Remainder refund', 'RF-101');
+  assert.equal(finalRefund.error, null);
+  assert.equal(finalRefund.data!.payment.status, 'REFUNDED');
+  assert.equal(finalRefund.data!.order.balance_due_minor, 49900);
+
+  // CIO-004: Refunded verified reference remains permanently locked against reuse!
+  await repo.demoSignIn('CUSTOMER');
+  const reuseAfterRefund = await repo.submitPayment({
+    order_id: orderId,
+    method_id: 'bkash',
+    reference_raw: 'TEST REF 4100',
+    submitted_amount_minor: 49900,
+    idempotency_key: 'idem-reuse-after-refund',
+  });
+  assert.equal(reuseAfterRefund.error?.code, 'DUPLICATE_REFERENCE');
+
+  // Truthful metrics separate gross verified receipts, recorded refunds, and net verified receipts
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const queues = await repo.adminListQueues();
+  assert.equal(queues.error, null);
+  assert.ok(queues.data!.metrics.verified_revenue_minor >= 149900);
+  assert.ok(queues.data!.metrics.refunded_total_minor >= 49900);
+  assert.equal(
+    queues.data!.metrics.net_verified_revenue_minor,
+    queues.data!.metrics.verified_revenue_minor - queues.data!.metrics.refunded_total_minor,
+  );
 
   // Customer 1 sees notifications
   await repo.demoSignIn('CUSTOMER');
@@ -136,11 +220,11 @@ test('MockRepository enforces guest -> customer -> payment -> founder verify -> 
   assert.ok(notifs.data!.some((n) => n.target_route.includes(orderId)));
 });
 
-test('MockRepository enforces quote expiry, bounded delivery revisions, subscription payment gate, and offline guards', async () => {
+test('MockRepository enforces quote consent/versioning, paid subscription renewal cycles, superseded deliveries, monotonic price versions, and payment receiver gate', async () => {
   const repo = new MockRepository(() => true);
   await repo.demoSignIn('CUSTOMER');
 
-  // Quote lifecycle & expiry
+  // Quote lifecycle with mandatory consent & offer_version verification (CIO-006)
   const qtRes = await repo.requestQuote(
     [
       {
@@ -161,13 +245,36 @@ test('MockRepository enforces quote expiry, bounded delivery revisions, subscrip
   const offerRes = await repo.adminOfferQuote(qtRes.data!.id, 350000, 'Approved scoped offer', 7);
   assert.equal(offerRes.error, null);
   assert.equal(offerRes.data!.state, 'OFFERED');
+  assert.equal(offerRes.data!.offer_version, 1);
 
   await repo.demoSignIn('CUSTOMER');
-  const acceptedOrder = await repo.acceptQuote(qtRes.data!.id);
+  // Reject without policy consent
+  const noConsent = await repo.acceptQuote(qtRes.data!.id, {
+    policy_accepted: false,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+  });
+  assert.equal(noConsent.error?.code, 'VALIDATION');
+
+  // Reject stale offer version
+  const staleVersion = await repo.acceptQuote(qtRes.data!.id, {
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+    expected_offer_version: 99,
+  });
+  assert.equal(staleVersion.error?.code, 'PRICE_CHANGED');
+
+  // Accept with valid consent & version
+  const acceptedOrder = await repo.acceptQuote(qtRes.data!.id, {
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+    expected_offer_version: 1,
+    expected_amount_minor: 350000,
+    idempotency_key: 'qt-accept-1',
+  });
   assert.equal(acceptedOrder.error, null);
   assert.equal(acceptedOrder.data!.total_payable_minor, 350000);
 
-  // Subscription cannot be activated before payment verification
+  // Subscription cannot be activated before payment verification (CIO-007)
   const subOrder = await repo.createOrder({
     items: [
       {
@@ -194,26 +301,70 @@ test('MockRepository enforces quote expiry, bounded delivery revisions, subscrip
   const prematureActivate = await repo.adminActivatePlan(linkedSub!.id);
   assert.equal(prematureActivate.error?.code, 'CONFLICT');
 
-  // Bounded delivery revisions: revision_allowance=1 on demo order -> 2nd revision fails
+  // Pay initial subscription order & verify
   await repo.adminUpdateOrderState(acceptedOrder.data!.id, 'CANCELLED', 'Cancelled before payment for cleanup');
-  const paySub = await (async () => {
-    await repo.demoSignIn('CUSTOMER');
-    return repo.submitPayment({
-      order_id: subOrder.data!.id,
-      method_id: 'bkash',
-      reference_raw: 'sub-ref-9900',
-      submitted_amount_minor: 9900,
-      idempotency_key: 'idem-sub-9900',
-    });
-  })();
+  await repo.demoSignIn('CUSTOMER');
+  const paySub = await repo.submitPayment({
+    order_id: subOrder.data!.id,
+    method_id: 'bkash',
+    reference_raw: 'sub-ref-9900',
+    submitted_amount_minor: 9900,
+    idempotency_key: 'idem-sub-9900',
+  });
   await repo.demoSignIn('FOUNDER_ADMIN');
   await repo.adminApprovePayment(paySub.data!.id, 9900, 'Verified hosting payment');
+
+  // Activate cycle #1 cleanly
+  const activated1 = await repo.adminActivatePlan(linkedSub!.id);
+  assert.equal(activated1.error, null);
+  assert.equal(activated1.data!.status, 'ACTIVE');
+
+  // CIO-007: Cannot re-activate/extend infinitely on the already-consumed initial cycle!
+  const infiniteReuseBlocked = await repo.adminActivatePlan(linkedSub!.id);
+  assert.equal(infiniteReuseBlocked.error?.code, 'CONFLICT');
+
+  // Customer requests renewal -> creates payable renewal order & cycle #2
+  await repo.demoSignIn('CUSTOMER');
+  const renewReq = await repo.requestSubscriptionRenewal(linkedSub!.id);
+  assert.equal(renewReq.error, null);
+  assert.ok(renewReq.data!.pending_renewal_order_id);
+  const renewalOrderId = renewReq.data!.pending_renewal_order_id!;
+
+  // Founder cannot activate cycle #2 before renewal order payment is verified!
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const unpaidRenewalActivate = await repo.adminActivatePlan(linkedSub!.id);
+  assert.equal(unpaidRenewalActivate.error?.code, 'CONFLICT');
+
+  // Pay renewal order & verify -> now cycle #2 activation succeeds
+  await repo.demoSignIn('CUSTOMER');
+  const payRenewal = await repo.submitPayment({
+    order_id: renewalOrderId,
+    method_id: 'bkash',
+    reference_raw: 'sub-renew-9901',
+    submitted_amount_minor: 9900,
+    idempotency_key: 'idem-renew-9901',
+  });
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  await repo.adminApprovePayment(payRenewal.data!.id, 9900, 'Verified renewal payment');
+  const activated2 = await repo.adminActivatePlan(linkedSub!.id);
+  assert.equal(activated2.error, null);
+  assert.equal(activated2.data!.renewal_requested, false);
+  assert.equal(activated2.data!.cycles?.length, 2);
+
+  // Bounded delivery revisions & delivery superseding (CIO-009)
   await repo.adminUpdateOrderState(subOrder.data!.id, 'IN_PROGRESS', 'Started hosting setup');
   const del1 = await repo.adminPublishDelivery(subOrder.data!.id, 'v1.0', null, 'hosting-credentials.pdf', 'Initial staging delivery');
   assert.equal(del1.error, null);
+  const del1b = await repo.adminPublishDelivery(subOrder.data!.id, 'v1.0.1', null, 'hosting-credentials-fix.pdf', 'Superseded initial delivery');
+  assert.equal(del1b.error, null);
 
   await repo.demoSignIn('CUSTOMER');
-  const rev1 = await repo.submitDeliveryFeedback(subOrder.data!.id, del1.data!.id, 'REVISION_REQUESTED', 'Please adjust DNS TTL.');
+  // Superseded delivery del1 cannot receive feedback
+  const supersededBlocked = await repo.submitDeliveryFeedback(subOrder.data!.id, del1.data!.id, 'APPROVED', 'Old version');
+  assert.equal(supersededBlocked.error?.code, 'CONFLICT');
+
+  // Active delivery del1b accepts 1st revision; 2nd revision exceeds allowance (1)
+  const rev1 = await repo.submitDeliveryFeedback(subOrder.data!.id, del1b.data!.id, 'REVISION_REQUESTED', 'Please adjust DNS TTL.');
   assert.equal(rev1.error, null);
   assert.equal(rev1.data!.revisions_used, 1);
 
@@ -222,6 +373,57 @@ test('MockRepository enforces quote expiry, bounded delivery revisions, subscrip
   await repo.demoSignIn('CUSTOMER');
   const rev2Blocked = await repo.submitDeliveryFeedback(subOrder.data!.id, del2.data!.id, 'REVISION_REQUESTED', 'Another change.');
   assert.equal(rev2Blocked.error?.code, 'CONFLICT');
+
+  // Monotonic price_version generation within same millisecond (CIO-010)
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const u1 = await repo.adminUpdateRateDraft({
+    rate_id: 'DEMO-APPROVED-LAUNCHSITE',
+    price_minor: 150000,
+    active: true,
+    source_release_status: 'APPROVED',
+  });
+  const u2 = await repo.adminUpdateRateDraft({
+    rate_id: 'DEMO-APPROVED-LAUNCHSITE',
+    price_minor: 155000,
+    active: true,
+    source_release_status: 'APPROVED',
+  });
+  assert.equal(u1.error, null);
+  assert.equal(u2.error, null);
+  assert.notEqual(u1.data!.price_version, u2.data!.price_version);
+
+  // Payment receiver configuration gate (CIO-012)
+  const enableWithoutTerms = await repo.adminConfigurePaymentMethod({
+    method_id: 'rocket',
+    account_type: 'MERCHANT',
+    destination_account: 'DEMO-ROCKET-001',
+    account_hint_en: 'Rocket hint',
+    account_hint_bn: 'রকেট নির্দেশনা',
+    instructions_en: 'Send exact BDT amount.',
+    instructions_bn: 'সঠিক টাকা পাঠান।',
+    founder_terms_confirmed: false,
+    enabled: true,
+  });
+  assert.equal(enableWithoutTerms.error?.code, 'VALIDATION');
+
+  const enableWithTerms = await repo.adminConfigurePaymentMethod({
+    method_id: 'rocket',
+    account_type: 'MERCHANT',
+    destination_account: 'DEMO-ROCKET-001',
+    account_hint_en: 'Rocket hint',
+    account_hint_bn: 'রকেট নির্দেশনা',
+    instructions_en: 'Send exact BDT amount and submit TrxID.',
+    instructions_bn: 'সঠিক টাকা পাঠান এবং TrxID জমা দিন।',
+    founder_terms_confirmed: true,
+    enabled: true,
+  });
+  assert.equal(enableWithTerms.error, null);
+  assert.equal(enableWithTerms.data!.enabled, true);
+
+  await repo.demoSignIn('CUSTOMER');
+  const instructions = await repo.getOrderPaymentInstructions(subOrder.data!.id);
+  assert.equal(instructions.error, null);
+  assert.ok(instructions.data!.some((i) => i.id === 'rocket' && i.destination_account === 'DEMO-ROCKET-001'));
 
   // Offline mutation guard
   const offlineRepo = new MockRepository(() => false);

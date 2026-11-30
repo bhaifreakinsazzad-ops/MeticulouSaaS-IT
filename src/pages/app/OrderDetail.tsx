@@ -152,6 +152,22 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                 </p>
               </div>
             </div>
+            {((order.overpayment_minor ?? 0) > 0 || (order.refunded_total_minor ?? 0) > 0) && (
+              <div className="flex flex-wrap gap-4 pt-2 border-t border-[var(--border-hairline)] text-xs font-tabular">
+                {(order.overpayment_minor ?? 0) > 0 && (
+                  <span className="text-amber-400">
+                    {locale === 'bn' ? 'অতিরিক্ত পরিশোধ:' : 'Overpayment Credit:'}{' '}
+                    {formatBDTMinor(order.overpayment_minor ?? 0, locale)}
+                  </span>
+                )}
+                {(order.refunded_total_minor ?? 0) > 0 && (
+                  <span className="text-rose-400">
+                    {locale === 'bn' ? 'মোট রিফান্ড:' : 'Total Refunded:'}{' '}
+                    {formatBDTMinor(order.refunded_total_minor ?? 0, locale)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Deliveries & Review Actions */}
@@ -199,7 +215,13 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         </button>
                       </div>
 
-                      {del.customer_status === 'PENDING_REVIEW' ? (
+                      {del.superseded ? (
+                        <p className="text-xs font-tabular text-[var(--text-muted)]">
+                          {locale === 'bn'
+                            ? 'নতুন সংস্করণ দ্বারা প্রতিস্থাপিত (Superseded)'
+                            : 'Superseded by newer published version'}
+                        </p>
+                      ) : del.customer_status === 'PENDING_REVIEW' && order.state === 'CLIENT_REVIEW' ? (
                         <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
                           <input
                             type="text"
@@ -259,6 +281,9 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   </div>
                   <p className="font-tabular text-[var(--text-secondary)]">
                     {p.method_id.toUpperCase()} · {formatBDTMinor(p.submitted_amount_minor, locale)}
+                    {(p.refunded_amount_minor ?? 0) > 0
+                      ? ` · Refunded: ${formatBDTMinor(p.refunded_amount_minor ?? 0, locale)}`
+                      : ''}
                   </p>
                 </div>
               ))}

@@ -12,9 +12,10 @@ import { PWAInstallButton } from './PWAInstallButton';
  * Plus an accessible mobile drawer and non-sticky utility ribbon for BN/EN toggle, theme, cart, and PWA install.
  */
 export const TopNav: React.FC = () => {
-  const { t, locale, setLocale, theme, toggleTheme, cart, session, isDemoMode, unreadNotifications } = useApp();
+  const { t, locale, setLocale, theme, toggleTheme, cart, session, isDemoMode, unreadNotifications, repo } = useApp();
   const { pathname } = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const backendConfigured = repo.getAuthCapabilities().backend_configured;
 
   const isActive = (prefix: string) =>
     prefix === '/' ? pathname === '/' : pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -41,7 +42,13 @@ export const TopNav: React.FC = () => {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-medium text-[#C6A66D] whitespace-nowrap">
-              {isDemoMode ? t.common.demoBadge : 'Live'}
+              {isDemoMode
+                ? t.common.demoBadge
+                : backendConfigured
+                  ? 'Live'
+                  : locale === 'bn'
+                    ? 'ক্যাটালগ মোড'
+                    : 'Catalog Mode'}
             </span>
             <span aria-hidden="true">·</span>
             <span className="truncate text-[var(--text-muted)]">{t.marketStrategy}</span>

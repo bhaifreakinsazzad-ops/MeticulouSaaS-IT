@@ -1,8 +1,28 @@
-# Changelog — MeticulouSaaS IT (`FE-02 -> BE-01`)
+# Changelog — MeticulouSaaS IT
 
-All notable changes built on top of reviewed baseline commit `d15cc67258eab97d7273c2f37714b5b334544958` (`bhaifreakinsazzad-ops/MeticulouSaaS-IT`).
+## [C6 — Release Candidate Hardening] (2026-11-30)
+Built forward-only on top of CIO-reviewed baseline commit `97a0afebb60d662da89ea68fa84a71c336b89b56`.
 
-## Added (Backend, Security & QA)
+### Added
+- **Forward-Only Migrations (`supabase/migrations/`)**:
+  - `0006_commerce_financial_hardening.sql`: Scoped `idempotency_records`, `msit_normalize_payment_reference`, permanent `verified_payment_references`, `PARTIALLY_REFUNDED` + `refund_records` + `orders.overpayment_minor`, `delivery_versions.superseded`, monotonic `rate_version_seq`, quote consent/offer versioning, `subscription_billing_cycles` + paid renewal orders, protected `payment_method_secrets` + founder terms gate, and hardened transactional RPCs.
+  - `0007_rls_privileges_and_storage_hardening.sql`: RLS on 0006 tables, closed direct `rate_options` read bypass (`rate_options_public_view`), column-level `notifications` updates (`read_at_utc` + trigger), append-only immutability triggers (`msit_prevent_immutable_mutation`), `PUBLIC`/`anon` RPC revokes, and hardened private storage policies.
+- **Automated Tests & Real Browser E2E**:
+  - `src/domain/sqlMigrations.test.ts`: Static structural & security verification for migrations `0001–0007`, `rls_and_ledger_smoke.sql`, and Edge Functions (`22/22` tests passing).
+  - `scripts/e2e-verify.ts`: Real headless Chromium E2E suite driven by pre-installed `playwright-cli` (`12/12` fail-closed production checks + `15/15` interactive demo checks passing across `360/390/768/1440` viewports).
+- **C6 Release Documentation**: `docs/C6_SOURCE_AUDIT.md`, `docs/C6_ACCEPTANCE_MATRIX.md`, `docs/FOUNDER_LAUNCH_CHECKLIST.md`, `docs/KNOWN_LIMITATIONS.md`.
+
+### Changed & Fixed
+- Hardened `supabase/functions/catalog-import/index.ts` (base64url JWT `aal2`, `dry_run` preview default, baseline `>= 145` + `allow_expansion`, transactional `rpc_admin_apply_catalog_import`) and `supabase/functions/private-file-access/index.ts` (`PAYMENT_QR` support, base64url JWT, path/extension checks, audit log).
+- Added disposable-DB `msit.allow_smoke_test = 'true'` safety guard and C6 assertions to `supabase/tests/rls_and_ledger_smoke.sql`.
+- Upgraded `src/domain/pricing.ts`, `stateMachines.ts`, `RealRepository`, `MockRepository`, `CheckoutPage`, `PaymentSubmissionPage`, `QuoteNewPage`, `OrderDetail`, `WorkspaceOpsPages`, `AdminDashboard`, `AdminOperationsPages`, `AdminCatalogAndSettingsPages`, `TopNav`, and `HomePage` to enforce full C6 parity and mobile readability.
+- Removed committed `dev-dist/` artifacts, updated `.gitignore` and `scripts/verify-assets.ts`, and pinned `.github/workflows/ci.yml` (`bun 1.4.4`, `node 22.23.5`, `supabase 2.22.6`) with `db-integration` and `browser-e2e` jobs.
+
+---
+
+## [FE-02 -> BE-01] (Baseline `d15cc67258eab97d7273c2f37714b5b334544958`)
+
+### Added (Backend, Security & QA)
 - **Supabase PostgreSQL Migrations (`supabase/migrations/`)**:
   - `0001_core_identity_and_businesses.sql`: Profiles, businesses, single-active `founder_roles` (`uq_single_active_founder_admin`), and `msit_is_founder_aal2()` helper.
   - `0002_catalog_versioning_and_imports.sql`: Catalog departments, services, plans, rates (`rate_options_public_view`), `addon_compatibility`, `rate_price_history`, `staging_import_batches`.

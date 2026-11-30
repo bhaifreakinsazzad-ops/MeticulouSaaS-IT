@@ -54,6 +54,14 @@ if (!fs.existsSync(LOGO_PATH)) {
   }
 }
 
+// 1b. Verify dev-dist build artifact directory is absent (CIO-014 hygiene gate)
+const devDistDir = path.resolve('dev-dist');
+if (fs.existsSync(devDistDir)) {
+  errors.push('Stale dev-dist/ directory detected in repository root. Remove dev-dist/ and keep it gitignored.');
+} else {
+  console.log('[OK] Repository root free of dev-dist/ build artifacts.');
+}
+
 // 2. Scan public/ for forbidden non-public files
 for (const file of walkDir(path.resolve('public'))) {
   const rel = path.relative(process.cwd(), file);

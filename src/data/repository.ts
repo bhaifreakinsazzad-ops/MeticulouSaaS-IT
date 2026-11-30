@@ -1,4 +1,5 @@
 import type {
+  AcceptQuoteInput,
   AddonDTO,
   AdminRateDraftInput,
   AdminServiceDraftInput,
@@ -10,12 +11,15 @@ import type {
   CartCalculationResult,
   CartItemInput,
   CatalogSummary,
+  ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
   ManagedPlanDTO,
   NotificationRecord,
+  OrderPaymentInstructionDTO,
   OrderRecord,
   OrderState,
+  PaymentMethodAdminConfig,
   PaymentMethodConfig,
   PaymentMethodId,
   PaymentSubmissionRecord,
@@ -62,6 +66,7 @@ export interface AdminQueuesDTO {
   receipts: ReceiptRecord[];
   quotes: QuoteRecord[];
   subscriptions: SubscriptionRecord[];
+  support_threads: SupportThreadRecord[];
   customers: Array<{
     user_id: string;
     business_name: string;
@@ -71,6 +76,8 @@ export interface AdminQueuesDTO {
   audit_events: AuditEventRecord[];
   metrics: {
     verified_revenue_minor: number;
+    refunded_total_minor: number;
+    net_verified_revenue_minor: number;
     pending_review_minor: number;
     unpaid_balance_minor: number;
     total_orders: number;
@@ -121,9 +128,10 @@ export interface IRepository {
   // Commerce & Manual Payments
   calculatePreview(items: CartItemInput[]): Promise<ResultEnvelope<CartCalculationResult>>;
   listPaymentMethods(): Promise<ResultEnvelope<PaymentMethodConfig[]>>;
+  getOrderPaymentInstructions(orderId: string): Promise<ResultEnvelope<OrderPaymentInstructionDTO[]>>;
   requestQuote(items: CartItemInput[], briefNotes: string): Promise<ResultEnvelope<QuoteRecord>>;
   listQuotes(): Promise<ResultEnvelope<QuoteRecord[]>>;
-  acceptQuote(quoteId: string, idempotencyKey?: string): Promise<ResultEnvelope<OrderRecord>>;
+  acceptQuote(quoteId: string, input: AcceptQuoteInput): Promise<ResultEnvelope<OrderRecord>>;
   createOrder(input: CreateOrderInput): Promise<ResultEnvelope<OrderRecord>>;
   uploadPaymentProof(orderId: string, file: File): Promise<ResultEnvelope<{ object_key: string; file_name: string }>>;
   submitPayment(input: SubmitPaymentInput): Promise<ResultEnvelope<PaymentSubmissionRecord>>;
@@ -144,7 +152,7 @@ export interface IRepository {
     deliveryId: string,
   ): Promise<ResultEnvelope<{ url: string; fileName: string; isSampleOnly: boolean }>>;
   listSubscriptions(): Promise<ResultEnvelope<SubscriptionRecord[]>>;
-  requestSubscriptionRenewal(subscriptionId: string): Promise<ResultEnvelope<SubscriptionRecord>>;
+  requestSubscriptionRenewal(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>>;
   listNotifications(): Promise<ResultEnvelope<NotificationRecord[]>>;
   markNotificationRead(notificationId: string): Promise<ResultEnvelope<NotificationRecord>>;
   listSupportThreads(): Promise<ResultEnvelope<SupportThreadRecord[]>>;
@@ -160,6 +168,7 @@ export interface IRepository {
     paymentId: string,
     verifiedAmountMinor: number,
     ledgerNote: string,
+    idempotencyKey?: string,
   ): Promise<ResultEnvelope<{ payment: PaymentSubmissionRecord; receipt: ReceiptRecord; order: OrderRecord }>>;
   adminRejectPayment(
     paymentId: string,
@@ -169,6 +178,8 @@ export interface IRepository {
     paymentId: string,
     refundAmountMinor: number,
     reason: string,
+    refundReference?: string,
+    idempotencyKey?: string,
   ): Promise<ResultEnvelope<{ payment: PaymentSubmissionRecord; order: OrderRecord }>>;
   adminUpdateOrderState(orderId: string, nextState: OrderState, reason: string): Promise<ResultEnvelope<OrderRecord>>;
   adminPublishDelivery(
@@ -177,11 +188,14 @@ export interface IRepository {
     file: File | null,
     fileNameFallback: string,
     notes: string,
+    idempotencyKey?: string,
   ): Promise<ResultEnvelope<DeliveryVersionRecord>>;
-  adminActivatePlan(subscriptionId: string): Promise<ResultEnvelope<SubscriptionRecord>>;
+  adminActivatePlan(subscriptionId: string, idempotencyKey?: string): Promise<ResultEnvelope<SubscriptionRecord>>;
   adminUpdateRateDraft(input: AdminRateDraftInput): Promise<ResultEnvelope<RateOptionDTO>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
+  adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>>;
+  adminConfigurePaymentMethod(input: ConfigurePaymentMethodInput): Promise<ResultEnvelope<PaymentMethodAdminConfig>>;
   adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>>;
   adminReplySupportThread(threadId: string, body: string): Promise<ResultEnvelope<SupportThreadRecord>>;
   adminOfferQuote(

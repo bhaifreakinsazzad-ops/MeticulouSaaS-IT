@@ -6,7 +6,10 @@ import type {
   Locale,
   PricedLineBreakdown,
   RateOptionDTO,
+  SolutionDTO,
 } from './types';
+
+export const MAX_CART_ITEMS = 25;
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
@@ -81,6 +84,7 @@ export function applyDiscountMinor(amountMinor: number, discountPercent = 0): { 
 export interface CatalogLookup {
   ratesById: Map<string, RateOptionDTO>;
   addonsById: Map<string, AddonDTO>;
+  solutionsById?: Map<string, SolutionDTO>;
 }
 
 export interface PricingOptions {
@@ -96,11 +100,13 @@ export interface PricingOptions {
  * Pure deterministic cart/quote pricing engine.
  * Enforces:
  * - Integer minor units (poisha) with safe integer bounds
+ * - Maximum cart item limit (MAX_CART_ITEMS = 25)
  * - Unapproved/null prices blocked from instant checkout
  * - from/quote/linked/pass_through require quote
  * - Compatible add-on enforcement derived from canonical rate.parent_id
  * - Duplicate rate line & duplicate add-on per line detection
  * - K01 <-> W03-LAUNCHSITE alias duplicate guard
+ * - Signature solution component overlap guard
  * - Scope key duplicate guard
  * - Base + Add-on stale price version & price_minor detection
  */
@@ -114,6 +120,7 @@ export function calculateCartPricing(
   const errors: ApiError[] = [];
   const seenScopeKeys = new Set<string>();
   const seenRateIds = new Set<string>();
+  const includedSolutionComponentIds = new Set<string>();
   let hasLaunchSiteW03 = false;
   let hasLaunchSiteK01 = false;
 
@@ -125,6 +132,27 @@ export function calculateCartPricing(
   let requiresQuote = false;
   let hasStalePrices = false;
 
+  if (items.length > MAX_CART_ITEMS) {
+    errors.push({
+      code: 'VALIDATION',
+      message: `Cart cannot exceed ${MAX_CART_ITEMS} items.`,
+      messageBn: `কার্টে সর্বোচ্চ ${MAX_CART_ITEMS}টি আইটেম যোগ করা যাবে।`,
+    });
+    canInstantCheckout = false;
+  }
+
+  // Collect component rate IDs from any selected signature solutions to prevent double-billing overlaps
+  if (lookup.solutionsById) {
+    for (const item of items) {
+      const sol = lookup.solutionsById.get(item.rate_id);
+      if (sol) {
+        for (const compId of sol.component_rate_ids) {
+          includedSolutionComponentIds.add(compId);
+        }
+      }
+    }
+  }
+
   for (const item of items) {
     const rate = lookup.ratesById.get(item.rate_id);
     if (!rate) {
@@ -135,6 +163,15 @@ export function calculateCartPricing(
       });
       canInstantCheckout = false;
       continue;
+    }
+
+    if (includedSolutionComponentIds.has(rate.id) && !lookup.solutionsById?.has(rate.id)) {
+      errors.push({
+        code: 'CONFLICT',
+        message: `Rate ${rate.id} is already included inside a selected signature solution and cannot be billed twice.`,
+        messageBn: `${rate.id} ইতিমধ্যেই নির্বাচিত সিগনেচার সলিউশনের অন্তর্ভুক্ত — দুবার বিল করা যাবে না।`,
+      });
+      canInstantCheckout = false;
     }
 
     if (

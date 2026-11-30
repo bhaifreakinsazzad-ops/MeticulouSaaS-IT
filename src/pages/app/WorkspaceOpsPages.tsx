@@ -12,18 +12,20 @@ import type {
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { EmptyView } from '../../components/ui/StateViews';
+import { EmptyView, ErrorView } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const SubscriptionsPage: React.FC = () => {
   const { repo, session, locale, t } = useApp();
   const [subs, setSubs] = useState<SubscriptionRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     const res = await repo.listSubscriptions();
     if (res.data) setSubs(res.data);
+    if (res.error) setErrorMsg(res.error.message);
     setLoading(false);
   };
 
@@ -35,6 +37,7 @@ export const SubscriptionsPage: React.FC = () => {
     <WorkspaceLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
+        {errorMsg && <ErrorView message={errorMsg} />}
         {loading ? (
           <ConsoleSkeleton variant="list" rows={2} />
         ) : subs.length === 0 ? (
@@ -67,22 +70,48 @@ export const SubscriptionsPage: React.FC = () => {
                     Period end: {formatDhakaTime(sub.period_end_utc, locale)}
                   </p>
                 )}
-                {sub.status !== 'PENDING' && !sub.renewal_requested && (
+                {sub.cycles && sub.cycles.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1 text-xs font-tabular">
+                    {sub.cycles.map((c) => (
+                      <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]">
+                        <span>
+                          Cycle #{c.cycle_number} · {c.status}
+                        </span>
+                        {c.period_end_utc && <span>→ {c.period_end_utc.slice(0, 10)}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {sub.status !== 'PENDING' && sub.status !== 'CANCELLED' && !sub.renewal_requested && (
                   <button
                     type="button"
                     onClick={async () => {
-                      await repo.requestSubscriptionRenewal(sub.id);
-                      await load();
+                      setErrorMsg(null);
+                      const res = await repo.requestSubscriptionRenewal(sub.id);
+                      if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+                      else await load();
                     }}
                     className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[#C6A66D]"
                   >
-                    {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অনুরোধ করুন' : 'Request Manual Renewal'}
+                    {locale === 'bn' ? 'ম্যানুয়াল নবায়ন অর্ডার তৈরি করুন' : 'Create Manual Renewal Order'}
                   </button>
                 )}
                 {sub.renewal_requested && (
-                  <p className="text-xs font-medium text-[#C6A66D]">
-                    {locale === 'bn' ? 'নবায়ন অনুরোধ প্রক্রিয়াধীন' : 'Manual renewal request submitted'}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-xs font-medium text-[#C6A66D]">
+                      {locale === 'bn'
+                        ? 'নবায়ন অর্ডার তৈরি হয়েছে — পেমেন্ট যাচাইয়ের পর সক্রিয় হবে'
+                        : 'Renewal order created — submit payment for founder activation'}
+                    </p>
+                    {sub.pending_renewal_order_id && (
+                      <AppLink
+                        to={`/checkout/${sub.pending_renewal_order_id}`}
+                        className="rounded-lg bg-[#2459E0] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1D49BD]"
+                      >
+                        {locale === 'bn' ? 'নবায়ন পেমেন্ট জমা দিন' : 'Submit Renewal Payment'}
+                      </AppLink>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

@@ -23,3 +23,16 @@
 ## ADR-006: Manual-First Payment Ledger & Founder AAL2 Verification
 - **Decision**: Disable all 5 payment rails (`bkash`, `nagad`, `upay`, `rocket`, `pathao_pay_qr`) by default (`enabled = false`); isolate private receiver details in `payment_method_secrets` (founder AAL2 only). Payment verification (`rpc_admin_verify_payment`) requires `msit_is_founder_aal2()`, locks payment & order `FOR UPDATE`, enforces `(method_id, reference_normalized)` uniqueness on `VERIFIED` entries, records immutable `verified_ledger_entries`, and issues at most one `receipts` row (`VERIFIED_PAYMENT_RECEIPT` in production vs `DEMO_NON_LEGAL_RECEIPT` in demo).
 - **Rationale**: Guarantees idempotency, prevents double-spending or premature receipt issuance, and enforces manual accounting rigor (`NG13–NG15`).
+
+## ADR-007: Forward-Only Financial Hardening, Permanent Reference Locking & Partial Refunds (C6)
+- **Decision**: Never edit historical migrations `0001`–`0005`; introduce all C6 schema and transactional RPC upgrades strictly via `0006_commerce_financial_hardening.sql` and `0007_rls_privileges_and_storage_hardening.sql`. Store actor+operation-scoped `idempotency_records` with SHA-256 payload hashing, permanently lock verified `(method_id, reference_normalized)` in append-only `verified_payment_references` even after refunds, support `PARTIALLY_REFUNDED` -> `REFUNDED` via `refund_records` without auto-cancelling orders, and track `orders.overpayment_minor` separately from net verified receipts.
+- **Rationale**: Eliminates double-spend/replay loopholes, preserves historical migration auditability, and reflects real-world manual MFS accounting in Bangladesh (`CIO-003`, `CIO-004`, `CIO-005`).
+
+## ADR-008: Dedicated Paid Subscription Billing Cycles & Order-Scoped Payment Instructions (C6)
+- **Decision**: Model every 30-day subscription period explicitly in `public.subscription_billing_cycles` with 1-to-1 order linkage so renewing creates a payable renewal order (`rpc_request_subscription_renewal`) and activation (`rpc_admin_activate_subscription`) consumes exactly one `PAID_READY` cycle. Gate payment receiver activation on `founder_terms_confirmed` inside `payment_method_secrets` and expose instructions exclusively to authenticated order owners via `rpc_get_order_payment_instructions`.
+- **Rationale**: Prevents infinite reuse of initial subscription payments and prevents unauthenticated scraping of founder merchant accounts (`CIO-007`, `CIO-012`).
+
+## ADR-009: Sealed Draft Pricing View & Least-Privilege RPC/Immutability Enforcement (C6)
+- **Decision**: Drop direct public `SELECT` policies on `public.rate_options`, route all public/customer catalog reads through `public.rate_options_public_view` (`security_invoker = false`, masking unapproved `price_minor` to `NULL`), attach `msit_prevent_immutable_mutation` triggers to append-only financial/audit tables, restrict `notifications` updates to `read_at_utc`, and explicitly revoke `PUBLIC`/`anon` execute grants on all RPCs.
+- **Rationale**: Closes PostgREST direct-table draft price leaks and enforces defense-in-depth immutability at the database engine layer (`CIO-010`).
+

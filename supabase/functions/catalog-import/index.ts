@@ -1,5 +1,5 @@
 // Supabase Edge Function: catalog-import
-// Founder-AAL2-only staging catalog validation and idempotent import endpoint.
+// Founder-AAL2-only staging catalog validation, diff preview (dry_run), and transactional import.
 // Never activates prices or publishes unapproved rates.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
@@ -19,6 +19,8 @@ function getCorsHeaders(req: Request): Record<string, string> {
 
 interface ImportPayload {
   source_name?: string;
+  dry_run?: boolean;
+  allow_expansion?: boolean;
   departments?: Array<{ id: string; sequence: number; name_en: string; name_bn?: string; description_en?: string; description_bn?: string }>;
   services?: Array<{ id: string; department_id: string; name_en: string; name_bn?: string; summary_en?: string; summary_bn?: string; slug: string }>;
   core_rate_options?: Array<Record<string, unknown>>;
@@ -32,9 +34,17 @@ function sanitizeCell(value: unknown): string {
   return /^[=+\-@]/.test(s) ? `'${s}` : s;
 }
 
+function decodeBase64Url(segment: string): string {
+  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+  return atob(padded);
+}
+
 function parseJwtAal(token: string): string {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1] ?? ''));
+    const parts = token.split('.');
+    if (parts.length < 2) return 'aal1';
+    const payload = JSON.parse(decodeBase64Url(parts[1] ?? ''));
     return String(payload?.aal ?? 'aal1');
   } catch {
     return 'aal1';
@@ -78,14 +88,14 @@ Deno.serve(async (req: Request) => {
   }
 
   const serviceClient = createClient(supabaseUrl, serviceRoleKey);
-  const { data: founderRow } = await serviceClient
+  const { data: founderRow, error: founderErr } = await serviceClient
     .from('founder_roles')
     .select('user_id, active')
     .eq('user_id', userData.user.id)
     .eq('active', true)
     .maybeSingle();
 
-  if (!founderRow?.active || parseJwtAal(jwt) !== 'aal2') {
+  if (founderErr || !founderRow?.active || parseJwtAal(jwt) !== 'aal2') {
     return new Response(JSON.stringify({ error: 'FORBIDDEN: Founder AAL2 MFA verification required.' }), {
       status: 403,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -102,6 +112,8 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const dryRun = body.dry_run !== false; // default to safe dry_run=true unless explicitly false
+  const allowExpansion = Boolean(body.allow_expansion);
   const depts = body.departments ?? [];
   const svcs = body.services ?? [];
   const cores = body.core_rate_options ?? [];
@@ -111,15 +123,36 @@ Deno.serve(async (req: Request) => {
   const planFamilies = new Set(plans.map((p) => String(p.parent_id ?? '')));
 
   const errors: string[] = [];
-  if (depts.length !== 7) errors.push(`Expected 7 departments, got ${depts.length}`);
-  if (svcs.length !== 39) errors.push(`Expected 39 services, got ${svcs.length}`);
-  if (cores.length !== 67) errors.push(`Expected 67 core_rate_options, got ${cores.length}`);
-  if (addons.length !== 54) errors.push(`Expected 54 addons, got ${addons.length}`);
-  if (sols.length !== 14) errors.push(`Expected 14 solutions, got ${sols.length}`);
-  if (plans.length !== 10) errors.push(`Expected 10 managed_plan_tiers, got ${plans.length}`);
-  if (planFamilies.size !== 9) errors.push(`Expected 9 plan families, got ${planFamilies.size}`);
+  if (depts.length < 7) errors.push(`Expected at least 7 baseline departments, got ${depts.length}`);
+  if (svcs.length < 39) errors.push(`Expected at least 39 baseline services, got ${svcs.length}`);
+  if (cores.length < 67) errors.push(`Expected at least 67 baseline core_rate_options, got ${cores.length}`);
+  if (addons.length < 54) errors.push(`Expected at least 54 baseline addons, got ${addons.length}`);
+  if (sols.length < 14) errors.push(`Expected at least 14 baseline solutions, got ${sols.length}`);
+  if (plans.length < 10) errors.push(`Expected at least 10 baseline managed_plan_tiers, got ${plans.length}`);
+  if (planFamilies.size < 9) errors.push(`Expected at least 9 baseline plan families, got ${planFamilies.size}`);
 
-  const seenIds = new Set<string>();
+  if (!allowExpansion) {
+    if (depts.length !== 7) errors.push(`Baseline mode expects 7 departments (set allow_expansion=true to add more).`);
+    if (svcs.length !== 39) errors.push(`Baseline mode expects 39 services (set allow_expansion=true to add more).`);
+  }
+
+  const deptIdSet = new Set<string>();
+  for (const d of depts) {
+    if (!d.id) errors.push('Department missing id.');
+    else if (deptIdSet.has(d.id)) errors.push(`Duplicate department id: ${d.id}`);
+    else deptIdSet.add(d.id);
+  }
+
+  const svcIdSet = new Set<string>();
+  for (const s of svcs) {
+    if (!s.id) errors.push('Service missing id.');
+    else if (svcIdSet.has(s.id)) errors.push(`Duplicate service id: ${s.id}`);
+    else svcIdSet.add(s.id);
+    if (!deptIdSet.has(s.department_id)) {
+      errors.push(`Service ${s.id} references unknown department ${s.department_id}`);
+    }
+  }
+
   const combined = [
     ...cores.map((r) => ({ ...r, kind: 'CORE' })),
     ...addons.map((r) => ({ ...r, kind: 'ADDON' })),
@@ -127,8 +160,13 @@ Deno.serve(async (req: Request) => {
     ...plans.map((r) => ({ ...r, kind: 'PLAN_TIER' })),
   ];
 
+  const seenIds = new Set<string>();
+  const compatRows: Array<{ addon_id: string; parent_service_id: string }> = [];
+  const solutionCompRows: Array<{ solution_id: string; component_rate_id: string; scope_key: string }> = [];
+
   for (const row of combined) {
-    const id = String((row as Record<string, unknown>).id ?? '');
+    const r = row as Record<string, unknown>;
+    const id = String(r.id ?? '');
     if (!id) {
       errors.push('Rate row missing id.');
       continue;
@@ -137,9 +175,38 @@ Deno.serve(async (req: Request) => {
       errors.push(`Duplicate rate id: ${id}`);
     }
     seenIds.add(id);
+
+    if (r.active === true || (r.price_minor !== undefined && r.price_minor !== null)) {
+      errors.push(`Import cannot auto-activate or supply price_minor for rate ${id}`);
+    }
+    if (r.kind === 'CORE' && !svcIdSet.has(String(r.parent_id ?? ''))) {
+      errors.push(`Core rate ${id} references unknown parent service ${String(r.parent_id ?? '')}`);
+    }
+    if (r.kind === 'ADDON' && Array.isArray(r.compatible_parent_ids)) {
+      for (const pid of r.compatible_parent_ids) {
+        const parentId = String(pid ?? '').trim();
+        if (!parentId) continue;
+        compatRows.push({ addon_id: id, parent_service_id: parentId });
+      }
+    }
+    if (r.kind === 'SOLUTION' && Array.isArray(r.component_rate_ids)) {
+      const scopes = Array.isArray(r.scope_keys) ? r.scope_keys : [];
+      for (let i = 0; i < r.component_rate_ids.length; i += 1) {
+        const cid = String(r.component_rate_ids[i] ?? '').trim();
+        if (!cid) continue;
+        solutionCompRows.push({
+          solution_id: id,
+          component_rate_id: cid,
+          scope_key: String(scopes[i] ?? ''),
+        });
+      }
+    }
   }
-  if (seenIds.size !== 145) {
-    errors.push(`Expected 145 unique rates, got ${seenIds.size}`);
+
+  if (seenIds.size < 145) {
+    errors.push(`Expected at least 145 unique baseline rates, got ${seenIds.size}`);
+  } else if (!allowExpansion && seenIds.size !== 145) {
+    errors.push(`Baseline mode expects 145 unique rates, got ${seenIds.size} (set allow_expansion=true for founder additions).`);
   }
 
   if (errors.length > 0) {
@@ -149,58 +216,19 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const encoder = new TextEncoder();
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(body)));
-  const checksum = Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-
-  const { data: batch, error: batchErr } = await serviceClient
-    .from('staging_import_batches')
-    .insert({
-      source_name: sanitizeCell(body.source_name || 'edge-catalog-import'),
-      source_checksum: checksum,
-      row_count: seenIds.size,
-      status: 'STAGED',
-      imported_by: userData.user.id,
-      summary_json: {
-        departments: depts.length,
-        services: svcs.length,
-        core_rate_options: cores.length,
-        addons: addons.length,
-        solutions: sols.length,
-        managed_plan_tiers: plans.length,
-        managed_plan_families: planFamilies.size,
-      },
-    })
-    .select('*')
-    .single();
-
-  if (batchErr || !batch) {
-    return new Response(JSON.stringify({ error: batchErr?.message ?? 'Failed to record batch.' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-
-  // Upsert sanitized departments & draft rates without activating prices
-  await serviceClient.from('departments').upsert(
-    depts.map((d) => ({
-      id: d.id,
-      sequence: d.sequence,
+  const sanitizedPayload = {
+    departments: depts.map((d) => ({
+      id: sanitizeCell(d.id),
+      sequence: Number(d.sequence),
       name_en: sanitizeCell(d.name_en),
       name_bn: sanitizeCell(d.name_bn ?? d.name_en),
       description_en: sanitizeCell(d.description_en ?? ''),
       description_bn: sanitizeCell(d.description_bn ?? ''),
       draft_bn: true,
     })),
-    { onConflict: 'id' },
-  );
-
-  await serviceClient.from('service_families').upsert(
-    svcs.map((s) => ({
-      id: s.id,
-      department_id: s.department_id,
+    services: svcs.map((s) => ({
+      id: sanitizeCell(s.id),
+      department_id: sanitizeCell(s.department_id),
       name_en: sanitizeCell(s.name_en),
       name_bn: sanitizeCell(s.name_bn ?? s.name_en),
       summary_en: sanitizeCell(s.summary_en ?? ''),
@@ -210,48 +238,75 @@ Deno.serve(async (req: Request) => {
       publication: 'DRAFT',
       slug: sanitizeCell(s.slug),
     })),
-    { onConflict: 'id', ignoreDuplicates: true },
-  );
+    rates: combined.map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        id: sanitizeCell(r.id),
+        parent_id: sanitizeCell(r.parent_id ?? r.id),
+        kind: String(r.kind),
+        name_en: sanitizeCell(r.name_en),
+        name_bn: sanitizeCell(r.name_bn ?? r.name_en),
+        mode: String(r.mode ?? 'quote'),
+        unit: sanitizeCell(r.unit ?? 'project'),
+        unit_bn: sanitizeCell(r.unit_bn ?? 'প্রজেক্ট'),
+        quote_basis_qty: Math.max(1, Number(r.quote_basis_qty ?? 1)),
+        scope_en: sanitizeCell(r.scope_en ?? ''),
+        scope_bn: sanitizeCell(r.scope_bn ?? ''),
+        draft_bn: true,
+        source_release_status: r.source_release_status === 'PILOT_GATE' ? 'PILOT_GATE' : 'PRE_RELEASE',
+        active: false,
+        price_minor: null,
+        is_recurring: Boolean(r.is_recurring ?? false),
+        billing_period: r.billing_period === 'month' ? 'month' : 'one_time',
+        included_qty: Math.max(0, Number(r.included_qty ?? 0)),
+        alias_of: r.alias_of ? sanitizeCell(r.alias_of) : null,
+        source_component_expression: sanitizeCell(r.source_component_expression ?? ''),
+        allowance_summary_en: sanitizeCell(r.allowance_summary_en ?? ''),
+        allowance_summary_bn: sanitizeCell(r.allowance_summary_bn ?? ''),
+      };
+    }),
+    addon_compatibility: compatRows,
+    solution_components: solutionCompRows,
+  };
 
-  await serviceClient.from('rate_options').upsert(
-    combined.map((r: Record<string, unknown>) => ({
-      id: String(r.id),
-      parent_id: String(r.parent_id ?? r.id),
-      kind: String(r.kind),
-      name_en: sanitizeCell(r.name_en),
-      name_bn: sanitizeCell(r.name_bn ?? r.name_en),
-      mode: String(r.mode ?? 'quote'),
-      unit: sanitizeCell(r.unit ?? 'project'),
-      unit_bn: sanitizeCell(r.unit_bn ?? 'প্রজেক্ট'),
-      quote_basis_qty: Math.max(1, Number(r.quote_basis_qty ?? 1)),
-      scope_en: sanitizeCell(r.scope_en ?? ''),
-      scope_bn: sanitizeCell(r.scope_bn ?? ''),
-      draft_bn: true,
-      source_release_status: r.source_release_status === 'PILOT_GATE' ? 'PILOT_GATE' : 'PRE_RELEASE',
-      active: false,
-      price_minor: null,
-      currency: 'BDT',
-      price_version: 'source-v1',
-      is_recurring: Boolean(r.is_recurring ?? false),
-      billing_period: r.billing_period === 'month' ? 'month' : 'one_time',
-      included_qty: Math.max(0, Number(r.included_qty ?? 0)),
-      alias_of: r.alias_of ? String(r.alias_of) : null,
-    })),
-    { onConflict: 'id', ignoreDuplicates: true },
-  );
+  const encoder = new TextEncoder();
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(sanitizedPayload)));
+  const checksum = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 
-  await serviceClient.from('staging_import_batches').update({ status: 'VALIDATED' }).eq('id', batch.id);
-  await serviceClient.from('audit_events').insert({
-    actor_id: userData.user.id,
-    actor_role: 'FOUNDER_ADMIN',
-    action: 'CATALOG_STAGING_IMPORT',
-    entity_type: 'IMPORT_BATCH',
-    entity_id: batch.id,
-    summary: `Validated staging import (${seenIds.size} rates, sha256=${checksum.slice(0, 12)})`,
+  // Execute transactional database validation, diff staging, and (when dry_run=false) atomic apply
+  const { data: rpcData, error: rpcErr } = await serviceClient.rpc('rpc_admin_apply_catalog_import', {
+    p_payload: sanitizedPayload,
+    p_source_name: sanitizeCell(body.source_name || 'edge-catalog-import'),
+    p_checksum: checksum,
+    p_dry_run: dryRun,
+    p_allow_expansion: allowExpansion,
+    p_actor_id: userData.user.id,
   });
 
-  return new Response(JSON.stringify({ batch_id: batch.id, checksum, unique_rates: seenIds.size, status: 'VALIDATED' }), {
-    status: 200,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  });
+  if (rpcErr || !rpcData) {
+    return new Response(
+      JSON.stringify({
+        error: 'IMPORT_TRANSACTION_FAILED',
+        message: rpcErr?.message ?? 'Transactional catalog import failed.',
+        checksum,
+      }),
+      {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      },
+    );
+  }
+
+  return new Response(
+    JSON.stringify({
+      ...rpcData,
+      checksum,
+    }),
+    {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    },
+  );
 });

@@ -1,6 +1,7 @@
 // Supabase Edge Function: private-file-access
 // Issues short-lived (120s) signed URLs from the private 'msit-private' bucket
-// after verifying caller JWT, order ownership (or Founder AAL2), and published flag.
+// after strictly verifying caller JWT, object purpose, tenant/order ownership (or Founder AAL2),
+// path safety, and publication/eligibility state.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
@@ -17,13 +18,38 @@ function getCorsHeaders(req: Request): Record<string, string> {
   };
 }
 
+function decodeBase64Url(segment: string): string {
+  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+  return atob(padded);
+}
+
 function parseJwtAal(token: string): string {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1] ?? ''));
+    const parts = token.split('.');
+    if (parts.length < 2) return 'aal1';
+    const payload = JSON.parse(decodeBase64Url(parts[1] ?? ''));
     return String(payload?.aal ?? 'aal1');
   } catch {
     return 'aal1';
   }
+}
+
+const BLOCKED_EXT_RE = /\.(svg|html|htm|js|mjs|cjs|exe|sh|bat|php)$/i;
+
+function isSafeKey(key: string, expectedPrefix: string): boolean {
+  if (!key || key.includes('..') || key.includes('\\') || key.includes('\0')) return false;
+  if (BLOCKED_EXT_RE.test(key)) return false;
+  return key.startsWith(expectedPrefix);
+}
+
+interface PrivateFileRequest {
+  purpose?: 'DELIVERY' | 'PROOF' | 'ASSET' | 'PAYMENT_QR';
+  order_id?: string;
+  delivery_id?: string;
+  payment_id?: string;
+  asset_id?: string;
+  method_id?: string;
 }
 
 Deno.serve(async (req: Request) => {
@@ -62,9 +88,9 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { order_id?: string; delivery_id?: string };
+  let body: PrivateFileRequest;
   try {
-    body = (await req.json()) as { order_id?: string; delivery_id?: string };
+    body = (await req.json()) as PrivateFileRequest;
   } catch {
     return new Response(JSON.stringify({ error: 'VALIDATION: Invalid JSON request body.' }), {
       status: 400,
@@ -72,45 +98,177 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  if (!body.order_id || !body.delivery_id) {
-    return new Response(JSON.stringify({ error: 'VALIDATION: order_id and delivery_id are required.' }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-
+  const purpose = body.purpose ?? 'DELIVERY';
   const serviceClient = createClient(supabaseUrl, serviceRoleKey);
-  const [{ data: order }, { data: delivery }, { data: founderRow }] = await Promise.all([
-    serviceClient.from('orders').select('id, owner_id, order_code').eq('id', body.order_id).maybeSingle(),
-    serviceClient
-      .from('delivery_versions')
-      .select('id, order_id, file_name, storage_object_key, published')
-      .eq('id', body.delivery_id)
-      .eq('order_id', body.order_id)
-      .maybeSingle(),
-    serviceClient.from('founder_roles').select('active').eq('user_id', userData.user.id).eq('active', true).maybeSingle(),
-  ]);
-
-  if (!order || !delivery) {
-    return new Response(JSON.stringify({ error: 'NOT_FOUND: Deliverable not found.' }), {
-      status: 404,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
+  const { data: founderRow } = await serviceClient
+    .from('founder_roles')
+    .select('active')
+    .eq('user_id', userData.user.id)
+    .eq('active', true)
+    .maybeSingle();
 
   const isFounderAal2 = Boolean(founderRow?.active) && parseJwtAal(jwt) === 'aal2';
-  const isOwner = order.owner_id === userData.user.id && delivery.published === true;
 
-  if (!isOwner && !isFounderAal2) {
-    return new Response(JSON.stringify({ error: 'FORBIDDEN: Access denied to private deliverable.' }), {
-      status: 403,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
+  let objectKey = '';
+  let downloadName: string | undefined;
+  let entityType = 'FILE';
+  let entityId = '';
+  let auditSummary = '';
 
-  const objectKey = String(delivery.storage_object_key ?? '');
-  if (!objectKey || objectKey.includes('..') || (!objectKey.startsWith('deliveries/') && !objectKey.startsWith('owners/'))) {
-    return new Response(JSON.stringify({ error: 'VALIDATION: Invalid deliverable storage key.' }), {
+  if (purpose === 'DELIVERY') {
+    if (!body.order_id || !body.delivery_id) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: order_id and delivery_id are required.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const [{ data: order }, { data: delivery }] = await Promise.all([
+      serviceClient.from('orders').select('id, owner_id, order_code').eq('id', body.order_id).maybeSingle(),
+      serviceClient
+        .from('delivery_versions')
+        .select('id, order_id, file_name, storage_object_key, published')
+        .eq('id', body.delivery_id)
+        .eq('order_id', body.order_id)
+        .maybeSingle(),
+    ]);
+    if (!order || !delivery) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND: Deliverable not found.' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const isOwner = order.owner_id === userData.user.id && delivery.published === true;
+    if (!isOwner && !isFounderAal2) {
+      return new Response(JSON.stringify({ error: 'FORBIDDEN: Access denied to private deliverable.' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    objectKey = String(delivery.storage_object_key ?? '');
+    if (!isSafeKey(objectKey, `deliveries/${order.id}/`) && !isSafeKey(objectKey, `owners/${order.owner_id}/`)) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid deliverable storage key.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    downloadName = delivery.file_name;
+    entityType = 'DELIVERY';
+    entityId = delivery.id;
+    auditSummary = `Issued 120s signed delivery link for ${order.order_code}`;
+  } else if (purpose === 'PROOF') {
+    if (!body.payment_id) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: payment_id is required.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { data: payment } = await serviceClient
+      .from('payment_submissions')
+      .select('id, order_id, owner_id, proof_file_name, proof_object_key')
+      .eq('id', body.payment_id)
+      .maybeSingle();
+    if (!payment || !payment.proof_object_key) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND: Payment proof not found.' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    if (payment.owner_id !== userData.user.id && !isFounderAal2) {
+      return new Response(JSON.stringify({ error: 'FORBIDDEN: Access denied to payment proof.' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    objectKey = String(payment.proof_object_key);
+    if (!isSafeKey(objectKey, `owners/${payment.owner_id}/orders/${payment.order_id}/proofs/`)) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid payment proof storage path.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    downloadName = payment.proof_file_name ?? 'payment-proof';
+    entityType = 'PAYMENT';
+    entityId = payment.id;
+    auditSummary = `Issued 120s signed payment proof link for payment ${payment.id}`;
+  } else if (purpose === 'ASSET') {
+    if (!body.asset_id) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: asset_id is required.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { data: asset } = await serviceClient
+      .from('business_assets')
+      .select('id, owner_id, file_name, storage_object_key')
+      .eq('id', body.asset_id)
+      .maybeSingle();
+    if (!asset || !asset.storage_object_key) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND: Business asset not found.' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    if (asset.owner_id !== userData.user.id && !isFounderAal2) {
+      return new Response(JSON.stringify({ error: 'FORBIDDEN: Access denied to business asset.' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    objectKey = String(asset.storage_object_key);
+    if (!isSafeKey(objectKey, `owners/${asset.owner_id}/assets/`)) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid asset storage path.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    downloadName = asset.file_name;
+    entityType = 'ASSET';
+    entityId = asset.id;
+    auditSummary = `Issued 120s signed asset link for ${asset.file_name}`;
+  } else if (purpose === 'PAYMENT_QR') {
+    if (!body.order_id || !body.method_id) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: order_id and method_id are required for PAYMENT_QR.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const [{ data: order }, { data: cfg }, { data: sec }] = await Promise.all([
+      serviceClient.from('orders').select('id, owner_id, state, balance_due_minor').eq('id', body.order_id).maybeSingle(),
+      serviceClient.from('payment_method_configs').select('id, enabled').eq('id', body.method_id).maybeSingle(),
+      serviceClient
+        .from('payment_method_secrets')
+        .select('method_id, qr_object_key, founder_terms_confirmed')
+        .eq('method_id', body.method_id)
+        .maybeSingle(),
+    ]);
+    if (!order || !cfg?.enabled || !sec?.founder_terms_confirmed || !sec.qr_object_key) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND: Payment QR asset not available.' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const isEligibleOwner =
+      order.owner_id === userData.user.id &&
+      Number(order.balance_due_minor) > 0 &&
+      ['AWAITING_PAYMENT', 'PAYMENT_REVIEW', 'CONFIRMED'].includes(String(order.state));
+    if (!isEligibleOwner && !isFounderAal2) {
+      return new Response(JSON.stringify({ error: 'FORBIDDEN: Order is not eligible for payment QR access.' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    objectKey = String(sec.qr_object_key);
+    if (!isSafeKey(objectKey, 'payment-qr/')) {
+      return new Response(JSON.stringify({ error: 'VALIDATION: Invalid payment QR storage path.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    entityType = 'PAYMENT_QR';
+    entityId = `${body.method_id}:${order.id}`;
+    auditSummary = `Issued 120s signed payment QR URL for method ${body.method_id}`;
+  } else {
+    return new Response(JSON.stringify({ error: 'VALIDATION: Unsupported file access purpose.' }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
@@ -118,7 +276,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: signed, error: signErr } = await serviceClient.storage
     .from('msit-private')
-    .createSignedUrl(objectKey, 120, { download: delivery.file_name });
+    .createSignedUrl(objectKey, 120, downloadName ? { download: downloadName } : undefined);
 
   if (signErr || !signed?.signedUrl) {
     return new Response(JSON.stringify({ error: signErr?.message ?? 'Failed to issue signed download URL.' }), {
@@ -130,16 +288,16 @@ Deno.serve(async (req: Request) => {
   await serviceClient.from('audit_events').insert({
     actor_id: userData.user.id,
     actor_role: isFounderAal2 ? 'FOUNDER_ADMIN' : 'CUSTOMER',
-    action: 'DELIVERY_SIGNED_URL_ISSUED',
-    entity_type: 'DELIVERY',
-    entity_id: delivery.id,
-    summary: `Issued 120s signed download link for ${order.order_code}`,
+    action: `${purpose}_SIGNED_URL_ISSUED`,
+    entity_type: entityType,
+    entity_id: entityId,
+    summary: auditSummary,
   });
 
   return new Response(
     JSON.stringify({
       url: signed.signedUrl,
-      fileName: delivery.file_name,
+      fileName: downloadName ?? null,
       expires_in_seconds: 120,
     }),
     {
