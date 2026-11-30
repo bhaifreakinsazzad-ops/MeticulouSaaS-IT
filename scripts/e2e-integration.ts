@@ -362,32 +362,95 @@ async function runModeC(): Promise<void> {
       p_idempotency_key: `${runId}-sub-pay`,
     });
     const subPayId = (subPay as { id: string }).id;
-    await founder.client.rpc('rpc_admin_verify_payment', {
+    const { error: subVerErr } = await founder.client.rpc('rpc_admin_verify_payment', {
       p_payment_id: subPayId,
       p_verified_amount_minor: 500000,
       p_ledger_note: 'Mode C subscription payment verified',
       p_idempotency_key: `${runId}-sub-ver`,
     });
-    const { data: subRow } = await adminClient.from('subscriptions').select('id').eq('linked_order_id', subOrderId).single();
-    await founder.client.rpc('rpc_admin_activate_subscription', {
+    assert.equal(subVerErr, null, `Subscription initial payment verification failed: ${subVerErr?.message}`);
+
+    const { data: subRow } = await adminClient.from('subscriptions').select('id, period_end_utc').eq('linked_order_id', subOrderId).single();
+    assert.ok(subRow, 'Subscription record must exist for linked order');
+
+    const { error: act1Err } = await founder.client.rpc('rpc_admin_activate_subscription', {
       p_subscription_id: subRow!.id,
       p_idempotency_key: `${runId}-sub-act`,
     });
+    assert.equal(act1Err, null, `Initial subscription activation failed: ${act1Err?.message}`);
+
+    // Cycle 1: Capture initial period end
+    const { data: subAfterAct1 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
+    assert.equal(subAfterAct1!.status, 'ACTIVE');
+    const periodEnd1 = new Date(subAfterAct1!.period_end_utc).getTime();
+
+    // Customer requests renewal -> distinct renewal order created
     const { error: renErr } = await custA.client.rpc('rpc_request_subscription_renewal', {
       p_subscription_id: subRow!.id,
       p_policy_accepted: true,
       p_policy_version: 'MSIT-POLICY-v1',
       p_idempotency_key: `${runId}-sub-ren`,
     });
-    assert.equal(renErr, null, `Subscription renewal failed: ${renErr?.message}`);
+    assert.equal(renErr, null, `Subscription renewal request failed: ${renErr?.message}`);
 
-    await founder.client.rpc('rpc_admin_refund_payment', {
-      p_payment_id: subPayId,
+    const { data: renReq } = await adminClient
+      .from('renewal_requests')
+      .select('renewal_order_id, status')
+      .eq('subscription_id', subRow!.id)
+      .eq('status', 'PENDING')
+      .single();
+    assert.ok(renReq?.renewal_order_id, 'Pending renewal request with distinct renewal_order_id must exist');
+
+    // Pay distinct renewal order & verify
+    const { data: renPay, error: renPayErr } = await custA.client.rpc('rpc_submit_payment', {
+      p_order_id: renReq!.renewal_order_id,
+      p_method_id: 'bkash',
+      p_reference_raw: `MODEREN${Date.now().toString().slice(-6)}`,
+      p_submitted_amount_minor: 500000,
+      p_proof_file_name: null,
+      p_proof_object_key: null,
+      p_idempotency_key: `${runId}-ren-pay`,
+    });
+    assert.equal(renPayErr, null, `Renewal payment submission failed: ${renPayErr?.message}`);
+    const renPayId = (renPay as { id: string }).id;
+
+    const { error: renVerErr } = await founder.client.rpc('rpc_admin_verify_payment', {
+      p_payment_id: renPayId,
+      p_verified_amount_minor: 500000,
+      p_ledger_note: 'Mode C subscription renewal payment verified',
+      p_idempotency_key: `${runId}-ren-ver`,
+    });
+    assert.equal(renVerErr, null, `Renewal payment verification failed: ${renVerErr?.message}`);
+
+    // Activate cycle #2 & verify period end extended by 30 days
+    const { error: act2Err } = await founder.client.rpc('rpc_admin_activate_subscription', {
+      p_subscription_id: subRow!.id,
+      p_idempotency_key: `${runId}-sub-act-2`,
+    });
+    assert.equal(act2Err, null, `Cycle 2 activation failed: ${act2Err?.message}`);
+
+    const { data: subAfterAct2 } = await adminClient.from('subscriptions').select('status, period_end_utc').eq('id', subRow!.id).single();
+    assert.equal(subAfterAct2!.status, 'ACTIVE');
+    const periodEnd2 = new Date(subAfterAct2!.period_end_utc).getTime();
+    assert.ok(periodEnd2 > periodEnd1, `Cycle 2 period end (${periodEnd2}) must exceed cycle 1 (${periodEnd1})`);
+
+    // Duplicate activation without fresh payment is rejected
+    const { error: dupActErr } = await founder.client.rpc('rpc_admin_activate_subscription', {
+      p_subscription_id: subRow!.id,
+      p_idempotency_key: `${runId}-sub-act-dup`,
+    });
+    assert.ok(dupActErr, 'Duplicate activation without fresh payment must be rejected');
+
+    // Partial refund on renewal order triggers UNDERFUNDED_REVIEW
+    const { error: refErr } = await founder.client.rpc('rpc_admin_refund_payment', {
+      p_payment_id: renPayId,
       p_refund_amount_minor: 200000,
-      p_reason: 'Mode C partial refund test',
+      p_reason: 'Mode C partial refund test on renewal',
       p_refund_reference: `REF-${runId}`,
       p_idempotency_key: `${runId}-sub-ref`,
     });
+    assert.equal(refErr, null, `Partial refund failed: ${refErr?.message}`);
+
     const { data: underfunded } = await adminClient
       .from('subscriptions')
       .select('entitlement_status')
@@ -395,11 +458,12 @@ async function runModeC(): Promise<void> {
       .single();
     assert.equal(underfunded!.entitlement_status, 'UNDERFUNDED_REVIEW');
 
-    await founder.client.rpc('rpc_admin_reconcile_subscription_entitlement', {
+    const { error: recErr } = await founder.client.rpc('rpc_admin_reconcile_subscription_entitlement', {
       p_subscription_id: subRow!.id,
       p_action: 'APPROVE_EXCEPTION',
       p_reason: 'Mode C founder exception',
     });
+    assert.equal(recErr, null, `Entitlement reconciliation failed: ${recErr?.message}`);
 
     // 5. Quote journey & Cross-tenant isolation (Customer B)
     const { data: qData } = await custA.client.rpc('rpc_request_quote', {

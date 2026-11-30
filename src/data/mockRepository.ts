@@ -2134,6 +2134,20 @@ export class MockRepository implements IRepository {
     return err('NOT_FOUND', `Rate ${input.rate_id} not found.`);
   }
 
+  async adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.');
+    const all = [
+      ...this.catalog.core_rate_options,
+      ...this.catalog.addons,
+      ...this.catalog.solutions,
+      ...this.catalog.managed_plan_tiers,
+      ...this.demoRates,
+      ...this.demoPlans,
+    ];
+    return ok(deepClone(all));
+  }
+
   async adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.');
@@ -2300,6 +2314,18 @@ export class MockRepository implements IRepository {
       qr_object_key: secret.qr_object_key,
       founder_terms_confirmed: secret.founder_terms_confirmed,
     });
+  }
+
+  async adminUploadPaymentReceiverQr(methodId: PaymentMethodConfig['id'], file: File): Promise<ResultEnvelope<{ object_key: string }>> {
+    if (!this.checkOnline()) return err('OFFLINE', 'Upload disabled offline.');
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
+    if (check.ok === false) return err('VALIDATION', check.error, check.errorBn);
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase() || '.png';
+    const nonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+    const objectKey = `payment-qr/${methodId}-${Date.now()}-${nonce}${ext}`;
+    return ok({ object_key: objectKey });
   }
 
   async adminTogglePaymentMethod(methodId: PaymentMethodConfig['id'], enabled: boolean): Promise<ResultEnvelope<PaymentMethodConfig[]>> {

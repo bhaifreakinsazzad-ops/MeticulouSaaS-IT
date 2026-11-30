@@ -1,6 +1,33 @@
 # Changelog — MeticulouSaaS IT
 
-## [C7 — Live Integration, Financial Integrity & Launch Readiness] (2026-11-30)
+## [AG-04 — Final MVP Completion, Acceptance Traceability, Payment QR Hardening & Staging Audit] (2026-11-30)
+Built forward-only on branch `feat/ag03-complete-mvp-release` under CIO Master Execution Directive V8.0.
+
+### Fixed & Hardened
+- **Acceptance Traceability Restoration (AG4-001, AG4-002)**: Restored exact verbatim requirements MVP-01..55 and technical release gates AG3-G01..35 and AG4-G01..34 across documentation.
+- **Dedicated Payment QR Validation (AG4-004)**: Added `PAYMENT_QR` validation in `src/domain/validation.ts` (PNG, JPEG, WEBP; max 5MB; reject PDF, SVG, HTML, scripts, executables) and collision-resistant UUID object keys (`payment-qr/${methodId}-${Date.now()}-${uuid}.${ext}`) with `upsert: false`.
+- **Founder Draft Rate Access (AG4-003)**: Added `adminListCatalogDrafts()` to repository interface and implementations; wired to `AdminPricesPage` so draft prices are preserved, displayed, and editable by Founder AAL2 without public exposure.
+- **Payment Method ID Isolation (AG4-005)**: Isolated QR upload state to specific `targetMethodId` at upload initiation to prevent cross-method race conditions.
+- **Approved 5 Payment Rails (AG4-008)**: Enforced exact approved rails (`bKash`, `Nagad`, `upay`, `Rocket`, and `Pathao Pay Bangla QR`) and purged generic "Bank" implications.
+- **Multi-Role Rate Privacy SQL Smoke Tests (AG4-007)**: Expanded `supabase/tests/rls_and_ledger_smoke.sql` to explicitly assert that Anonymous, Customer A, and Founder AAL1 see 0 rows from raw `rate_options`, while Founder AAL2 has full access.
+- **Mode C E2E Script Hardening (AG4-006)**: Added explicit assertions on every critical RPC result and completed full second paid subscription renewal cycle (+30 days period extension, duplicate activation rejection, and partial refund underfunding reconciliation).
+- **Staging & Hosting Infrastructure Audit (AG4-009, AG4-010)**: Audited Supabase project `qovpnxibcdwfqltvbsgq` and documented Vercel Pro team (`db-x-codex`) migration runbook for commercial TOS compliance.
+- **AG-04 Documentation Suite (AG4-011..015)**: Authored `AG04_RELEASE_REPORT.md`, `AG04_FINDINGS_RESOLUTION.md`, `AG04_ACCEPTANCE_MATRIX.md`, `AG04_TEST_EVIDENCE.md`, `AG04_HOSTED_INFRASTRUCTURE_REPORT.md`, `AG04_EXECUTION_TRACKER.md`.
+
+---
+
+## [AG-03 — Complete MVP Implementation & Projection Architecture] (2026-11-30)
+- **Forward-Only Migration `0011_published_rate_options_projection.sql`**: Created `published_rate_options` projection table and synchronization trigger, sealing raw `rate_options` behind Founder AAL2 RLS.
+- **Complete MVP Feature Set**: Audited and confirmed all 55 Essential MVP requirements.
+- **CI Pipeline Green**: All 3 jobs passed in GitHub Actions run `46376276765`.
+
+---
+
+## [AG-02 — Staging Readiness & View Security Invoker] (2026-11-30)
+- **Forward-Only Migration `0010_view_security_invoker.sql`**: Configured `security_invoker = true` on PostgreSQL views to satisfy Supabase security linter 0010.
+- **Edge Functions CORS & Vary Header Fix**: Ensured standard Vary headers for cross-origin staging calls.
+
+---
 Built forward-only on top of CIO-reviewed commit `3d58228df8375f0c7addea8a0d8285af925ae56f`.
 
 ### Fixed

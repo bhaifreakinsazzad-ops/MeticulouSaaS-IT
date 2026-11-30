@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0010 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0011 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -21,6 +21,7 @@ test('All forward-only SQL migrations 0001 through 0010 exist in monotonic seque
     '0008_atomic_idempotency_pricing_allocations.sql',
     '0009_rls_storage_and_receiver_hardening.sql',
     '0010_security_invoker_views.sql',
+    '0011_public_catalog_security_boundary.sql',
   ]);
 });
 
@@ -34,6 +35,24 @@ test('Migration 0010 configures security_invoker on public views to resolve Supa
   ];
   for (const token of requiredTokens) {
     assert.ok(sql.includes(token), `Missing expected SQL hardening definition in 0010: ${token}`);
+  }
+});
+
+test('Migration 0011 restores public catalog security boundary, resealing raw rate_options and maintaining published_rate_options projection table', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0011_public_catalog_security_boundary.sql'), 'utf8');
+  const requiredTokens = [
+    'CREATE TABLE IF NOT EXISTS public.published_rate_options',
+    'CREATE OR REPLACE FUNCTION public.msit_sync_published_rate()',
+    'CREATE TRIGGER trg_msit_sync_published_rate',
+    'CREATE OR REPLACE VIEW public.rate_options_public_view',
+    'WITH (security_invoker = true)',
+    'CREATE POLICY published_rates_public_read ON public.published_rate_options',
+    'DROP POLICY IF EXISTS rate_options_public_read ON public.rate_options',
+    'CREATE POLICY rate_options_founder_only_read ON public.rate_options',
+    'REVOKE SELECT ON public.rate_options FROM anon',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL security definition in 0011: ${token}`);
   }
 });
 
