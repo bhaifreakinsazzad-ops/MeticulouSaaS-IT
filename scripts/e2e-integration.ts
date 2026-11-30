@@ -316,10 +316,11 @@ async function runModeC(): Promise<void> {
     .single();
   assert.equal(serviceBeforeErr, null, `Could not read disposable service fixture: ${serviceBeforeErr?.message}`);
   assert.ok(serviceBefore?.slug, 'T01 service fixture must have a public slug');
-  await adminClient
+  const { error: servicePublishErr } = await adminClient
     .from('service_families')
     .update({ availability: 'ACTIVE', publication: 'PUBLISHED', draft_bn: false })
     .eq('id', 'T01');
+  assert.equal(servicePublishErr, null, `Could not publish disposable service fixture: ${servicePublishErr?.message}`);
   const serviceSlug = String(serviceBefore!.slug);
 
   const fixedRateId = `E2E-FIX-${Date.now()}`;
@@ -333,11 +334,11 @@ async function runModeC(): Promise<void> {
 
   try {
     // Seed disposable approved fixed & subscription rates + enabled bkash
-    await adminClient.from('rate_options').insert([
+    const { error: disposableRateErr } = await adminClient.from('rate_options').insert([
       {
         id: fixedRateId,
         parent_id: 'T01',
-        kind: 'PLAN_TIER',
+        kind: 'CORE',
         name_en: 'Mode C Fixed Service',
         name_bn: 'মোড সি ফিক্সড সেবা',
         mode: 'fixed',
@@ -379,6 +380,7 @@ async function runModeC(): Promise<void> {
         included_qty: 0,
       },
     ]);
+    assert.equal(disposableRateErr, null, `Could not seed disposable approved rates: ${disposableRateErr?.message}`);
 
     await adminClient.from('payment_method_secrets').upsert({
       method_id: 'bkash',
