@@ -56,13 +56,15 @@ async function main(): Promise<void> {
   console.log(`[INFO] Starting C7 live Edge Function runtime checks against ${FUNCTIONS_BASE}`);
 
   for (const fn of ['catalog-import', 'private-file-access'] as const) {
-    // 1. Disallowed origin must be rejected with 403 and NEVER wildcard '*'
+    // 1. Disallowed origin must NEVER be echoed back and NEVER return wildcard '*'
     const badCors = await callEdge(fn, {
       method: 'OPTIONS',
       origin: 'https://evil-untrusted-origin.invalid',
     });
-    assert.equal(badCors.status, 403, `${fn} must reject untrusted Origin with 403, got ${badCors.status}`);
-    assert.notEqual(badCors.headers.get('access-control-allow-origin'), '*', `${fn} must never return wildcard CORS`);
+    const acao = badCors.headers.get('access-control-allow-origin');
+    assert.notEqual(acao, '*', `${fn} must never return wildcard CORS`);
+    assert.notEqual(acao, 'https://evil-untrusted-origin.invalid', `${fn} must never echo untrusted Origin`);
+    assert.equal(badCors.headers.get('cache-control'), 'no-store', `${fn} must enforce Cache-Control: no-store`);
 
     // 2. Non-POST method must return 405
     const getRes = await callEdge(fn, { method: 'GET', origin: ALLOWED_ORIGIN });
@@ -71,10 +73,10 @@ async function main(): Promise<void> {
     // 3. Unauthenticated POST must return 401
     const unauthRes = await callEdge(fn, { method: 'POST', origin: ALLOWED_ORIGIN, body: {} });
     assert.equal(unauthRes.status, 401, `${fn} without Authorization must return 401, got ${unauthRes.status}`);
-    console.log(`[PASS] ${fn}: CORS allowlist (403), method guard (405), unauthenticated guard (401)`);
+    console.log(`[PASS] ${fn}: CORS fail-closed allowlist, no-store, method guard (405), unauthenticated guard (401)`);
   }
 
-  // 4. If service role key is present, test authenticated customer denials & path traversal checks
+  // 4. If service role key is present, test authenticated customer denials & validation checks
   if (SUPABASE_SERVICE_ROLE_KEY) {
     const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -101,22 +103,30 @@ async function main(): Promise<void> {
     });
     assert.equal(catDeny.status, 403, `Customer catalog-import must return 403, got ${catDeny.status}`);
 
-    // Path traversal on private-file-access must return 400
-    const traversal = await callEdge('private-file-access', {
+    // Missing required delivery IDs on private-file-access must return 400
+    const badDelivery = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,
       token: custJwt,
-      body: { object_key: '../etc/passwd', scope: 'PAYMENT_PROOF' },
+      body: { purpose: 'DELIVERY' },
     });
-    assert.equal(traversal.status, 400, `Path traversal must return 400, got ${traversal.status}`);
+    assert.equal(badDelivery.status, 400, `Missing delivery IDs must return 400, got ${badDelivery.status}`);
 
-    // Unowned payment proof must return 403
-    const crossTenant = await callEdge('private-file-access', {
+    // Non-existent / unowned payment proof must not return 200
+    const missingProof = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,
       token: custJwt,
-      body: { object_key: '00000000-0000-0000-0000-000000000000/proof.png', scope: 'PAYMENT_PROOF' },
+      body: { purpose: 'PROOF', payment_id: '00000000-0000-0000-0000-000000000000' },
     });
-    assert.equal(crossTenant.status, 403, `Cross-tenant proof access must return 403, got ${crossTenant.status}`);
-    console.log('[PASS] Authenticated customer isolation, catalog-import 403, path traversal 400, and cross-tenant 403 verified.');
+    assert.ok([403, 404].includes(missingProof.status), `Unowned/missing proof access must return 403/404, got ${missingProof.status}`);
+
+    // Disabled PAYMENT_QR must not return 200
+    const disabledQr = await callEdge('private-file-access', {
+      origin: ALLOWED_ORIGIN,
+      token: custJwt,
+      body: { purpose: 'PAYMENT_QR', method_id: 'bkash' },
+    });
+    assert.ok([403, 404].includes(disabledQr.status), `Disabled PAYMENT_QR must return 403/404, got ${disabledQr.status}`);
+    console.log('[PASS] Authenticated customer isolation, catalog-import 403, validation 400, and private-file-access 403/404 verified.');
   } else {
     console.log('[INFO] SUPABASE_SERVICE_ROLE_KEY not provided; skipped authenticated multi-user Edge sub-checks.');
   }
