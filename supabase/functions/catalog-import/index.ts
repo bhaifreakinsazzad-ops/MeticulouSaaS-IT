@@ -309,7 +309,8 @@ Deno.serve(async (req: Request) => {
     .join('');
 
   // Execute transactional database validation, diff staging, and (when dry_run=false) atomic apply
-  const { data: rpcData, error: rpcErr } = await serviceClient.rpc('rpc_admin_apply_catalog_import', {
+  // using callerClient so PostgreSQL msit_is_founder_aal2() verifies the caller's AAL2 JWT directly.
+  const { data: rpcData, error: rpcErr } = await callerClient.rpc('rpc_admin_apply_catalog_import', {
     p_payload: sanitizedPayload,
     p_source_name: sanitizeCell(body.source_name || 'edge-catalog-import'),
     p_checksum: checksum,
