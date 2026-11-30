@@ -46,6 +46,15 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
+function toHostReachableUrl(signedUrl: string): string {
+  if (!isLocalDisposable) return signedUrl;
+  const parsed = new URL(signedUrl);
+  const base = new URL(SUPABASE_URL);
+  parsed.protocol = base.protocol;
+  parsed.host = base.host;
+  return parsed.toString();
+}
+
 function decodeBase32(secret: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '');
@@ -339,7 +348,7 @@ async function main(): Promise<void> {
     const testCBody = (await testC.json()) as { url?: string; expires_in_seconds?: number };
     assert.ok(testCBody.url, 'Test C must return signed url');
     assert.equal(testCBody.expires_in_seconds, 120, 'Test C must return 120s expiry');
-    const qrFetch = await fetch(testCBody.url!);
+    const qrFetch = await fetch(toHostReachableUrl(testCBody.url!));
     assert.equal(qrFetch.status, 200, `Test C signed QR URL download must return 200, got ${qrFetch.status}`);
 
     // Test D: Unauthorized Customer B on Customer A's order -> 403
@@ -413,7 +422,7 @@ async function main(): Promise<void> {
     });
     assert.equal(proofOwner.status, 200, `Owner PROOF must return 200, got ${proofOwner.status}`);
     const proofOwnerJson = (await proofOwner.json()) as { url: string };
-    assert.equal((await fetch(proofOwnerJson.url)).status, 200, 'PROOF signed URL must download 200');
+    assert.equal((await fetch(toHostReachableUrl(proofOwnerJson.url))).status, 200, 'PROOF signed URL must download 200');
 
     const proofCustB = await callEdge('private-file-access', {
       origin: ALLOWED_ORIGIN,
