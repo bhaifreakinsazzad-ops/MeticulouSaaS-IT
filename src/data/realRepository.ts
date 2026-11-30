@@ -1230,6 +1230,19 @@ export class RealRepository implements IRepository {
       upsert: false,
     });
     if (upErr) return mapSupabaseError(upErr, 'Payment QR upload failed.');
+
+    const { data: valData, error: valErr } = await client.functions.invoke('validate-payment-qr', {
+      body: { method_id: methodId, object_key: objectKey },
+    });
+    if (valErr || !(valData as { validated?: boolean } | null)?.validated) {
+      await client.storage.from(PRIVATE_BUCKET).remove([objectKey]);
+      return fail(
+        'VALIDATION',
+        valErr?.message || 'Trusted backend QR validation rejected this image.',
+        'সার্ভার-স্তরের QR ইমেজ যাচাই ব্যর্থ হয়েছে। বৈধ PNG, JPG বা WEBP ছবি দিন।',
+      );
+    }
+
     return ok({ object_key: objectKey, file_name: check.safeFileName });
   }
 

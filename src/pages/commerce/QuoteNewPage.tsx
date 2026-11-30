@@ -19,7 +19,31 @@ const VALID_FINDER_OBJECTIVES = new Set([
 ]);
 const VALID_FINDER_MODES = new Set(['ONE_TIME', 'MANAGED', 'EITHER']);
 const VALID_FINDER_COMPLEXITY = new Set(['STARTER', 'STANDARD', 'ENTERPRISE']);
+const VALID_SCOPE_TRACKS = new Set(['ENGINEERING', 'CREATIVE', 'GROWTH', 'DOCUMENTATION']);
 const GUEST_QUOTE_DRAFT_KEY = 'msit_guest_quote_draft_v1';
+const GUEST_DRAFT_TTL_MS = 30 * 60 * 1000;
+
+interface GuestQuoteDraft {
+  briefNotes?: string;
+  scopeTrack?: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION';
+  scopeFocus?: string;
+  updatedAt?: number;
+}
+
+function readGuestQuoteDraft(): GuestQuoteDraft | null {
+  try {
+    const raw = sessionStorage.getItem(GUEST_QUOTE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GuestQuoteDraft;
+    if (typeof parsed.updatedAt === 'number' && Date.now() - parsed.updatedAt > GUEST_DRAFT_TTL_MS) {
+      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export const QuoteNewPage: React.FC = () => {
   const { cart, catalog, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
@@ -45,23 +69,21 @@ export const QuoteNewPage: React.FC = () => {
           ? 'DOCUMENTATION'
           : 'ENGINEERING';
 
-  const [briefNotes, setBriefNotes] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(GUEST_QUOTE_DRAFT_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { briefNotes?: string };
-        if (typeof parsed.briefNotes === 'string') return parsed.briefNotes;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return '';
-  });
-  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>(initialTrack);
+  const [initialDraft] = useState<GuestQuoteDraft | null>(() => readGuestQuoteDraft());
+  const [briefNotes, setBriefNotes] = useState(() =>
+    typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
+  );
+  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>(() =>
+    initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
+      ? initialDraft.scopeTrack
+      : initialTrack,
+  );
   const [scopeFocus, setScopeFocus] = useState(() =>
-    finderServiceId
-      ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
-      : '',
+    typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
+      ? initialDraft.scopeFocus
+      : finderServiceId
+        ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
+        : '',
   );
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
@@ -96,7 +118,12 @@ export const QuoteNewPage: React.FC = () => {
       try {
         sessionStorage.setItem(
           GUEST_QUOTE_DRAFT_KEY,
-          JSON.stringify({ briefNotes: briefNotes.slice(0, 2000), scopeTrack, scopeFocus: scopeFocus.slice(0, 200) }),
+          JSON.stringify({
+            briefNotes: briefNotes.slice(0, 2000),
+            scopeTrack,
+            scopeFocus: scopeFocus.slice(0, 200),
+            updatedAt: Date.now(),
+          }),
         );
       } catch {
         // ignore
@@ -110,6 +137,17 @@ export const QuoteNewPage: React.FC = () => {
     cartLength: cart.length,
     briefNotes,
   });
+
+  const handleClearDraft = () => {
+    setBriefNotes('');
+    setScopeTrack(initialTrack);
+    setScopeFocus(finderServiceId ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}` : '');
+    try {
+      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSubmitQuote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,11 +265,11 @@ export const QuoteNewPage: React.FC = () => {
 
       {errorMsg && <ErrorView message={errorMsg} />}
 
-      {session && (
-        <form
-          onSubmit={handleSubmitQuote}
-          className="atelier-card rounded-xl p-6 space-y-4"
-        >
+      <form
+        onSubmit={handleSubmitQuote}
+        data-testid="quote-brief-form"
+        className="atelier-card rounded-xl p-6 space-y-4"
+      >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <span className="font-tabular">
               {locale === 'bn' ? `কার্টে আইটেম: ${cart.length}` : `Cart items included: ${cart.length}`}
@@ -296,15 +334,30 @@ export const QuoteNewPage: React.FC = () => {
               className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-sm text-[var(--text-primary)]"
             />
           </div>
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {t.cart.submitQuote}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={session ? !canSubmit : false}
+              data-testid="quote-submit-btn"
+              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {session
+                ? t.cart.submitQuote
+                : locale === 'bn'
+                  ? 'কোটেশন জমা দিতে লগইন করুন'
+                  : 'Sign in to Submit Quote'}
+            </button>
+            {!session && (briefNotes.trim().length > 0 || scopeFocus.trim().length > 0) && (
+              <button
+                type="button"
+                onClick={handleClearDraft}
+                className="rounded-lg border border-[var(--border-hairline)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                {locale === 'bn' ? 'খসড়া মুছুন' : 'Clear draft'}
+              </button>
+            )}
+          </div>
         </form>
-      )}
 
       {loading ? (
         <LoadingView />

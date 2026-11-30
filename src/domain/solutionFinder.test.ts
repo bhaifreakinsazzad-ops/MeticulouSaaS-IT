@@ -75,6 +75,22 @@ test('recommendCanonicalSolutions excludes ARCHIVED services and handles null ca
 test('SolutionFinder component uses canonical /quotes/new route and never /quote/new', () => {
   const src = fs.readFileSync(path.resolve('src/components/discovery/SolutionFinder.tsx'), 'utf8');
   assert.ok(src.includes('/quotes/new'));
+  assert.ok(src.includes('data-testid="solution-finder-quote-cta"'));
   assert.equal(src.includes('"/quote/new"'), false);
   assert.equal(src.includes("'/quote/new'"), false);
+});
+
+test('AppLink forwards data-testid and standard anchor attributes to <a>', () => {
+  const routerSrc = fs.readFileSync(path.resolve('src/router.tsx'), 'utf8');
+  assert.ok(routerSrc.includes('...rest'), 'AppLink must accept ...rest props');
+  assert.ok(routerSrc.includes('<a\n      {...rest}') || routerSrc.includes('{...rest}'), 'AppLink must spread {...rest} onto <a>');
+});
+
+test('QuoteNewPage preserves guest briefNotes, scopeTrack, and scopeFocus across authentication redirect', () => {
+  const quoteSrc = fs.readFileSync(path.resolve('src/pages/commerce/QuoteNewPage.tsx'), 'utf8');
+  assert.ok(quoteSrc.includes('GUEST_QUOTE_DRAFT_KEY'));
+  assert.ok(quoteSrc.includes('initialDraft?.scopeTrack'));
+  assert.ok(quoteSrc.includes('initialDraft?.scopeFocus'));
+  assert.ok(quoteSrc.includes('GUEST_DRAFT_TTL_MS'));
+  assert.ok(quoteSrc.includes('data-testid="quote-brief-form"'));
 });

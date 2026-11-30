@@ -50,23 +50,33 @@ export function useRouter() {
   return useContext(RouterContext);
 }
 
-export const AppLink: React.FC<{
+export interface AppLinkProps extends Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'onClick'> {
   to: string;
   className?: string;
   children: React.ReactNode;
   ariaLabel?: string;
-  onClick?: () => void;
-}> = ({ to, className = '', children, ariaLabel, onClick }) => {
+  onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+}
+
+export const AppLink: React.FC<AppLinkProps> = ({
+  to,
+  className = '',
+  children,
+  ariaLabel,
+  onClick,
+  ...rest
+}) => {
   const { navigate } = useRouter();
   return (
     <a
+      {...rest}
       href={to}
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? rest['aria-label']}
       className={className}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
-        onClick?.();
+        onClick?.(e);
         navigate(to);
       }}
     >

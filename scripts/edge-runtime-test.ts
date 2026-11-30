@@ -87,7 +87,7 @@ function generateTotp(secret: string, timeStepOffset = 0): string {
 }
 
 async function callEdge(
-  fnName: 'catalog-import' | 'private-file-access',
+  fnName: 'catalog-import' | 'private-file-access' | 'validate-payment-qr',
   opts: {
     method?: string;
     origin?: string | null;
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
   console.log(`[INFO] Starting AG-02 Edge & Storage runtime suite (${runId}) against ${FUNCTIONS_BASE}`);
 
   // 1. CORS, Method, and Unauthenticated / Invalid Token Guards
-  for (const fn of ['catalog-import', 'private-file-access'] as const) {
+  for (const fn of ['catalog-import', 'private-file-access', 'validate-payment-qr'] as const) {
     const badOptions = await callEdge(fn, {
       method: 'OPTIONS',
       origin: 'https://evil-untrusted-origin.invalid',
@@ -326,7 +326,72 @@ async function main(): Promise<void> {
     const testBBody = (await testB.json()) as { url?: string };
     assert.equal(testBBody.url, undefined, 'Test B must not return signed URL');
 
-    // Enable bkash with synthetic QR under Founder AAL2
+    // Trusted QR Validation Tests (0015 + validate-payment-qr)
+    // 1) Customer A cannot call validate-payment-qr -> 403
+    const qrCustDeny = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: custA.jwt,
+      body: { method_id: 'bkash', object_key: qrObjectKey },
+    });
+    assert.equal(qrCustDeny.status, 403, `Customer must not validate QR, got ${qrCustDeny.status}`);
+
+    // 2) Direct client INSERT into validated_qr_assets must be denied
+    const { error: forgeErr } = await founder.client.from('validated_qr_assets').insert({
+      object_key: qrObjectKey,
+      method_id: 'bkash',
+      mime_type: 'image/png',
+      size_bytes: TINY_PNG.length,
+      width_px: 1,
+      height_px: 1,
+      sha256_hex: '0'.repeat(64),
+      validated_by: founder.userId,
+    });
+    assert.ok(forgeErr, 'Direct client insert into validated_qr_assets must be rejected');
+
+    // 3) Header-only PNG disguised as valid image -> 422
+    const headerOnlyKey = `payment-qr/bkash-${runId}-headeronly.png`;
+    uploadedKeys.push(headerOnlyKey);
+    const headerOnlyPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    await adminClient.storage.from('msit-private').upload(headerOnlyKey, headerOnlyPng, { contentType: 'image/png', upsert: true });
+    const qrHeaderOnly = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: headerOnlyKey },
+    });
+    assert.equal(qrHeaderOnly.status, 422, `Header-only PNG must be rejected (422), got ${qrHeaderOnly.status}`);
+
+    // 4) Wrong method association -> 400
+    const qrWrongMethod = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'nagad', object_key: qrObjectKey },
+    });
+    assert.equal(qrWrongMethod.status, 400, `Wrong method association must be rejected (400), got ${qrWrongMethod.status}`);
+
+    // 5) Direct RPC with unvalidated qrObjectKey must be rejected
+    const { error: unvalCfgErr } = await founder.client.rpc('rpc_admin_configure_payment_method', {
+      p_method_id: 'bkash',
+      p_account_type: 'MERCHANT',
+      p_destination_account: '01711000009',
+      p_account_hint_en: 'Edge Test Merchant',
+      p_account_hint_bn: 'এজ টেস্ট মার্চেন্ট',
+      p_instructions_en: 'Synthetic test instructions',
+      p_instructions_bn: 'সিন্থেটিক নির্দেশনা',
+      p_qr_object_key: qrObjectKey,
+      p_founder_terms_confirmed: true,
+      p_enabled: true,
+    });
+    assert.ok(unvalCfgErr, 'rpc_admin_configure_payment_method must reject unvalidated qr_object_key');
+
+    // 6) Valid PNG under Founder AAL2 -> 200 & registered in validated_qr_assets
+    const qrValidRes = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: qrObjectKey },
+    });
+    assert.equal(qrValidRes.status, 200, `Valid PNG under Founder AAL2 must return 200, got ${qrValidRes.status}`);
+
+    // Enable bkash with synthetic validated QR under Founder AAL2
     const { error: cfgErr } = await founder.client.rpc('rpc_admin_configure_payment_method', {
       p_method_id: 'bkash',
       p_account_type: 'MERCHANT',
