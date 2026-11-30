@@ -20,7 +20,7 @@
 - [ ] Confirm the universal policy version, manual payment verification, bounded revisions, refund terms and renewal interval before publication.
 
 ## Phase 5: Vercel Pro Hosting & Domain Verification
-- [ ] Transfer or link Vercel project `meticulousaas` to the commercial Pro team `db-x-codex` to comply with Vercel TOS.
+- [ ] Restore active billing on the existing Pro team `db-x-codex` or approve another eligible hosting plan. The attempted transfer returned both domains as `402 DEPLOYMENT_DISABLED` because Pro billing was `expired`; the existing project was returned to `w9h-engineering` and both domains recovered.
 - [ ] Verify environment variables: `VITE_DEMO_MODE=false`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 - [ ] Verify preview build passes `verify:assets` (0 secret leaks, 0 private docs, valid emblem SHA-256).
 - [ ] Confirm both public HTTPS domains resolve to the authorized release.

@@ -4,7 +4,7 @@ Reviewed 30 November 2026. Development baseline is main at `490aaec`. The curren
 
 ## Hosted baseline
 
-The linked Supabase migration ledger matches source through 0015. The hosted functions are catalog-import v3, private-file-access v5 and validate-payment-qr v1. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, one verified TOTP factor and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced. The candidate QR validator and private-file access function differ from hosted versions and require authorized deployments before release.
+The linked Supabase migration ledger matches source through 0015. The hosted functions are catalog-import v3, private-file-access v6 and validate-payment-qr v2. The two QR-related versions were deployed with founder authorization and returned expected CORS and unauthorized-request responses. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, one verified TOTP factor and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced.
 
 ## Candidate verification
 
@@ -12,7 +12,7 @@ The local production-mode build, typecheck, 45 tests, catalog dry-run and asset 
 
 ## Commercial release decision
 
-Both production domains returned HTTP 200 in Chromium. Supabase lists zero physical backups and PITR is disabled. The Vercel team currently uses Hobby and the branch preview opened without sign-in. Before promotion, confirm commercial hosting, protected staging, verified founder identity and MFA, UAT, restore readiness, approved receivers, prices, subscription terms and policy. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
+Both production domains returned HTTP 200 in Chromium after the project was returned to `w9h-engineering`. The founder-approved transfer of this same project to `db-x-codex` caused both domains to return `402 DEPLOYMENT_DISABLED` because that team's Pro billing status is `expired`. The project was transferred back and both domains recovered. The current team is Hobby. Supabase lists zero physical backups and PITR is disabled. The branch preview opened without sign-in. Before promotion, resolve commercial hosting billing, protected staging, founder UAT, restore readiness, approved receivers, prices, subscription terms and policy. The founder authorizes commercial activation. See [Founder launch checklist](FOUNDER_LAUNCH_CHECKLIST.md).
 
 ## Companion UNI-02 & UNI-01 Documents
 - `docs/UNI02_FINAL_RELEASE_HANDOVER.md` — UNI-02 handover, consolidated founder approval requests, and release gates
