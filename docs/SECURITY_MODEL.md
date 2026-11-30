@@ -2,7 +2,7 @@
 
 ## 1. Threat Model & Trust Boundaries
 - **Public Browser (`VITE_*`)**: Untrusted client environment. Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (plus compile-time `VITE_DEMO_MODE`) are exposed. Zero `SERVICE_ROLE_KEY`, zero private receiver wallet numbers, zero internal candidate margins, zero `.map` sourcemaps, and zero demo credentials exist in `VITE_DEMO_MODE=false` production bundles.
-- **Supabase PostgreSQL + RLS (`0001–0011`)**: Authoritative trust boundary for tenant isolation, role verification, price/discount computation, atomic advisory-lock idempotency, lock-ordered payment transitions, permanent reference locks, cycle allocation accounting, private storage orphan checks, append-only audit/history immutability, view security invoker rules (`0010`), and published rate projection isolation (`0011`).
+- **Supabase PostgreSQL + RLS (`0001–0012`)**: Authoritative trust boundary for tenant isolation, role verification, price/discount computation, atomic advisory-lock idempotency, lock-ordered payment transitions, permanent reference locks, cycle allocation accounting, private storage orphan checks, append-only audit/history immutability, view security invoker rules (`0010`), published rate projection isolation (`0011`), and method-scoped QR binding + rate draft OCC (`0012`).
 - **Supabase Edge Functions (`catalog-import`, `private-file-access`)**: Server-side Deno runtime enforcing JWT verification with proper base64url `aal2` parsing (`decodeBase64Url`), strict `APP_URL`/`ALLOWED_ORIGINS` CORS allowlists (never `*`), semantic `400`/`403` error status mapping, and `Cache-Control: no-store`.
 
 ## 2. Authentication, RBAC & Single-Founder Enforcement
