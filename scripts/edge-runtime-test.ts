@@ -164,7 +164,10 @@ async function main(): Promise<void> {
     const goodOptions = await callEdge(fn, { method: 'OPTIONS', origin: ALLOWED_ORIGIN });
     assert.equal(goodOptions.status, 200, `${fn} allowed OPTIONS must return 200, got ${goodOptions.status}`);
     assert.equal(goodOptions.headers.get('access-control-allow-origin'), ALLOWED_ORIGIN, `${fn} must reflect allowed origin`);
-    assert.equal(goodOptions.headers.get('vary'), 'Origin', `${fn} must set Vary: Origin`);
+    const varyTokens = (goodOptions.headers.get('vary') || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase());
+    assert.ok(varyTokens.includes('origin'), `${fn} must set Vary: Origin (got ${goodOptions.headers.get('vary')})`);
 
     const getRes = await callEdge(fn, { method: 'GET', origin: ALLOWED_ORIGIN });
     assert.equal(getRes.status, 405, `${fn} GET must return 405, got ${getRes.status}`);
