@@ -1139,7 +1139,7 @@ async function runModeC(): Promise<void> {
       10000,
       'Visible founder order card',
     );
-    const transitionSelector = `[data-testid="transition-order-${uiOrderId}-IN_FULFILLMENT"]`;
+    const transitionSelector = `[data-testid="transition-order-${uiOrderId}-IN_PROGRESS"]`;
     await waitFor(
       () => evalJson<boolean>(`return Boolean(document.querySelector('${transitionSelector}'));`) ? true : null,
       5000,
