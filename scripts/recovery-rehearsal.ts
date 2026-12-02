@@ -42,6 +42,7 @@ const workDir = mkdtempSync(path.join(tmpdir(), 'msit-recovery-'));
 const dumpPath = path.join(workDir, 'public.dump');
 const encryptedDumpPath = path.join(workDir, 'public.dump.aesgcm');
 const decryptedDumpPath = path.join(workDir, 'public.restore.dump');
+const restoreSqlPath = path.join(workDir, 'public.restore.sql');
 const encryptedObjectPath = path.join(workDir, 'private-object.aesgcm');
 const snapshotBeforePath = path.join(workDir, 'before.sql');
 const snapshotAfterPath = path.join(workDir, 'after.sql');
@@ -134,13 +135,24 @@ try {
   ]);
   writeFileSync(decryptedDumpPath, decrypt(readFileSync(encryptedDumpPath)), { mode: 0o600 });
   assert.equal(sha256(readFileSync(decryptedDumpPath)), dumpHash, 'Decrypted database dump hash mismatch.');
+  // Render first so a newer client can restore into the local Supabase PostgreSQL
+  // version. PostgreSQL 17 pg_dump emits transaction_timeout, which older target
+  // servers reject even though it has no bearing on the backed-up schema or data.
   run('pg_restore', [
-    '--dbname', dbUrl,
     '--no-owner',
-    '--exit-on-error',
+    '--file', restoreSqlPath,
     decryptedDumpPath,
   ]);
+  const renderedRestore = readFileSync(restoreSqlPath, 'utf8');
+  const compatibleRestore = renderedRestore.replace(/^SET transaction_timeout = 0;\r?\n/m, '');
+  writeFileSync(restoreSqlPath, compatibleRestore, { mode: 0o600 });
+  run('psql', [
+    '--dbname', dbUrl,
+    '--set', 'ON_ERROR_STOP=1',
+    '--file', restoreSqlPath,
+  ]);
   rmSync(decryptedDumpPath, { force: true });
+  rmSync(restoreSqlPath, { force: true });
   run('psql', [
     '--dbname', dbUrl,
     '--set', 'ON_ERROR_STOP=1',
