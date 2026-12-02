@@ -1316,11 +1316,12 @@ async function runModeC(): Promise<void> {
     );
     const { data: uiCompletedOrder } = await adminClient.from('orders').select('state').eq('id', uiOrderId).single();
     assert.equal(uiCompletedOrder!.state, 'COMPLETED');
-    const { data: uiVersions } = await adminClient
+    const { data: uiVersions, error: uiVersionsErr } = await adminClient
       .from('delivery_versions')
       .select('version_label, superseded, customer_status')
       .eq('order_id', uiOrderId)
-      .order('created_at_utc');
+      .order('published_at_utc');
+    assert.equal(uiVersionsErr, null, `Could not verify visible delivery versions: ${uiVersionsErr?.message}`);
     assert.equal(uiVersions?.length, 2);
     assert.equal(uiVersions![0].superseded, true);
     assert.equal(uiVersions![1].customer_status, 'APPROVED');
