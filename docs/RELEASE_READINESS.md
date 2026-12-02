@@ -1,9 +1,20 @@
-# Release Readiness Summary — MeticulouSaaS IT (Work Order UNI-02)
+# Release readiness | Project Renaissance
 
-> **Current Release Classification:** **`PRODUCTION DEPLOYED — COMMERCIAL ACTIVATION BLOCKED`**  
-> Production (`main` @ `0cee184`) is deployed (`dpl_EeaZU8cgCibeimrzwL7bBi6Mr222`) with `VITE_DEMO_MODE=false` and Supabase migrations `0001`–`0012` applied.  
-> UNI-02 stabilization on `feat/uni02-mvp-launch-closure` (`tsc --noEmit` 0 errors, `39/39` unit tests, 145-record catalog dry-run, fail-closed build, `verify:assets`) **PASSES** locally.  
-> Commercial launch remains gated until CI passes on `feat/uni02-mvp-launch-closure`, Migration `0013` is pushed to `qovpnxibcdwfqltvbsgq`, `meticulousaas` is transferred to Pro team `db-x-codex`, Founder UAT completes, and `feat/uni02-mvp-launch-closure` is merged to `main`.
+Reviewed 30 November 2026. PR #29 remains the feature-branch candidate. R17 adds genuine visible-control transactional acceptance, trusted PNG-only receiver QR decoding, private proof inspection and an encrypted synthetic restore rehearsal. Final candidate SHA, CI run and preview are pending the R17 push. The production alias remains unchanged at `cf97928`.
+
+## Hosted baseline
+
+The linked Supabase migration ledger matches source through 0015. The hosted functions are catalog-import v3, private-file-access v6 and validate-payment-qr v2. The two QR-related versions were deployed with founder authorization and returned expected CORS and unauthorized-request responses. Read-only checks found a private storage bucket, one founder-authorized active role for Auth UUID `82ba2fd7-2665-4689-bda5-86b34b5eb2d7`, one verified TOTP factor and zero enabled payment receivers. The public catalog review found 145 rate records, zero active and zero publicly priced.
+
+## Candidate verification
+
+Local typecheck and all 45 unit/static tests pass. Final CI remains pending. The R17 Mode C script now operates visible forms/buttons for checkout, proof upload, payment verification, fulfillment, delivery/revision, quote/support, subscription renewal and refund reconciliation against disposable Supabase. It also covers customer admin denial, fresh founder AAL1 denial/AAL2 elevation and malformed/expired/current TOTP. Trusted receiver QR publication now accepts PNG only and performs bounded decompression, dimension/size checks, SHA-256 registration and replacement detection; disguised JPEG/WEBP and corrupt PNG payloads fail closed. QR decoding does not prove receiver ownership, which remains a founder/provider verification gate.
+
+## Commercial release decision
+
+**HOLD — commercial launch paused by founder direction on 30 November 2026.** Keep the existing Vercel project on `w9h-engineering`; do not transfer it to the expired Pro team or promote the candidate to production. Resume release planning only when an eligible commercial hosting plan and the remaining gates below are resolved.
+
+Both production domains recovered after the project returned to `w9h-engineering`. The attempted move to expired `db-x-codex` caused `402 DEPLOYMENT_DISABLED`; do not repeat it. Current Vercel scope is Hobby, whose terms restrict use to personal/non-commercial projects. Supabase currently reports no physical backup listing and PITR disabled. A localhost-only encrypted synthetic restore is prepared, but hosted backup destination/restore, Auth recovery and complete private Storage recovery remain open. Protected hosted staging, actual founder UAT, host selection, receivers, prices, subscription terms, legal/privacy review and explicit HOLD lift remain required. See the [launch checklist](FOUNDER_LAUNCH_CHECKLIST.md) and [R17 decision package](R17_COMMERCIAL_DECISION_PACKAGE.md).
 
 ## Companion UNI-02 & UNI-01 Documents
 - `docs/UNI02_FINAL_RELEASE_HANDOVER.md` — UNI-02 handover, consolidated founder approval requests, and release gates

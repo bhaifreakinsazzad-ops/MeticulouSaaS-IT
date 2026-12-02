@@ -50,6 +50,15 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
+function toHostReachableUrl(signedUrl: string): string {
+  if (!isLocalDisposable) return signedUrl;
+  const parsed = new URL(signedUrl);
+  const base = new URL(SUPABASE_URL);
+  parsed.protocol = base.protocol;
+  parsed.host = base.host;
+  return parsed.toString();
+}
+
 function decodeBase32(secret: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '');
@@ -65,9 +74,9 @@ function decodeBase32(secret: string): Buffer {
   return Buffer.from(bytes);
 }
 
-function generateTotp(secret: string): string {
+function generateTotp(secret: string, counterOffset = 0): string {
   const key = decodeBase32(secret);
-  const counter = Math.floor(Date.now() / 1000 / 30);
+  const counter = Math.floor(Date.now() / 1000 / 30) + counterOffset;
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64BE(BigInt(counter));
   const hmac = crypto.createHmac('sha1', key).update(buf).digest();
@@ -96,6 +105,73 @@ function evalJson<T>(expr: string): T {
   return typeof parsedOnce === 'string' ? (JSON.parse(parsedOnce) as T) : (parsedOnce as T);
 }
 
+function browserFill(selector: string, value: string): void {
+  const result = evalJson<{ ok: boolean; reason?: string }>(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      return { ok: false, reason: 'missing input' };
+    }
+    if (el.disabled || el.getClientRects().length === 0) return { ok: false, reason: 'input is not actionable' };
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: true };
+  `);
+  assert.equal(result.ok, true, `Could not fill visible control ${selector}: ${result.reason ?? 'unknown'}`);
+}
+
+function browserClick(selector: string): void {
+  const result = evalJson<{ ok: boolean; reason?: string }>(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof HTMLElement)) return { ok: false, reason: 'missing element' };
+    if (el.getClientRects().length === 0) return { ok: false, reason: 'element is not visible' };
+    if ('disabled' in el && el.disabled) return { ok: false, reason: 'element is disabled' };
+    el.click();
+    return { ok: true };
+  `);
+  assert.equal(result.ok, true, `Could not click visible control ${selector}: ${result.reason ?? 'unknown'}`);
+}
+
+function browserCheck(selector: string): void {
+  const result = evalJson<{ ok: boolean; reason?: string }>(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof HTMLInputElement) || el.type !== 'checkbox') return { ok: false, reason: 'missing checkbox' };
+    if (el.disabled || el.getClientRects().length === 0) return { ok: false, reason: 'checkbox is not actionable' };
+    if (!el.checked) el.click();
+    return { ok: el.checked };
+  `);
+  assert.equal(result.ok, true, `Could not check visible control ${selector}: ${result.reason ?? 'unknown'}`);
+}
+
+function browserSelect(selector: string, value: string): void {
+  const result = evalJson<{ ok: boolean; reason?: string }>(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: 'missing select' };
+    if (el.disabled || el.getClientRects().length === 0) return { ok: false, reason: 'select is not actionable' };
+    el.value = ${JSON.stringify(value)};
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: el.value === ${JSON.stringify(value)} };
+  `);
+  assert.equal(result.ok, true, `Could not select visible control ${selector}: ${result.reason ?? 'unknown'}`);
+}
+
+function browserUpload(selector: string, fileName: string, mimeType: string, bytes: Buffer): void {
+  const result = evalJson<{ ok: boolean; reason?: string }>(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof HTMLInputElement) || el.type !== 'file') return { ok: false, reason: 'missing file input' };
+    if (el.disabled || el.getClientRects().length === 0) return { ok: false, reason: 'file input is not actionable' };
+    const raw = atob(${JSON.stringify(bytes.toString('base64'))});
+    const payload = Uint8Array.from(raw, c => c.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([payload], ${JSON.stringify(fileName)}, { type: ${JSON.stringify(mimeType)} }));
+    Object.defineProperty(el, 'files', { configurable: true, value: transfer.files });
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: el.files?.length === 1 };
+  `);
+  assert.equal(result.ok, true, `Could not attach file through ${selector}: ${result.reason ?? 'unknown'}`);
+}
+
 async function waitFor<T>(fn: () => T | null | false, timeoutMs = 10000, label = 'condition'): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -104,6 +180,93 @@ async function waitFor<T>(fn: () => T | null | false, timeoutMs = 10000, label =
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
+}
+
+async function browserLogin(email: string, password: string, expectedPath: '/app' | '/admin'): Promise<void> {
+  pw('goto', `${BASE_URL}/login`);
+  await waitFor(
+    () => evalJson<boolean>('return Boolean(document.querySelector("input[type=email]"));') ? true : null,
+    10000,
+    `Login form for ${expectedPath}`,
+  );
+  browserFill('input[type=email]', email);
+  browserFill('input[type=password]', password);
+  browserClick('form button[type=submit]');
+  await waitFor(
+    () => evalJson<boolean>(`return location.pathname === ${JSON.stringify(expectedPath)};`) ? true : null,
+    12000,
+    `Login redirect to ${expectedPath}`,
+  );
+}
+
+async function browserSignOut(): Promise<void> {
+  pw('goto', `${BASE_URL}/app/security`);
+  await waitFor(() => {
+    const clicked = evalJson<boolean>(`
+      const button = [...document.querySelectorAll('button')].find(el => /Sign Out|সাইন আউট/i.test(el.textContent || ''));
+      if (!button || button.getClientRects().length === 0) return false;
+      button.click();
+      return true;
+    `);
+    return clicked ? true : null;
+  }, 10000, 'Visible account sign-out control');
+  await waitFor(
+    () => evalJson<boolean>('return !document.body.innerText.includes("Two-step verification is complete");') ? true : null,
+    10000,
+    'Signed-out browser session',
+  );
+}
+
+async function browserElevateFounder(secret: string): Promise<void> {
+  pw('goto', `${BASE_URL}/app/security`);
+  await waitFor(
+    () => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-form]"));') ? true : null,
+    10000,
+    'Founder authenticator form',
+  );
+  browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+  await waitFor(
+    () => evalJson<boolean>('return Boolean(document.querySelector("input[autocomplete=one-time-code]"));') ? true : null,
+    10000,
+    'Founder existing factor',
+  );
+  browserFill('input[autocomplete=one-time-code]', generateTotp(secret));
+  browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+  await waitFor(
+    () => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));') ? true : null,
+    10000,
+    'Founder browser AAL2',
+  );
+}
+
+async function browserFounderVerifyPayment(paymentId: string, amountMajor: string, note: string): Promise<void> {
+  pw('goto', `${BASE_URL}/admin/payments`);
+  await waitFor(
+    () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="admin-payment-${paymentId}"]'));`)
+      ? true
+      : null,
+    10000,
+    `Founder payment card ${paymentId}`,
+  );
+  browserFill(`[data-testid="verify-note-${paymentId}"]`, note);
+  browserFill(`[data-testid="verify-amount-${paymentId}"]`, amountMajor);
+  browserCheck(`[data-testid="verify-confirm-${paymentId}"]`);
+  browserClick(`[data-testid="verify-payment-${paymentId}"]`);
+  await waitFor(
+    () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));')
+      ? true
+      : null,
+    5000,
+    'Visible payment confirmation dialog',
+  );
+  browserClick('[role="dialog"] button[type="submit"]');
+  await waitFor(
+    () => evalJson<boolean>(`return document.body.innerText.includes('Verified payment ${paymentId}');`)
+      ? true
+      : null,
+    12000,
+    `Founder verification result ${paymentId}`,
+  );
 }
 
 async function createAuthedUser(
@@ -146,19 +309,36 @@ async function runModeC(): Promise<void> {
   await adminClient.from('founder_roles').update({ active: false }).eq('active', true);
   await adminClient.from('founder_roles').upsert({ user_id: founder.userId, role: 'FOUNDER_ADMIN', active: true });
 
+  const { data: serviceBefore, error: serviceBeforeErr } = await adminClient
+    .from('service_families')
+    .select('availability, publication, draft_bn, slug')
+    .eq('id', 'T01')
+    .single();
+  assert.equal(serviceBeforeErr, null, `Could not read disposable service fixture: ${serviceBeforeErr?.message}`);
+  assert.ok(serviceBefore?.slug, 'T01 service fixture must have a public slug');
+  const { error: servicePublishErr } = await adminClient
+    .from('service_families')
+    .update({ availability: 'ACTIVE', publication: 'PUBLISHED', draft_bn: false })
+    .eq('id', 'T01');
+  assert.equal(servicePublishErr, null, `Could not publish disposable service fixture: ${servicePublishErr?.message}`);
+  const serviceSlug = String(serviceBefore!.slug);
+
   const fixedRateId = `E2E-FIX-${Date.now()}`;
   const fixedRateVer = `e2e-fix-v1-${Date.now()}`;
   const subRateId = `E2E-SUB-${Date.now()}`;
   const subRateVer = `e2e-sub-v1-${Date.now()}`;
   const uploadedKeys: string[] = [];
+  let uiOrderId = '';
+  let uiOrderCode = '';
+  let uiPaymentId = '';
 
   try {
     // Seed disposable approved fixed & subscription rates + enabled bkash
-    await adminClient.from('rate_options').insert([
+    const { error: disposableRateErr } = await adminClient.from('rate_options').insert([
       {
         id: fixedRateId,
         parent_id: 'T01',
-        kind: 'PLAN_TIER',
+        kind: 'CORE',
         name_en: 'Mode C Fixed Service',
         name_bn: 'মোড সি ফিক্সড সেবা',
         mode: 'fixed',
@@ -200,6 +380,7 @@ async function runModeC(): Promise<void> {
         included_qty: 0,
       },
     ]);
+    assert.equal(disposableRateErr, null, `Could not seed disposable approved rates: ${disposableRateErr?.message}`);
 
     await adminClient.from('payment_method_secrets').upsert({
       method_id: 'bkash',
@@ -551,7 +732,45 @@ async function runModeC(): Promise<void> {
       return p === '/quotes/new' ? p : null;
     }, 8000, 'Navigation to /quotes/new from Solution Finder CTA click');
 
-    pw('goto', `${BASE_URL}/login`);
+    // Complete a real guest discovery -> cart -> authentication-continuity -> checkout -> proof submission.
+    pw('goto', `${BASE_URL}/services/${serviceSlug}`);
+    await waitFor(() => {
+      return evalJson<boolean>(`
+        return Boolean(document.querySelector(${JSON.stringify(`[data-testid="service-rate-${fixedRateId}"]`)}));
+      `);
+    }, 10000, 'Synthetic approved service in visible storefront');
+    browserClick(`[data-testid="service-rate-${fixedRateId}"]`);
+    await waitFor(() => {
+      const state = evalJson<{ selected: boolean; addReady: boolean }>(`
+        const rate = document.querySelector(${JSON.stringify(`[data-testid="service-rate-${fixedRateId}"]`)});
+        const add = document.querySelector('[data-testid="service-add-to-cart"]');
+        return {
+          selected: rate?.getAttribute('aria-pressed') === 'true',
+          addReady: Boolean(add) && !add.disabled,
+        };
+      `);
+      return state.selected && state.addReady ? state : null;
+    }, 10000, 'Synthetic approved service in visible storefront');
+    browserFill('[data-testid="service-quantity"]', '2');
+    browserClick('[data-testid="service-add-to-cart"]');
+    await waitFor(() => {
+      const state = evalJson<{ guest: string | null; visible: boolean }>(`
+        return {
+          guest: localStorage.getItem('msit_guest_cart_v1'),
+          visible: document.body.innerText.includes(${JSON.stringify(fixedRateId)}),
+        };
+      `);
+      return state.visible && state.guest?.includes(fixedRateId) ? true : null;
+    }, 5000, 'Visible and persisted guest add-to-cart confirmation');
+    pw('goto', `${BASE_URL}/checkout`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'a[href^="/login?redirect=/checkout"]\'));')
+        ? true
+        : null,
+      8000,
+      'Guest checkout authentication boundary',
+    );
+    browserClick('a[href^="/login?redirect=/checkout"]');
     const loginForm = await waitFor(() => {
       const res = evalJson<{ hasDemoBtn: boolean; hasEmailInput: boolean }>(`
         const txt = document.body.innerText;
@@ -564,32 +783,86 @@ async function runModeC(): Promise<void> {
     }, 10000, 'Mode C /login form');
     assert.equal(loginForm.hasDemoBtn, false, 'Mode C /login must not render Demo quick-login buttons');
 
-    evalJson(`
-      const emailEl = document.querySelector('input[type="email"]');
-      const passEl = document.querySelector('input[type="password"]');
-      const form = emailEl?.closest('form');
-      const setVal = (el, val) => {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-        setter?.call(el, val);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      };
-      setVal(emailEl, ${JSON.stringify(custAEmail)});
-      setVal(passEl, ${JSON.stringify(password)});
-      form?.requestSubmit();
-      return true;
-    `);
+    browserFill('input[type="email"]', custAEmail);
+    browserFill('input[type="password"]', password);
+    browserClick('form button[type="submit"]');
 
     await waitFor(() => {
       const url = evalJson<{ path: string }>('return { path: window.location.pathname };').path;
-      return url.startsWith('/app') ? url : null;
-    }, 12000, 'Customer A redirect to /app after login');
+      return url === '/checkout' ? url : null;
+    }, 12000, 'Customer A returns to checkout with guest cart');
+    const guestContinuity = await waitFor(() => {
+      const state = evalJson<{ guest: string | null; account: string | null }>(`
+        return {
+          guest: localStorage.getItem('msit_guest_cart_v1'),
+          account: localStorage.getItem(${JSON.stringify(`msit_cart_v1:${custA.userId}`)}),
+        };
+      `);
+      return state.account?.includes(fixedRateId) ? state : null;
+    }, 10000, 'Guest cart reconciliation into the authenticated account cart');
+    assert.ok(!guestContinuity.guest || guestContinuity.guest === '[]', 'Guest cart must be consumed after authentication');
+
+    const uiBrief = `Visible checkout ${runId}`;
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="checkout-form"]\'));') ? true : null,
+      10000,
+      'Visible checkout form',
+    );
+    browserFill('#checkout-brief', uiBrief);
+    browserCheck('[data-testid="checkout-form"] input[type="checkbox"]');
+    pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-checkout.png')}`);
+    browserClick('[data-testid="checkout-submit"]');
+    uiOrderId = await waitFor(() => {
+      const route = evalJson<{ path: string }>('return { path: location.pathname };').path;
+      const match = route.match(/^\/checkout\/([0-9a-f-]{36})$/i);
+      return match?.[1] ?? null;
+    }, 12000, 'UI order checkout route');
+    const { data: uiOrders, error: uiOrderErr } = await adminClient
+      .from('orders')
+      .select('id, order_code, owner_id, total_payable_minor, policy_version, brief_summary')
+      .eq('id', uiOrderId)
+      .eq('owner_id', custA.userId);
+    assert.equal(uiOrderErr, null);
+    assert.equal(uiOrders?.length, 1, 'Visible checkout must persist exactly one owned order');
+    assert.equal(uiOrders![0].total_payable_minor, 200000, 'Visible quantity 2 must persist integer poisha total');
+    assert.equal(uiOrders![0].brief_summary, uiBrief);
+    uiOrderCode = uiOrders![0].order_code;
+
+    const uiReference = `UI${Date.now().toString().slice(-8)}`;
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="payment-submission-form"]\'));') ? true : null,
+      10000,
+      'Visible payment submission form',
+    );
+    browserFill('#pay-ref', uiReference);
+    browserFill('#pay-amount', '2000.00');
+    browserUpload('#pay-proof', `${runId}-ui-proof.png`, 'image/png', TINY_PNG);
+    browserClick('[data-testid="payment-submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("submitted") || document.body.innerText.includes("জমা");')
+        ? true
+        : null,
+      12000,
+      'Visible payment submission confirmation',
+    );
+    const { data: uiPayments, error: uiPaymentErr } = await adminClient
+      .from('payment_submissions')
+      .select('id, order_id, owner_id, status, submitted_amount_minor, proof_object_key')
+      .eq('order_id', uiOrderId)
+      .eq('reference_normalized', uiReference.toUpperCase());
+    assert.equal(uiPaymentErr, null);
+    assert.equal(uiPayments?.length, 1, 'Visible payment form must persist exactly one payment');
+    assert.equal(uiPayments![0].owner_id, custA.userId);
+    assert.equal(uiPayments![0].submitted_amount_minor, 200000);
+    assert.ok(uiPayments![0].proof_object_key, 'Visible payment form must persist the private proof object');
+    uiPaymentId = uiPayments![0].id;
+    uploadedKeys.push(String(uiPayments![0].proof_object_key));
 
     pw('goto', `${BASE_URL}/app/orders`);
     await waitFor(() => {
       const txt = evalJson<{ txt: string }>('return { txt: document.body.innerText };').txt;
-      return txt.includes(orderCode) ? txt : null;
-    }, 10000, `Customer A real order ${orderCode} rendered on /app/orders`);
+      return txt.includes(orderCode) && txt.includes(uiOrderCode) ? txt : null;
+    }, 10000, `Customer A API and visible orders rendered on /app/orders`);
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-customer-orders.png')}`);
 
     // Verify OrderDetail structured brief & scope card
@@ -646,7 +919,7 @@ async function runModeC(): Promise<void> {
 
     const { data: persistedUiQuotes, error: uiQtErr } = await adminClient
       .from('quotes')
-      .select('id, owner_id, state, brief_notes')
+      .select('id, quote_code, owner_id, state, brief_notes')
       .eq('owner_id', custA.userId)
       .ilike('brief_notes', `%${uniqueUiBrief}%`);
     assert.equal(uiQtErr, null);
@@ -719,6 +992,678 @@ async function runModeC(): Promise<void> {
       `Customer A must not read founder_roles (err=${founderRoleQueryErr?.message ?? 'none'})`,
     );
 
+    // Complete enrollment through the same account screen available to the founder.
+    // Use only the disposable account. Keep its one-time setup material out of logs and screenshots.
+    pw('goto', `${BASE_URL}/app/security`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="authenticator-form"] button[type="submit"]\'));')
+        ? true
+        : null,
+      10000,
+      'Authenticator enrollment form',
+    );
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    const setupKey = await waitFor(() => evalJson<string | null>(
+      'return document.querySelector("[data-testid=authenticator-form] code")?.textContent || null;'
+    ), 10000, 'Disposable authenticator enrollment');
+    browserFill('input[autocomplete="one-time-code"]', '000000');
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="authenticator-form"] [role="alert"]\'));')
+        ? true
+        : null,
+      10000,
+      'Invalid authenticator code rejection',
+    );
+    browserFill('input[autocomplete="one-time-code"]', generateTotp(setupKey, -2));
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="authenticator-form"] [role="alert"]\'));')
+        ? true
+        : null,
+      10000,
+      'Expired authenticator code rejection',
+    );
+    browserFill('input[autocomplete="one-time-code"]', generateTotp(setupKey));
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
+      10000, 'Verified account session');
+
+    // Browser founder acceptance uses the same disposable founder whose RPCs were checked above.
+    pw('goto', `${BASE_URL}/app/security`);
+    const signOutClicked = evalJson<boolean>(`
+      const button = [...document.querySelectorAll('button')].find(el => /Sign Out|সাইন আউট/i.test(el.textContent || ''));
+      if (!button || button.getClientRects().length === 0) return false;
+      button.click();
+      return true;
+    `);
+    assert.equal(signOutClicked, true, 'Visible account sign-out control must be actionable');
+    await waitFor(() => evalJson<boolean>('return !document.body.innerText.includes("Two-step verification is complete");'),
+      10000, 'Customer sign-out');
+    pw('goto', `${BASE_URL}/login`);
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("input[type=email]"));'),
+      10000, 'Founder login form');
+    browserFill('input[type=email]', founderEmail);
+    browserFill('input[type=password]', password);
+    browserClick('form button[type=submit]');
+    await waitFor(() => evalJson<boolean>('return window.location.pathname === "/admin";'),
+      10000, 'Founder login redirect');
+    assert.equal(evalJson<boolean>('return !document.body.innerText.includes("Gross Verified Receipts");'), true,
+      'Founder AAL1 browser must not expose admin queues');
+    pw('goto', `${BASE_URL}/app/security`);
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-form]"));'),
+      10000, 'Founder authenticator form');
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("input[autocomplete=one-time-code]"));'),
+      10000, 'Founder existing factor');
+    browserFill('input[autocomplete=one-time-code]', generateTotp(enrollData!.totp.secret));
+    browserClick('[data-testid="authenticator-form"] button[type="submit"]');
+    await waitFor(() => evalJson<boolean>('return Boolean(document.querySelector("[data-testid=authenticator-verified]"));'),
+      10000, 'Founder browser AAL2');
+    pw('goto', `${BASE_URL}/admin`);
+    try {
+      await waitFor(() => evalJson<boolean>(
+        'return document.body.innerText.includes("Gross Verified Receipts") || document.body.innerText.includes("মোট যাচাইকৃত প্রাপ্তি");',
+      ),
+        10000, 'Founder Command Center after AAL2');
+    } catch (error) {
+      const state = evalJson<{ path: string; text: string }>(
+        'return { path: location.pathname, text: document.querySelector("main")?.innerText.slice(0, 450) || "" };',
+      );
+      throw new Error(`${String(error)}; founder UI ${JSON.stringify(state)}`);
+    }
+    console.log('[PASS] Founder browser login, AAL1 restriction, existing factor AAL2 and Command Center access.');
+
+    // Founder inspects the private proof and initiates the payment mutation from visible controls.
+    pw('goto', `${BASE_URL}/admin/payments`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="admin-payment-${uiPaymentId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'UI payment in Founder review queue',
+    );
+    browserClick(`[data-testid="inspect-payment-proof-${uiPaymentId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="payment-proof-open"]\'));')
+        ? true
+        : null,
+      10000,
+      'Founder private proof signed-link feedback',
+    );
+    const signedProofUrl = evalJson<string>(
+      'return document.querySelector(\'[data-testid="payment-proof-open"]\')?.href || "";',
+    );
+    assert.ok(signedProofUrl, 'Founder visible proof control must expose a short-lived signed URL');
+    const signedProofResponse = await fetch(toHostReachableUrl(signedProofUrl));
+    assert.equal(signedProofResponse.status, 200, 'Founder-issued payment proof URL must download successfully');
+    assert.deepEqual(Buffer.from(await signedProofResponse.arrayBuffer()), TINY_PNG);
+    pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-founder-proof-review.png')}`);
+    browserFill(`[data-testid="verify-note-${uiPaymentId}"]`, 'Visible founder ledger verification');
+    browserFill(`[data-testid="verify-amount-${uiPaymentId}"]`, '2000.00');
+    browserCheck(`[data-testid="verify-confirm-${uiPaymentId}"]`);
+    browserClick(`[data-testid="verify-payment-${uiPaymentId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));')
+        ? true
+        : null,
+      5000,
+      'Visible payment confirmation dialog',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return document.body.innerText.includes('Verified payment ${uiPaymentId}');`)
+        ? true
+        : null,
+      12000,
+      'Founder visible payment verification result',
+    );
+    const { data: verifiedUiPayment, error: verifiedUiPaymentErr } = await adminClient
+      .from('payment_submissions')
+      .select('status, verified_amount_minor, review_actor_id')
+      .eq('id', uiPaymentId)
+      .single();
+    assert.equal(verifiedUiPaymentErr, null);
+    assert.equal(verifiedUiPayment!.status, 'VERIFIED');
+    assert.equal(verifiedUiPayment!.verified_amount_minor, 200000);
+    assert.equal(verifiedUiPayment!.review_actor_id, founder.userId);
+    const { data: uiReceipts } = await adminClient.from('receipts').select('id').eq('order_id', uiOrderId);
+    assert.equal(uiReceipts?.length, 1, 'Visible founder verification must issue exactly one receipt');
+
+    // Begin fulfillment and publish v1 through the Founder Center.
+    pw('goto', `${BASE_URL}/admin/orders`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="admin-order-${uiOrderId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Visible founder order card',
+    );
+    const transitionSelector = `[data-testid="transition-order-${uiOrderId}-IN_PROGRESS"]`;
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('${transitionSelector}'));`) ? true : null,
+      5000,
+      'Begin fulfillment control',
+    );
+    browserClick(transitionSelector);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('${transitionSelector}');`) ? true : null,
+      10000,
+      'Visible order fulfillment transition',
+    );
+    pw('goto', `${BASE_URL}/admin/deliveries`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="delivery-publish-form"]\'));')
+        ? true
+        : null,
+      10000,
+      'Founder delivery publication form',
+    );
+    browserSelect('[data-testid="delivery-order-select"]', uiOrderId);
+    browserFill('[data-testid="delivery-version-input"]', 'ui-v1.0');
+    browserFill('[data-testid="delivery-notes-input"]', 'Visible delivery QA v1');
+    browserUpload('[data-testid="delivery-file-input"]', `${runId}-ui-v1.png`, 'image/png', TINY_PNG);
+    const qaChecked = evalJson<{ count: number; checked: number }>(`
+      const checks = [...document.querySelectorAll('[data-testid^="delivery-qa-"]')];
+      for (const item of checks) if (!item.checked) item.click();
+      return { count: checks.length, checked: checks.filter(item => item.checked).length };
+    `);
+    assert.ok(qaChecked.count > 0 && qaChecked.checked === qaChecked.count, 'Every visible delivery QA item must be checked');
+    browserCheck('[data-testid="delivery-publish-confirm"]');
+    browserClick('[data-testid="delivery-publish-submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));')
+        ? true
+        : null,
+      5000,
+      'Visible delivery publication confirmation',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return document.body.innerText.includes('Published ui-v1.0') && document.body.innerText.includes('${uiOrderId}');`)
+        ? true
+        : null,
+      15000,
+      'Visible v1 delivery publication result',
+    );
+    const { data: uiDeliveryV1, error: uiDeliveryV1Err } = await adminClient
+      .from('delivery_versions')
+      .select('id, order_id, version_label, published, storage_object_key')
+      .eq('order_id', uiOrderId)
+      .eq('version_label', 'ui-v1.0')
+      .single();
+    assert.equal(uiDeliveryV1Err, null);
+    assert.equal(uiDeliveryV1!.published, true);
+    uploadedKeys.push(String(uiDeliveryV1!.storage_object_key));
+    pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-founder-delivery.png')}`);
+
+    // Customer downloads v1 and requests a revision through the visible order detail.
+    await browserSignOut();
+    await browserLogin(custAEmail, password, '/app');
+    pw('goto', `${BASE_URL}/app/orders/${uiOrderId}`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="customer-delivery-${uiDeliveryV1!.id}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Customer visible v1 delivery',
+    );
+    browserClick(`[data-testid="download-delivery-${uiDeliveryV1!.id}"]`);
+    const deliverySignedUrl = await waitFor(() => {
+      const href = evalJson<string | null>(`
+        return document.querySelector(${JSON.stringify(`[data-testid="delivery-signed-download-${uiDeliveryV1!.id}"]`)})?.href ?? null;
+      `);
+      return href || null;
+    }, 10000, 'Customer signed delivery access');
+    const deliveryDownload = await fetch(toHostReachableUrl(deliverySignedUrl));
+    assert.equal(deliveryDownload.status, 200, 'Customer signed delivery URL must download successfully');
+    assert.deepEqual(Buffer.from(await deliveryDownload.arrayBuffer()), TINY_PNG, 'Signed delivery bytes must match the published file');
+    browserFill(`[data-testid="delivery-feedback-${uiDeliveryV1!.id}"]`, 'Visible revision request');
+    browserClick(`[data-testid="revise-delivery-${uiDeliveryV1!.id}"]`);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="revise-delivery-${uiDeliveryV1!.id}"]');`)
+        ? true
+        : null,
+      10000,
+      'Customer visible revision mutation',
+    );
+    const { data: uiRevisionOrder } = await adminClient
+      .from('orders')
+      .select('state, revisions_used')
+      .eq('id', uiOrderId)
+      .single();
+    assert.equal(uiRevisionOrder!.state, 'REVISION_REQUESTED');
+    assert.equal(uiRevisionOrder!.revisions_used, 1);
+
+    // Founder returns with fresh AAL1, elevates again, and publishes the corrected version.
+    await browserSignOut();
+    await browserLogin(founderEmail, password, '/admin');
+    assert.equal(
+      evalJson<boolean>('return !document.body.innerText.includes("Gross Verified Receipts");'),
+      true,
+      'Fresh founder login must return to AAL1 restrictions',
+    );
+    await browserElevateFounder(enrollData!.totp.secret);
+    pw('goto', `${BASE_URL}/admin/deliveries`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="delivery-publish-form"]\'));')
+        ? true
+        : null,
+      10000,
+      'Corrected delivery publication form',
+    );
+    browserSelect('[data-testid="delivery-order-select"]', uiOrderId);
+    browserFill('[data-testid="delivery-version-input"]', 'ui-v2.0');
+    browserFill('[data-testid="delivery-notes-input"]', 'Visible corrected delivery v2');
+    browserUpload('[data-testid="delivery-file-input"]', `${runId}-ui-v2.png`, 'image/png', TINY_PNG);
+    const qaV2 = evalJson<{ count: number; checked: number }>(`
+      const checks = [...document.querySelectorAll('[data-testid^="delivery-qa-"]')];
+      for (const item of checks) if (!item.checked) item.click();
+      return { count: checks.length, checked: checks.filter(item => item.checked).length };
+    `);
+    assert.ok(qaV2.count > 0 && qaV2.checked === qaV2.count);
+    browserCheck('[data-testid="delivery-publish-confirm"]');
+    browserClick('[data-testid="delivery-publish-submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));')
+        ? true
+        : null,
+      5000,
+      'Corrected delivery confirmation',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("Published ui-v2.0");') ? true : null,
+      15000,
+      'Visible v2 delivery publication result',
+    );
+    const { data: uiDeliveryV2, error: uiDeliveryV2Err } = await adminClient
+      .from('delivery_versions')
+      .select('id, published, storage_object_key')
+      .eq('order_id', uiOrderId)
+      .eq('version_label', 'ui-v2.0')
+      .single();
+    assert.equal(uiDeliveryV2Err, null);
+    uploadedKeys.push(String(uiDeliveryV2!.storage_object_key));
+
+    // Customer approves the corrected version from the visible review control.
+    await browserSignOut();
+    await browserLogin(custAEmail, password, '/app');
+    pw('goto', `${BASE_URL}/app/orders/${uiOrderId}`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="approve-delivery-${uiDeliveryV2!.id}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Customer corrected delivery approval control',
+    );
+    browserFill(`[data-testid="delivery-feedback-${uiDeliveryV2!.id}"]`, 'Visible final approval');
+    browserClick(`[data-testid="approve-delivery-${uiDeliveryV2!.id}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));')
+        ? true
+        : null,
+      5000,
+      'Customer delivery approval confirmation',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="approve-delivery-${uiDeliveryV2!.id}"]');`)
+        ? true
+        : null,
+      10000,
+      'Customer visible final approval mutation',
+    );
+    const { data: uiCompletedOrder } = await adminClient.from('orders').select('state').eq('id', uiOrderId).single();
+    assert.equal(uiCompletedOrder!.state, 'COMPLETED');
+    const { data: uiVersions, error: uiVersionsErr } = await adminClient
+      .from('delivery_versions')
+      .select('version_label, superseded, customer_status')
+      .eq('order_id', uiOrderId)
+      .order('published_at_utc');
+    assert.equal(uiVersionsErr, null, `Could not verify visible delivery versions: ${uiVersionsErr?.message}`);
+    assert.equal(uiVersions?.length, 2);
+    const verifiedV1 = uiVersions!.find((version) => version.version_label === 'ui-v1.0');
+    const verifiedV2 = uiVersions!.find((version) => version.version_label === 'ui-v2.0');
+    assert.equal(verifiedV1?.superseded, true);
+    assert.equal(verifiedV2?.customer_status, 'APPROVED');
+
+    // Customer support creation, founder reply, quote offer, and customer acceptance remain fully UI initiated.
+    const supportSubject = `Visible support ${runId}`;
+    pw('goto', `${BASE_URL}/app/support`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="support-create-form"]\'));')
+        ? true
+        : null,
+      10000,
+      'Customer support form',
+    );
+    browserFill('[data-testid="support-create-form"] input[type="text"]', supportSubject);
+    browserFill('[data-testid="support-create-form"] textarea', 'Visible support workflow question');
+    browserClick('[data-testid="support-create-form"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return document.body.innerText.includes('${supportSubject}');`) ? true : null,
+      10000,
+      'Visible support thread creation',
+    );
+    const { data: supportThreads, error: supportErr } = await adminClient
+      .from('support_threads')
+      .select('id, owner_id, status')
+      .eq('owner_id', custA.userId)
+      .eq('subject', supportSubject);
+    assert.equal(supportErr, null);
+    assert.equal(supportThreads?.length, 1);
+    const supportThreadId = supportThreads![0].id;
+
+    await browserSignOut();
+    await browserLogin(founderEmail, password, '/admin');
+    await browserElevateFounder(enrollData!.totp.secret);
+    pw('goto', `${BASE_URL}/admin/orders`);
+    const uiQuoteId = String(persistedUiQuotes![0].id);
+    const uiQuoteCode = String(persistedUiQuotes![0].quote_code);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="admin-quote-${uiQuoteId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Founder visible quote request',
+    );
+    browserFill(`input[aria-label="Offer amount BDT for ${uiQuoteCode}"]`, '2500.00');
+    browserFill(`input[aria-label="Expiry days for ${uiQuoteCode}"]`, '14');
+    browserClick(`[data-testid="send-quote-offer-${uiQuoteId}"]`);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="send-quote-offer-${uiQuoteId}"]');`)
+        ? true
+        : null,
+      10000,
+      'Founder visible quote offer mutation',
+    );
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="admin-support-${supportThreadId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Founder support inbox thread',
+    );
+    browserFill(`[data-testid="admin-support-reply-${supportThreadId}"]`, 'Visible founder support reply');
+    browserClick(`[data-testid="admin-support-send-${supportThreadId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("Visible founder support reply");') ? true : null,
+      10000,
+      'Founder visible support reply mutation',
+    );
+
+    await browserSignOut();
+    await browserLogin(custAEmail, password, '/app');
+    pw('goto', `${BASE_URL}/quotes/new`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="accept-quote-${uiQuoteId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Customer visible quote acceptance control',
+    );
+    browserCheck(`[data-testid="quote-consent-${uiQuoteId}"]`);
+    browserClick(`[data-testid="accept-quote-${uiQuoteId}"]`);
+    const acceptedQuoteOrderId = await waitFor(() => {
+      const route = evalJson<{ path: string }>('return { path: location.pathname };').path;
+      const match = route.match(/^\/checkout\/([0-9a-f-]{36})$/i);
+      return match?.[1] ?? null;
+    }, 12000, 'Accepted quote payable order route');
+    const { data: acceptedQuote, error: acceptedQuoteErr } = await adminClient
+      .from('quotes')
+      .select('state, accepted_order_id, policy_version')
+      .eq('id', uiQuoteId)
+      .single();
+    assert.equal(acceptedQuoteErr, null);
+    assert.equal(acceptedQuote!.state, 'ACCEPTED');
+    assert.equal(acceptedQuote!.accepted_order_id, acceptedQuoteOrderId);
+    const { data: acceptedOrders } = await adminClient
+      .from('orders')
+      .select('id, owner_id, total_payable_minor')
+      .eq('id', acceptedQuoteOrderId);
+    assert.equal(acceptedOrders?.length, 1, 'Quote acceptance must create exactly one payable order');
+    assert.equal(acceptedOrders![0].owner_id, custA.userId);
+    assert.equal(acceptedOrders![0].total_payable_minor, 250000);
+    pw('goto', `${BASE_URL}/app/support`);
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("Visible founder support reply");') ? true : null,
+      10000,
+      'Customer sees founder support reply',
+    );
+
+    // Managed plan purchase, two paid cycles, partial refund, and reconciliation use visible controls.
+    pw('goto', `${BASE_URL}/plans`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="add-plan-${subRateId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Approved managed plan card',
+    );
+    browserClick(`[data-testid="add-plan-${subRateId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return location.pathname === "/cart";') ? true : null,
+      8000,
+      'Managed plan cart',
+    );
+    pw('goto', `${BASE_URL}/checkout`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="checkout-form"]\'));') ? true : null,
+      10000,
+      'Managed plan checkout form',
+    );
+    browserFill('#checkout-brief', `Visible managed plan ${runId}`);
+    browserCheck('[data-testid="checkout-form"] input[type="checkbox"]');
+    browserClick('[data-testid="checkout-submit"]');
+    const uiSubOrderId = await waitFor(() => {
+      const match = evalJson<{ path: string }>('return { path: location.pathname };').path.match(/^\/checkout\/([0-9a-f-]{36})$/i);
+      return match?.[1] ?? null;
+    }, 12000, 'Managed plan payment route');
+    const initialSubRef = `UISUB${Date.now().toString().slice(-7)}`;
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="payment-submission-form"]\'));') ? true : null,
+      10000,
+      'Managed plan payment form',
+    );
+    browserFill('#pay-ref', initialSubRef);
+    browserFill('#pay-amount', '5000.00');
+    browserClick('[data-testid="payment-submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("Payment proof submitted") || document.body.innerText.includes("পর্যালোচনার জন্য");')
+        ? true
+        : null,
+      12000,
+      'Managed plan payment submission',
+    );
+    const { data: uiSubPayments } = await adminClient
+      .from('payment_submissions')
+      .select('id')
+      .eq('order_id', uiSubOrderId)
+      .eq('reference_normalized', initialSubRef.toUpperCase());
+    assert.equal(uiSubPayments?.length, 1);
+    const uiSubPaymentId = uiSubPayments![0].id;
+
+    await browserSignOut();
+    await browserLogin(founderEmail, password, '/admin');
+    await browserElevateFounder(enrollData!.totp.secret);
+    await browserFounderVerifyPayment(uiSubPaymentId, '5000.00', 'Visible managed plan payment');
+    const { data: uiSubscription, error: uiSubscriptionErr } = await adminClient
+      .from('subscriptions')
+      .select('id, status')
+      .eq('linked_order_id', uiSubOrderId)
+      .single();
+    assert.equal(uiSubscriptionErr, null);
+    const uiSubscriptionId = uiSubscription!.id;
+    pw('goto', `${BASE_URL}/admin/subscriptions`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="activate-subscription-${uiSubscriptionId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Initial subscription activation control',
+    );
+    browserCheck(`[data-testid="activate-subscription-consent-${uiSubscriptionId}"]`);
+    browserClick(`[data-testid="activate-subscription-${uiSubscriptionId}"]`);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="activate-subscription-${uiSubscriptionId}"]');`)
+        ? true
+        : null,
+      12000,
+      'Initial visible subscription activation',
+    );
+    const { data: cycleOne } = await adminClient
+      .from('subscriptions')
+      .select('status, period_start_utc, period_end_utc')
+      .eq('id', uiSubscriptionId)
+      .single();
+    assert.equal(cycleOne!.status, 'ACTIVE');
+    assert.equal(
+      new Date(cycleOne!.period_end_utc).getTime() - new Date(cycleOne!.period_start_utc).getTime(),
+      30 * 24 * 60 * 60 * 1000,
+    );
+
+    await browserSignOut();
+    await browserLogin(custAEmail, password, '/app');
+    pw('goto', `${BASE_URL}/app/subscriptions`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="request-renewal-${uiSubscriptionId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Customer renewal control',
+    );
+    browserCheck(`[data-testid="renewal-consent-${uiSubscriptionId}"]`);
+    browserClick(`[data-testid="request-renewal-${uiSubscriptionId}"]`);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="request-renewal-${uiSubscriptionId}"]');`)
+        ? true
+        : null,
+      10000,
+      'Visible renewal order creation',
+    );
+    const { data: uiRenewal } = await adminClient
+      .from('renewal_requests')
+      .select('renewal_order_id, status')
+      .eq('subscription_id', uiSubscriptionId)
+      .eq('status', 'PENDING')
+      .single();
+    assert.ok(uiRenewal?.renewal_order_id);
+    pw('goto', `${BASE_URL}/checkout/${uiRenewal!.renewal_order_id}`);
+    const renewalRef = `UIREN${Date.now().toString().slice(-7)}`;
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[data-testid="payment-submission-form"]\'));') ? true : null,
+      10000,
+      'Renewal payment form',
+    );
+    browserFill('#pay-ref', renewalRef);
+    browserFill('#pay-amount', '5000.00');
+    browserClick('[data-testid="payment-submit"]');
+    await waitFor(
+      () => evalJson<boolean>('return document.body.innerText.includes("Payment proof submitted") || document.body.innerText.includes("পর্যালোচনার জন্য");')
+        ? true
+        : null,
+      12000,
+      'Visible renewal payment submission',
+    );
+    const { data: uiRenewalPayments } = await adminClient
+      .from('payment_submissions')
+      .select('id')
+      .eq('order_id', uiRenewal!.renewal_order_id)
+      .eq('reference_normalized', renewalRef.toUpperCase());
+    assert.equal(uiRenewalPayments?.length, 1);
+    const uiRenewalPaymentId = uiRenewalPayments![0].id;
+
+    await browserSignOut();
+    await browserLogin(founderEmail, password, '/admin');
+    await browserElevateFounder(enrollData!.totp.secret);
+    await browserFounderVerifyPayment(uiRenewalPaymentId, '5000.00', 'Visible paid renewal verification');
+    pw('goto', `${BASE_URL}/admin/subscriptions`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="activate-subscription-${uiSubscriptionId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Second-cycle activation control',
+    );
+    browserCheck(`[data-testid="activate-subscription-consent-${uiSubscriptionId}"]`);
+    browserClick(`[data-testid="activate-subscription-${uiSubscriptionId}"]`);
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="activate-subscription-${uiSubscriptionId}"]');`)
+        ? true
+        : null,
+      12000,
+      'Visible second-cycle activation',
+    );
+    const { data: uiCycles } = await adminClient
+      .from('subscription_billing_cycles')
+      .select('cycle_number, status, period_start_utc, period_end_utc')
+      .eq('subscription_id', uiSubscriptionId)
+      .order('cycle_number');
+    assert.equal(uiCycles?.length, 2);
+    assert.equal(uiCycles![1].cycle_number, 2);
+    assert.equal(
+      new Date(uiCycles![1].period_end_utc).getTime() - new Date(uiCycles![1].period_start_utc).getTime(),
+      30 * 24 * 60 * 60 * 1000,
+    );
+
+    pw('goto', `${BASE_URL}/admin/payments`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="refund-payment-${uiRenewalPaymentId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Renewal refund control',
+    );
+    browserFill(`[data-testid="refund-amount-${uiRenewalPaymentId}"]`, '1000.00');
+    browserFill(`[data-testid="refund-reference-${uiRenewalPaymentId}"]`, `UIREF-${runId}`);
+    browserFill(`[data-testid="refund-reason-${uiRenewalPaymentId}"]`, 'Visible partial refund regression');
+    browserCheck(`[data-testid="refund-confirm-${uiRenewalPaymentId}"]`);
+    browserClick(`[data-testid="refund-payment-${uiRenewalPaymentId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));') ? true : null,
+      5000,
+      'Partial refund confirmation',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return document.body.innerText.includes('Recorded refund') && document.body.innerText.includes('${uiRenewalPaymentId}');`)
+        ? true
+        : null,
+      12000,
+      'Visible partial refund result',
+    );
+    pw('goto', `${BASE_URL}/admin/subscriptions`);
+    await waitFor(
+      () => evalJson<boolean>(`return Boolean(document.querySelector('[data-testid="reconcile-approve-${uiSubscriptionId}"]'));`)
+        ? true
+        : null,
+      10000,
+      'Underfunded entitlement reconciliation',
+    );
+    browserFill(`[data-testid="reconcile-reason-${uiSubscriptionId}"]`, 'Visible founder reconciliation');
+    browserClick(`[data-testid="reconcile-approve-${uiSubscriptionId}"]`);
+    await waitFor(
+      () => evalJson<boolean>('return Boolean(document.querySelector(\'[role="dialog"] button[type="submit"]\'));') ? true : null,
+      5000,
+      'Entitlement reconciliation confirmation',
+    );
+    browserClick('[role="dialog"] button[type="submit"]');
+    await waitFor(
+      () => evalJson<boolean>(`return !document.querySelector('[data-testid="reconcile-approve-${uiSubscriptionId}"]');`)
+        ? true
+        : null,
+      12000,
+      'Visible entitlement reconciliation result',
+    );
+    const { data: reconciledSub } = await adminClient
+      .from('subscriptions')
+      .select('entitlement_status')
+      .eq('id', uiSubscriptionId)
+      .single();
+    assert.notEqual(reconciledSub!.entitlement_status, 'UNDERFUNDED_REVIEW');
+    pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'mode-c-subscription-reconciled.png')}`);
+
     const consoleErrorsRaw = pw('console', 'error');
     const errorLines = consoleErrorsRaw
       .split('\n')
@@ -737,6 +1682,16 @@ async function runModeC(): Promise<void> {
       await adminClient.storage.from('msit-private').remove(uploadedKeys);
     }
     await adminClient.from('rate_options').delete().in('id', [fixedRateId, subRateId]);
+    if (serviceBefore) {
+      await adminClient
+        .from('service_families')
+        .update({
+          availability: serviceBefore.availability,
+          publication: serviceBefore.publication,
+          draft_bn: serviceBefore.draft_bn,
+        })
+        .eq('id', 'T01');
+    }
     await adminClient.from('founder_roles').update({ active: false }).eq('user_id', founder.userId);
     if (prevFounders && prevFounders.length > 0) {
       await adminClient.from('founder_roles').update({ active: true }).eq('user_id', prevFounders[0].user_id);

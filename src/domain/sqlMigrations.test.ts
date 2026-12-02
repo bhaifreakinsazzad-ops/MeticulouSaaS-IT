@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0015 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0016 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -26,7 +26,15 @@ test('All forward-only SQL migrations 0001 through 0015 exist in monotonic seque
     '0013_uni02_trusted_qr_and_occ.sql',
     '0014_uni03_strict_qr_and_occ.sql',
     '0015_uni04_trusted_qr_validation.sql',
+    '0016_delivery_revision_supersession.sql',
   ]);
+});
+
+test('Migration 0016 supersedes both pending and revision-requested delivery versions', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0016_delivery_revision_supersession.sql'), 'utf8');
+  assert.ok(sql.includes("customer_status IN ('PENDING_REVIEW', 'REVISION_REQUESTED')"));
+  assert.ok(sql.includes('BEFORE INSERT ON public.delivery_versions'));
+  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.msit_supersede_prior_delivery_versions() FROM PUBLIC, anon, authenticated;'));
 });
 
 test('Migration 0015 and validate-payment-qr Edge Function enforce trusted backend QR asset registration', () => {
@@ -39,8 +47,10 @@ test('Migration 0015 and validate-payment-qr Edge Function enforce trusted backe
   const fn = fs.readFileSync(path.join(FUNCTIONS_DIR, 'validate-payment-qr/index.ts'), 'utf8');
   assert.ok(fn.includes("callerAal !== 'aal2'"));
   assert.ok(fn.includes('validatePng'));
-  assert.ok(fn.includes('validateJpeg'));
-  assert.ok(fn.includes('validateWebp'));
+  assert.equal(fn.includes('validateJpeg'), false);
+  assert.equal(fn.includes('validateWebp'), false);
+  assert.ok(fn.includes('DecompressionStream'));
+  assert.ok(fn.includes('!/\\.png$/i.test(objectKey)'));
   assert.ok(fn.includes("from('validated_qr_assets').insert"));
 });
 
@@ -242,6 +252,7 @@ test('Edge Functions implement base64url JWT parsing, fail-closed CORS allowlist
   assert.ok(catalogFn.includes("msg.includes('VALIDATION:')"), 'catalog-import must map VALIDATION errors to HTTP 400');
   assert.ok(fileFn.includes('Cache-Control'), 'private-file-access must set Cache-Control: no-store');
   assert.ok(fileFn.includes('PAYMENT_QR'), 'private-file-access must support authorized PAYMENT_QR access');
+  assert.ok(fileFn.includes("validated.mime_type !== 'image/png'"), 'private-file-access must reject legacy non-PNG QR assets');
 });
 
 function makeSyntheticJwt(payload: Record<string, unknown>): string {

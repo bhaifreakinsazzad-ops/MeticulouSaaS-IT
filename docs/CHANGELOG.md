@@ -1,5 +1,9 @@
 # Changelog — MeticulouSaaS IT
 
+## [R17 — Transactional UI Acceptance, Recovery & Commercial Preparation] (2026-11-30)
+- Added visible-control Mode C transactions, founder short-lived proof inspection, PNG-only bounded receiver QR decoding with malformed JPEG/WEBP regression, and a localhost-locked AES-256-GCM synthetic restore rehearsal.
+- Prepared current hosting/staging choices, 20-step founder UAT, a 145-row disabled approval worksheet and an unpublished policy draft. Commercial HOLD remains active.
+
 ## [UNI-03 — CI Recovery, Quote Conversion, QR Magic-Byte Validation & Migration 0014] (2026-11-30)
 Built forward-only on `feat/uni03-final-mvp-recovery` (from `main` @ `9fb9ded`) under CIO Master Execution Directive V13.0.
 

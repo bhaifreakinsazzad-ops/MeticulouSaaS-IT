@@ -33,6 +33,11 @@ jobs:
       - name: Canonical catalog dry-run verification (145 records, 0 active, 0 priced)
         run: npm run import:catalog -- --dry-run
 
+      - name: Verify 145-row founder approval worksheet is current and disabled
+        run: |
+          npm run generate:worksheet
+          git diff --exit-code -- docs/COMMERCIAL_APPROVAL_WORKSHEET.csv
+
       - name: Production build (fail-closed mode, VITE_DEMO_MODE=false)
         env:
           VITE_DEMO_MODE: 'false'
@@ -77,18 +82,18 @@ jobs:
         run: |
           supabase start --exclude realtime,imgproxy,inbucket,studio,logflare,vector,supavisor
 
-      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0015)
+      - name: Verify live upgrade path (0001-0005 + existing data -> 0006-0016)
         run: |
-          mkdir -p /tmp/msit_migs_06_15
-          mv supabase/migrations/0006_*.sql supabase/migrations/0007_*.sql supabase/migrations/0008_*.sql supabase/migrations/0009_*.sql supabase/migrations/0010_*.sql supabase/migrations/0011_*.sql supabase/migrations/0012_*.sql supabase/migrations/0013_*.sql supabase/migrations/0014_*.sql supabase/migrations/0015_*.sql /tmp/msit_migs_06_15/
+          mkdir -p /tmp/msit_migs_06_16
+          mv supabase/migrations/0006_*.sql supabase/migrations/0007_*.sql supabase/migrations/0008_*.sql supabase/migrations/0009_*.sql supabase/migrations/0010_*.sql supabase/migrations/0011_*.sql supabase/migrations/0012_*.sql supabase/migrations/0013_*.sql supabase/migrations/0014_*.sql supabase/migrations/0015_*.sql supabase/migrations/0016_*.sql /tmp/msit_migs_06_16/
           supabase db reset
-          mv /tmp/msit_migs_06_15/*.sql supabase/migrations/
-          rmdir /tmp/msit_migs_06_15
+          mv /tmp/msit_migs_06_16/*.sql supabase/migrations/
+          rmdir /tmp/msit_migs_06_16
           supabase migration up
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d'=' -f2- | tr -d '"')"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
 
-      - name: Reset to fresh 0001-0015 install
+      - name: Reset to fresh 0001-0016 install
         run: supabase db reset
 
       - name: Verify repeated seed.sql idempotency
@@ -161,12 +166,24 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           npm run test:e2e:integration
 
+      - name: Rehearse encrypted synthetic database and private-file recovery
+        run: |
+          eval "$(supabase status -o env)"
+          RECOVERY_REHEARSAL_KEY="$(openssl rand -base64 32)" \
+          ALLOW_SYNTHETIC_RESTORE=true \
+          DB_URL="$DB_URL" \
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          npm run test:recovery
+
       - name: Upload Mode C E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mode-c-e2e-artifacts
-          path: .playwright-cli/mode-c/
+          path: |
+            .playwright-cli/mode-c/
+            .playwright-cli/recovery/
           if-no-files-found: ignore
 
   browser-e2e:

@@ -360,6 +360,58 @@ async function main(): Promise<void> {
     });
     assert.equal(qrHeaderOnly.status, 422, `Header-only PNG must be rejected (422), got ${qrHeaderOnly.status}`);
 
+    // A complete-looking PNG with corrupt compressed pixels must not enter the trusted registry.
+    const corruptKey = `payment-qr/bkash-${runId}-corrupt.png`;
+    uploadedKeys.push(corruptKey);
+    const corruptPng = Buffer.from(TINY_PNG);
+    const idatOffset = corruptPng.indexOf(Buffer.from('IDAT'));
+    assert.ok(idatOffset > 0, 'PNG fixture must contain IDAT');
+    corruptPng[idatOffset + 4] = 0;
+    corruptPng[idatOffset + 5] = 0;
+    await adminClient.storage.from('msit-private').upload(corruptKey, corruptPng, { contentType: 'image/png' });
+    const corruptResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: corruptKey },
+    });
+    assert.equal(corruptResponse.status, 422, 'Corrupt PNG pixel stream must be rejected');
+
+    // JPEG/WEBP containers are intentionally not trusted: the Edge runtime does not provide
+    // bounded full-pixel decoders for them. Renaming either payload to PNG must fail closed.
+    const disguisedJpegKey = `payment-qr/bkash-${runId}-disguised-jpeg.png`;
+    uploadedKeys.push(disguisedJpegKey);
+    const malformedJpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+      0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
+      0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0xff, 0xd9,
+    ]);
+    await adminClient.storage.from('msit-private').upload(disguisedJpegKey, malformedJpeg, {
+      contentType: 'image/png',
+    });
+    const jpegResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: disguisedJpegKey },
+    });
+    assert.equal(jpegResponse.status, 422, 'Disguised/malformed JPEG payload must be rejected');
+
+    const disguisedWebpKey = `payment-qr/bkash-${runId}-disguised-webp.png`;
+    uploadedKeys.push(disguisedWebpKey);
+    const malformedWebp = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x56, 0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    await adminClient.storage.from('msit-private').upload(disguisedWebpKey, malformedWebp, {
+      contentType: 'image/png',
+    });
+    const webpResponse = await callEdge('validate-payment-qr', {
+      origin: ALLOWED_ORIGIN,
+      token: founderAal2Jwt,
+      body: { method_id: 'bkash', object_key: disguisedWebpKey },
+    });
+    assert.equal(webpResponse.status, 422, 'Disguised/malformed WEBP payload must be rejected');
+
     // 4) Wrong method association -> 400
     const qrWrongMethod = await callEdge('validate-payment-qr', {
       origin: ALLOWED_ORIGIN,
@@ -418,6 +470,23 @@ async function main(): Promise<void> {
     assert.equal(testCBody.expires_in_seconds, 120, 'Test C must return 120s expiry');
     const qrFetch = await fetch(toHostReachableUrl(testCBody.url!));
     assert.equal(qrFetch.status, 200, `Test C signed QR URL download must return 200, got ${qrFetch.status}`);
+
+    const replacement = Buffer.from(TINY_PNG);
+    replacement[replacement.length - 1] ^= 1;
+    const { error: replacedError } = await adminClient.storage.from('msit-private').upload(
+      qrObjectKey, replacement, { contentType: 'image/png', upsert: true },
+    );
+    assert.equal(replacedError, null, 'Synthetic QR replacement must succeed for the regression');
+    const replacedQr = await callEdge('private-file-access', {
+      origin: ALLOWED_ORIGIN,
+      token: custA.jwt,
+      body: { purpose: 'PAYMENT_QR', order_id: orderAId, method_id: 'bkash' },
+    });
+    assert.equal(replacedQr.status, 409, 'Replaced QR bytes must not receive a signed URL');
+    const { error: restoreError } = await adminClient.storage.from('msit-private').upload(
+      qrObjectKey, TINY_PNG, { contentType: 'image/png', upsert: true },
+    );
+    assert.equal(restoreError, null, 'Synthetic QR must be restored for subsequent tests');
 
     // Test D: Unauthorized Customer B on Customer A's order -> 403
     const testD = await callEdge('private-file-access', {

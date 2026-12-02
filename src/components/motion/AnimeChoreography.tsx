@@ -26,7 +26,7 @@ export const AnimeGeometryMark: React.FC<{ className?: string }> = ({ className 
     });
 
     return () => {
-      anim.pause();
+      anim.revert();
     };
   }, []);
 

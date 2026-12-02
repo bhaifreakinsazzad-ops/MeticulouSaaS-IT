@@ -81,8 +81,10 @@ export const HeroOrbitalScene: React.FC<HeroOrbitalSceneProps> = ({ reducedMotio
     scene.fog = new THREE.FogExp2(0x101114, 0.045);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
+    const room = new RoomEnvironment();
+    const environmentMap = pmremGenerator.fromScene(room, 0.04);
+    scene.environment = environmentMap.texture;
+    room.dispose();
     pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
@@ -180,7 +182,8 @@ export const HeroOrbitalScene: React.FC<HeroOrbitalSceneProps> = ({ reducedMotio
       pointerX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.35;
       pointerY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.25;
     };
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    const hero = container.closest('section');
+    hero?.addEventListener('pointermove', onPointerMove, { passive: true });
 
     const onResize = () => {
       if (!container) return;
@@ -193,80 +196,71 @@ export const HeroOrbitalScene: React.FC<HeroOrbitalSceneProps> = ({ reducedMotio
     window.addEventListener('resize', onResize);
 
     let frameId = 0;
-    let disposed = false;
-    let isVisible = true;
-    let isInViewport = true;
+    let timerId = 0;
+    let fence: WebGLSync | null = null;
+    let inViewport = false;
+    let elapsed = 0;
+    let lastTime = performance.now();
+    const gl = renderer.getContext() as WebGL2RenderingContext;
 
-    const io = new IntersectionObserver(
-      (entries) => {
-        isInViewport = entries[0]?.isIntersecting ?? true;
-      },
-      { threshold: 0.05 },
-    );
-    io.observe(container);
+    function stop() {
+      cancelAnimationFrame(frameId);
+      clearTimeout(timerId);
+      if (fence) gl.deleteSync(fence);
+      fence = null;
+    }
 
-    const onVisibilityChange = () => {
-      isVisible = document.visibilityState === 'visible';
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) return;
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    };
-
-    const startTimeMs = performance.now();
-    let lastTimeMs = startTimeMs;
-    const tick = () => {
-      if (disposed) return;
-      const nowMs = performance.now();
-      const dt = Math.min((nowMs - lastTimeMs) / 1000, 0.1);
-      lastTimeMs = nowMs;
-      const elapsed = (nowMs - startTimeMs) / 1000;
-
-      if (isVisible && isInViewport) {
-        orbitalGroup.rotation.y += dt * 0.18;
-        orbitalGroup.rotation.x = THREE.MathUtils.damp(orbitalGroup.rotation.x, pointerY, 3, dt);
-        orbitalGroup.rotation.z = THREE.MathUtils.damp(orbitalGroup.rotation.z, -pointerX, 3, dt);
-        innerRing.rotation.y = elapsed * 0.22;
-        threadMesh.rotation.z = elapsed * 0.12;
-        renderer.render(scene, camera);
+    // Software renderers need time to finish before we queue another frame.
+    function afterDraw() {
+      if (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED) {
+        timerId = window.setTimeout(afterDraw, 8);
+        return;
       }
+      if (fence) gl.deleteSync(fence);
+      fence = null;
+      timerId = window.setTimeout(tick, 80);
+    }
 
+    function tick() {
+      const now = performance.now();
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+      elapsed += dt;
+      orbitalGroup.rotation.y += dt * 0.18;
+      orbitalGroup.rotation.x = THREE.MathUtils.damp(orbitalGroup.rotation.x, pointerY, 3, dt);
+      orbitalGroup.rotation.z = THREE.MathUtils.damp(orbitalGroup.rotation.z, -pointerX, 3, dt);
+      innerRing.rotation.y = elapsed * 0.22;
+      threadMesh.rotation.z = elapsed * 0.12;
+      renderer.render(scene, camera);
       if (isSoftwareGl) {
-        afterDraw(tick);
+        fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        timerId = window.setTimeout(afterDraw, 8);
       } else {
         frameId = requestAnimationFrame(tick);
       }
-    };
-
-    // Initial render
-    renderer.render(scene, camera);
-    if (isSoftwareGl) {
-      afterDraw(tick);
-    } else {
-      frameId = requestAnimationFrame(tick);
     }
 
+    function syncPlayback() {
+      stop();
+      if (inViewport && !document.hidden) {
+        lastTime = performance.now();
+        frameId = requestAnimationFrame(tick);
+      }
+    }
+
+    const io = new IntersectionObserver(([entry]) => {
+      inViewport = entry.isIntersecting;
+      syncPlayback();
+    });
+    io.observe(container);
+    document.addEventListener('visibilitychange', syncPlayback);
+
     return () => {
-      disposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      stop();
       io.disconnect();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('visibilitychange', syncPlayback);
+      hero?.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('resize', onResize);
 
       outerRingGeo.dispose();
@@ -276,7 +270,8 @@ export const HeroOrbitalScene: React.FC<HeroOrbitalSceneProps> = ({ reducedMotio
       goldMetal.dispose();
       blueFiber.dispose();
       silverWire.dispose();
-      envTex.dispose();
+      nodeInstanced.dispose();
+      environmentMap.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

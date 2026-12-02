@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, type Variants } from 'motion/react';
+import { motion, useReducedMotion, type Variants } from 'motion/react';
 
 export interface HeroRevealProps {
   children: React.ReactNode;
@@ -59,6 +59,7 @@ export const HeroReveal: React.FC<HeroRevealProps> = ({
   duration = 0.42,
   yOffset = 14,
 }) => {
+  const reduced = useReducedMotion();
   const containerVariants: Variants = {
     hidden: {},
     visible: {
@@ -84,7 +85,7 @@ export const HeroReveal: React.FC<HeroRevealProps> = ({
   return (
     <motion.div
       variants={containerVariants}
-      initial="hidden"
+      initial={reduced ? false : 'hidden'}
       animate="visible"
       className={className}
     >

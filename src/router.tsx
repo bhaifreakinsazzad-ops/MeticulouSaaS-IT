@@ -74,9 +74,11 @@ export const AppLink: React.FC<AppLinkProps> = ({
       aria-label={ariaLabel ?? rest['aria-label']}
       className={className}
       onClick={(e) => {
+        onClick?.(e);
+        if (e.defaultPrevented || rest.download != null || (rest.target && rest.target !== '_self')) return;
+        if (new URL(to, window.location.href).origin !== window.location.origin) return;
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
-        onClick?.(e);
         navigate(to);
       }}
     >

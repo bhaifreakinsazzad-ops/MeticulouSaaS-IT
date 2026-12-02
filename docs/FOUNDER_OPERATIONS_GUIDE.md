@@ -76,7 +76,7 @@ Whenever a partial/full refund creates a shortfall on an active `FIXED_30_DAYS` 
 - **Prices (`/admin/prices`)**: Browse all 4 kinds (`CORE`, `ADDON`, `SOLUTION`, `PLAN_TIER`). Draft prices are loaded securely via `adminListCatalogDrafts()`, preserving draft rates for Founder inspection and editing while keeping them strictly sealed from guests and public contexts. Every update generates a unique monotonic `price_version` (`rate_version_seq`) so stale customer carts are prompted to refresh before checkout.
 - **Payment Receivers (`/admin/settings`)**:
   - The approved 5 manual rails (`bKash`, `Nagad`, `upay`, `Rocket`, and `Pathao Pay Bangla QR`) enforce provider-appropriate validation (11-digit BD mobile wallet / structured merchant code for MFS, or uploaded `payment-qr/` image).
-  - Payment QR uploads enforce strict `PAYMENT_QR` validation (PNG, JPEG, WEBP; max 5MB; PDF, SVG, HTML blocked) with collision-resistant UUID object keys and explicit method binding.
+  - Receiver QR uploads accept PNG only (max 5 MB) and require bounded backend decoding, immutable digest registration, collision-resistant keys and explicit method binding. Proof uploads use a separate validator.
   - Every change appends an immutable snapshot to `payment_method_secret_history` and logs to `audit_events`.
   - Customers only see full receiver instructions on their own unpaid orders via `rpc_get_order_payment_instructions(order_id)`.
 

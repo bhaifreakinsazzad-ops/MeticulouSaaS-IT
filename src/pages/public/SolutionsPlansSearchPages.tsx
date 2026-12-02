@@ -1,3 +1,4 @@
+import { useResultMotion } from '../../components/motion/useResultMotion';
 import React, { useEffect, useRef, useState } from 'react';
 import { Monitor, Plus, RotateCcw, Search, Smartphone, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -185,6 +186,7 @@ export const PlansPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
+                  data-testid={`add-plan-${plan.id}`}
                   onClick={() => {
                     addToCart({
                       item_id: `ci-plan-${Date.now().toString(36)}`,
@@ -308,6 +310,7 @@ export const SearchPage: React.FC = () => {
             <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
+              aria-label={t.nav.search}
               value={inputVal}
               onChange={(e) => setInputVal(e.target.value)}
               placeholder={t.marketplace.searchPlaceholder}
@@ -462,6 +465,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
   const [accentHex, setAccentHex] = useState(BRAND_PRESETS[0].accent);
   const [logoObjectUrl, setLogoObjectUrl] = useState<string>('');
   const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>('desktop');
+  const previewRef = useResultMotion<HTMLDivElement>(viewportMode);
   const [skus, setSkus] = useState<PreviewSku[]>(DEFAULT_PREVIEW_SKUS);
   const [newSkuName, setNewSkuName] = useState('');
   const [newSkuPriceMajor, setNewSkuPriceMajor] = useState('500');
@@ -489,7 +493,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const check = validatePrivateUploadFile(file, 'PAYMENT_QR');
+    const check = validatePrivateUploadFile(file, 'ASSET');
     if (check.ok === false || !file.type.startsWith('image/')) {
       setLogoError(
         check.ok === false
@@ -716,6 +720,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
             <div className="inline-flex rounded-lg border border-[var(--border-hairline)] p-0.5 bg-[var(--surface-elevated)]">
               <button
                 type="button"
+                aria-pressed={viewportMode === 'desktop'}
                 onClick={() => setViewportMode('desktop')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs ${
                   viewportMode === 'desktop'
@@ -724,10 +729,11 @@ export const LaunchSitePreviewPage: React.FC = () => {
                 }`}
               >
                 <Monitor className="w-3.5 h-3.5" />
-                <span>Desktop</span>
+                <span>{locale === 'bn' ? 'ডেস্কটপ' : 'Desktop'}</span>
               </button>
               <button
                 type="button"
+                aria-pressed={viewportMode === 'mobile'}
                 onClick={() => setViewportMode('mobile')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs ${
                   viewportMode === 'mobile'
@@ -736,14 +742,15 @@ export const LaunchSitePreviewPage: React.FC = () => {
                 }`}
               >
                 <Smartphone className="w-3.5 h-3.5" />
-                <span>Mobile</span>
+                <span>{locale === 'bn' ? 'মোবাইল' : 'Mobile'}</span>
               </button>
             </div>
           </div>
 
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[#0B0C0E] p-4 flex justify-center">
             <div
-              className={`rounded-lg border border-white/10 bg-[#14161B] text-[#F6F2E8] p-6 space-y-6 transition-all ${
+              ref={previewRef}
+              className={`@container min-w-0 rounded-lg border border-white/10 bg-[#14161B] text-[#F6F2E8] p-6 space-y-6 ${
                 viewportMode === 'mobile' ? 'w-[340px] max-w-full' : 'w-full'
               }`}
             >
@@ -776,17 +783,17 @@ export const LaunchSitePreviewPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className={`grid gap-4 ${viewportMode === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+              <div className={`grid gap-4 ${viewportMode === 'mobile' ? 'grid-cols-1' : 'grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-3'}`}>
                 {skus.map((sku) => (
                   <div key={sku.id} className="rounded-lg border border-white/10 bg-[#1B1E25] p-4 space-y-2">
                     <div className="h-20 rounded bg-white/5 flex items-center justify-center text-xs text-white/40">
-                      Sample Product Card
+                      {locale === 'bn' ? 'নমুনা পণ্য' : 'Sample product'}
                     </div>
                     <p className="text-sm font-medium">{sku.name}</p>
-                    <div className="flex items-center justify-between text-xs pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs pt-1">
                       <span className="font-tabular text-[#C6A66D]">{formatBDTMinor(sku.priceMinor, locale)}</span>
                       <span className="underline" style={{ color: accentHex }}>
-                        Order Inquiry
+                        {locale === 'bn' ? 'পণ্যের খোঁজ নিন' : 'Order inquiry'}
                       </span>
                     </div>
                   </div>

@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'motion/react';
 import React, { Suspense, useEffect, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Compass, Layers, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -15,6 +16,7 @@ const HeroOrbitalScene = React.lazy(() => import('../../components/motion/HeroOr
 
 export const HomePage: React.FC = () => {
   const { catalog, demoRates, locale, t, repo, isDemoMode } = useApp();
+  const reducedMotion = useReducedMotion();
   const { navigate } = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -58,11 +60,11 @@ export const HomePage: React.FC = () => {
   return (
     <PageTransition>
       {/* Hero Section: Atelier Grid + Lazy Three.js Orbital Scene + Unmodified Official MSIT-LOGO-001 */}
-      <section className="relative overflow-hidden border-b border-[var(--border-hairline)]">
+      <section className="atelier-hero relative overflow-hidden border-b border-[var(--border-hairline)]">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 atelier-grid opacity-40" />
         <div aria-hidden="true" className="absolute inset-0 opacity-30 lg:opacity-85 pointer-events-none">
           <Suspense fallback={<div className="absolute inset-0 bg-[var(--surface-canvas)]" />}>
-            <HeroOrbitalScene />
+            {!reducedMotion && <HeroOrbitalScene />}
           </Suspense>
         </div>
 
@@ -106,7 +108,7 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.4rem] font-semibold tracking-tight leading-[1.13] text-[var(--text-primary)]">
+              <h1 className="atelier-headline font-display font-semibold text-[var(--text-primary)]">
                 {heroTitle}
               </h1>
 

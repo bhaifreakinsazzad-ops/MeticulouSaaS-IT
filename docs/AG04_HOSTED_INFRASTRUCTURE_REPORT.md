@@ -1,5 +1,7 @@
 # AG04 Hosted Infrastructure Report — MeticulouSaaS IT
 
+> Historical AG-04 snapshot. Current hosting evidence and options are in `RELEASE_READINESS.md` and `R17_COMMERCIAL_DECISION_PACKAGE.md`. No transfer is authorized.
+
 **Work Order:** AG-04  
 **Directive:** Official CIO Master Execution Directive V8.0 — Sections 10 & 11  
 **Audit Target:** Supabase Cloud Staging & Vercel Commercial Hosting  

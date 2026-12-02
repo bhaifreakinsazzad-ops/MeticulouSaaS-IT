@@ -201,3 +201,40 @@
     transparent 100%
   );
 }
+
+.finder-panel {
+  background-image: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent-gold) 9%, transparent), transparent 55%);
+}
+.finder-choice {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.finder-choice::before {
+  content: '';
+  flex: none;
+  width: .65rem;
+  height: .65rem;
+  border: 1px solid var(--text-muted);
+  border-radius: 50%;
+}
+.finder-choice[aria-pressed="true"]::before {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  box-shadow: inset 0 0 0 2px var(--surface-elevated);
+}
+
+.atelier-hero {
+  background: radial-gradient(ellipse at 85% 32%, color-mix(in srgb, var(--accent-gold) 13%, transparent), transparent 48%),
+    linear-gradient(118deg, var(--surface-canvas) 40%, var(--surface-subtle));
+}
+.atelier-headline {
+  max-inline-size: 18ch;
+  font-size: clamp(2.45rem, 5vw, 4.65rem);
+  line-height: 1.07;
+  text-wrap: balance;
+}
+:lang(bn) .atelier-headline {
+  line-height: 1.3;
+  letter-spacing: normal;
+}

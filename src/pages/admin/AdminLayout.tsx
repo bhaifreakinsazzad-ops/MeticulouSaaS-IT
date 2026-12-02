@@ -17,10 +17,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
-import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
+import { LoadingView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
 
 export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, signInDemo, signOut, isDemoMode, locale, t } = useApp();
+  const { sessionLoading, session, signInDemo, signOut, isDemoMode, locale, t } = useApp();
   const { pathname, navigate } = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -37,6 +37,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
 
+  if (sessionLoading) return <LoadingView />;
+
   if (!session || session.role !== 'FOUNDER_ADMIN') {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 space-y-5">
@@ -50,6 +52,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         />
         <div className="flex flex-wrap gap-3">
+          {session && !isDemoMode && !session.mfa_verified && <AppLink to="/app/security" className="underline">{locale === 'bn' ? 'দুই ধাপে যাচাই করুন' : 'Verify with authenticator'}</AppLink>}
           {isDemoMode && (
             <button
               type="button"
@@ -72,17 +75,26 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }
 
+  if (!isDemoMode && !session.mfa_verified) {
+    return (
+      <div className="mx-auto max-w-xl py-12 px-4 space-y-4">
+        <h1 className="font-display text-2xl">{locale === 'bn' ? 'ফাউন্ডার পরিচয় যাচাই' : 'Founder verification'}</h1>
+        <AppLink to="/app/security" className="underline">{locale === 'bn' ? 'অথেন্টিকেটর দিয়ে যাচাই করুন' : 'Verify with authenticator'}</AppLink>
+      </div>
+    );
+  }
+
   const navItems = [
     { to: '/admin', label: t.admin.overview, icon: Layers, exact: true },
     { to: '/admin/payments', label: t.admin.payments, icon: CheckSquare },
-    { to: '/admin/orders', label: t.admin.orders, icon: FolderKanban },
+    { to: '/admin/orders', label: locale === 'bn' ? 'অর্ডার, কোট ও সহায়তা' : 'Orders, Quotes & Support', icon: FolderKanban },
     { to: '/admin/deliveries', label: t.admin.deliveries, icon: FileCheck2 },
     { to: '/admin/subscriptions', label: t.admin.subscriptions, icon: Repeat },
     { to: '/admin/customers', label: t.admin.customers, icon: Users },
     { to: '/admin/catalog', label: t.admin.catalog, icon: Layers },
     { to: '/admin/prices', label: t.admin.prices, icon: BadgeDollarSign },
     { to: '/admin/plans', label: t.admin.plans, icon: Repeat },
-    { to: '/admin/content', label: t.admin.content, icon: Sliders },
+    { to: '/admin/content', label: locale === 'bn' ? 'কনটেন্ট ও নীতিমালা' : 'Content & Policy', icon: Sliders },
     { to: '/admin/settings', label: t.admin.settings, icon: Settings },
     { to: '/admin/audit', label: t.admin.audit, icon: Activity },
   ];

@@ -301,6 +301,8 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   <button
                     key={rate.id}
                     type="button"
+                    data-testid={`service-rate-${rate.id}`}
+                    aria-pressed={isSelected}
                     onClick={() => {
                       setSelectedRateId(rate.id);
                       setRequestedQty(rate.quote_basis_qty || 1);
@@ -447,6 +449,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                     type="number"
                     min={1}
                     max={10000}
+                    data-testid="service-quantity"
                     aria-label={t.serviceDetail.quantityLabel}
                     value={requestedQty}
                     onChange={(e) => setRequestedQty(Math.max(1, Math.min(10000, Number(e.target.value) || 1)))}
@@ -525,7 +528,8 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               <div className="space-y-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={incompatibleBlocked}
+                  data-testid="service-add-to-cart"
+                  disabled={incompatibleBlocked || !selectedRate.active || selectedRate.price_minor === null}
                   onClick={handleAddToCart}
                   className="w-full rounded-lg bg-[var(--accent-primary)] px-4 py-3 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 transition-colors"
                 >
@@ -578,7 +582,8 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           </div>
           <button
             type="button"
-            disabled={incompatibleBlocked}
+            data-testid="service-add-to-cart-mobile"
+            disabled={incompatibleBlocked || !selectedRate.active || selectedRate.price_minor === null}
             onClick={handleAddToCart}
             className="rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-50"
           >

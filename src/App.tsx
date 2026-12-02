@@ -51,6 +51,7 @@ const LoginPage = React.lazy(() =>
 );
 
 // Lazy-loaded Customer Workspace Pages (Route code splitting)
+const AccountSecurityPage = React.lazy(() => import('./pages/app/AccountSecurityPage').then(m => ({ default: m.AccountSecurityPage })));
 const WorkspaceOverview = React.lazy(() =>
   import('./pages/app/WorkspaceOverview').then((m) => ({ default: m.WorkspaceOverview })),
 );
@@ -166,6 +167,14 @@ const RouteView: React.FC = () => {
   const { pathname } = useRouter();
   const clean = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
+  // A malformed bookmarked path should still render the localized 404.
+  let decodedSegment: string;
+  try {
+    decodedSegment = decodeURIComponent(clean.slice(clean.lastIndexOf('/') + 1));
+  } catch {
+    return <Suspense fallback={<LazyFallback />}><NotFoundPage /></Suspense>;
+  }
+
   if (clean === '/') return <HomePage />;
 
   if (clean.startsWith('/admin')) {
@@ -207,7 +216,7 @@ const RouteView: React.FC = () => {
       {clean === '/services' ? (
         <ServicesPage />
       ) : clean.startsWith('/services/') && !clean.slice('/services/'.length).includes('/') ? (
-        <ServiceDetailPage slug={decodeURIComponent(clean.slice('/services/'.length))} />
+        <ServiceDetailPage slug={decodedSegment} />
       ) : clean === '/solutions' ? (
         <SolutionsPage />
       ) : clean === '/plans' ? (
@@ -223,7 +232,7 @@ const RouteView: React.FC = () => {
       ) : clean === '/checkout' ? (
         <CheckoutPage />
       ) : clean.startsWith('/checkout/') && !clean.slice('/checkout/'.length).includes('/') ? (
-        <PaymentSubmissionPage orderId={decodeURIComponent(clean.slice('/checkout/'.length))} />
+        <PaymentSubmissionPage orderId={decodedSegment} />
       ) : clean === '/login' ? (
         <LoginPage mode="login" />
       ) : clean === '/register' ? (
@@ -234,6 +243,8 @@ const RouteView: React.FC = () => {
         <LoginPage mode="callback" />
       ) : clean === '/app' ? (
         <WorkspaceOverview />
+      ) : clean === '/app/security' ? (
+        <AccountSecurityPage />
       ) : clean === '/app/business' ? (
         <BusinessProfilePage />
       ) : clean === '/app/products' ? (
@@ -243,7 +254,7 @@ const RouteView: React.FC = () => {
       ) : clean === '/app/orders' ? (
         <CustomerOrdersPage />
       ) : clean.startsWith('/app/orders/') && !clean.slice('/app/orders/'.length).includes('/') ? (
-        <OrderDetailPage orderId={decodeURIComponent(clean.slice('/app/orders/'.length))} />
+        <OrderDetailPage orderId={decodedSegment} />
       ) : clean === '/app/subscriptions' ? (
         <SubscriptionsPage />
       ) : clean === '/app/billing' ? (

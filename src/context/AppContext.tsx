@@ -335,20 +335,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const client = getSupabaseClient();
     if (!client) return;
 
-    const { data } = client.auth.onAuthStateChange(async () => {
-      const sessRes = await repo.getSession();
-      const nextSess = sessRes.data ?? null;
-      setSession(nextSess);
-      reconcileCartForSession(nextSess);
-      const ratesRes = await repo.getApprovedRates();
-      if (ratesRes.data) {
-        setApprovedRates(ratesRes.data.rates);
-        setApprovedAddons(ratesRes.data.addons);
-        setApprovedPlans(ratesRes.data.plans);
-      }
+    let sequence = 0;
+    let timer: number | undefined;
+    const { data } = client.auth.onAuthStateChange((event) => {
+      // Initial state is loaded above. Finish the auth callback before calling the SDK again.
+      if (event === 'INITIAL_SESSION') return;
+      const current = ++sequence;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        const sessRes = await repo.getSession();
+        if (current !== sequence) return;
+        const nextSess = sessRes.data ?? null;
+        setSession(nextSess);
+        reconcileCartForSession(nextSess);
+        const ratesRes = await repo.getApprovedRates();
+        if (current === sequence && ratesRes.data) {
+          setApprovedRates(ratesRes.data.rates);
+          setApprovedAddons(ratesRes.data.addons);
+          setApprovedPlans(ratesRes.data.plans);
+        }
+      }, 0);
     });
 
     return () => {
+      ++sequence;
+      window.clearTimeout(timer);
       data.subscription.unsubscribe();
     };
   }, [repo, reconcileCartForSession]);
@@ -366,12 +377,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const key = session ? `${ACCOUNT_CART_PREFIX}${session.user_id}` : GUEST_CART_KEY;
     writeCartToStorage(key, cart);
 
+    const seq = ++calcSeqRef.current;
     if (cart.length === 0) {
       setCartCalc(null);
       return;
     }
 
-    const seq = ++calcSeqRef.current;
     (async () => {
       const res = await repo.calculatePreview(cart);
       if (calcSeqRef.current !== seq) return;

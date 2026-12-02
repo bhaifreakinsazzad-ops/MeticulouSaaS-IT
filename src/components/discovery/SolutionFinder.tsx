@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useResultMotion } from '../motion/useResultMotion';
 import { ArrowRight, Compass, Layers, PackageCheck, RotateCcw, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -26,6 +27,7 @@ export const SolutionFinder: React.FC = () => {
   const [engagementMode, setEngagementMode] = useState<FinderEngagementMode>('EITHER');
   const [complexity, setComplexity] = useState<FinderComplexity>('STANDARD');
 
+  const resultsRef = useResultMotion<HTMLDivElement>([objective, engagementMode, complexity].join('/'));
   const result = useMemo(
     () => recommendCanonicalSolutions(catalog, { objective, engagementMode, complexity }),
     [catalog, objective, engagementMode, complexity],
@@ -51,7 +53,7 @@ export const SolutionFinder: React.FC = () => {
   return (
     <section
       aria-label={locale === 'bn' ? 'ইন্টেলিজেন্ট সলিউশন ফাইন্ডার' : 'Intelligent Solution Finder'}
-      className="rounded-2xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-6"
+      className="finder-panel rounded-2xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
@@ -59,12 +61,12 @@ export const SolutionFinder: React.FC = () => {
             <Compass className="w-4 h-4" />
             <span>
               {locale === 'bn'
-                ? 'নির্ধারিত গাইডেড ডিসকভারি (নিয়ম-ভিত্তিক)'
-                : 'Deterministic Guided Discovery'}
+                ? 'সলিউশন ফাইন্ডার'
+                : 'Solution Finder'}
             </span>
           </div>
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-            {locale === 'bn' ? 'আপনার প্রয়োজন অনুযায়ী সঠিক সেবা খুঁজুন' : 'Find the Right Canonical Solution'}
+            {locale === 'bn' ? 'আপনার প্রয়োজন অনুযায়ী সঠিক সেবা খুঁজুন' : 'What would you like to build?'}
           </h2>
         </div>
         <button
@@ -90,7 +92,7 @@ export const SolutionFinder: React.FC = () => {
                   type="button"
                   aria-pressed={objective === obj.id}
                   onClick={() => setObjective(obj.id)}
-                  className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                  className={`finder-choice rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
                     objective === obj.id
                       ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
                       : 'border-[var(--border-hairline)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:border-[#C6A66D]/50'
@@ -136,10 +138,10 @@ export const SolutionFinder: React.FC = () => {
           </div>
         </div>
 
-        <div className="lg:col-span-7 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-5 space-y-4">
+        <div ref={resultsRef} className="lg:col-span-7 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-5 space-y-4">
           <div className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
             <Sparkles className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" />
-            <p>{locale === 'bn' ? result.rationale_bn : result.rationale_en}</p>
+            <p role="status">{locale === 'bn' ? result.rationale_bn : result.rationale_en}</p>
           </div>
 
           <div className="space-y-2.5">
@@ -251,7 +253,7 @@ export const SolutionFinder: React.FC = () => {
             <AppLink
               to={quoteHref}
               data-testid="solution-finder-quote-cta"
-              className="font-semibold text-[#C6A66D] hover:underline whitespace-nowrap"
+              className="font-semibold text-[var(--accent-gold)] hover:underline whitespace-nowrap"
             >
               {locale === 'bn' ? 'কোটেশন অনুরোধ →' : 'Request Scoped Quote →'}
             </AppLink>

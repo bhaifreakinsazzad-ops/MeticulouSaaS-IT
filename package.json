@@ -15,7 +15,9 @@
     "test:e2e:integration": "npx tsx scripts/e2e-integration.ts",
     "test:db:concurrency": "npx tsx scripts/db-concurrency-test.ts",
     "test:edge": "npx tsx scripts/edge-runtime-test.ts",
+    "test:recovery": "npx tsx scripts/recovery-rehearsal.ts",
     "verify:assets": "npx tsx scripts/verify-assets.ts",
+    "generate:worksheet": "npx tsx scripts/generate-commercial-worksheet.ts",
     "import:catalog": "npx tsx scripts/import-catalog.ts"
   },
   "dependencies": {

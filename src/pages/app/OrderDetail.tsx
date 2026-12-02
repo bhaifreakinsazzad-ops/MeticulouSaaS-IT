@@ -35,6 +35,11 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
   const [feedbackText, setFeedbackText] = useState('');
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const [downloadReady, setDownloadReady] = useState<{
+    deliveryId: string;
+    url: string;
+    fileName: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmApproveDeliveryId, setConfirmApproveDeliveryId] = useState<string | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
@@ -61,12 +66,14 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   const handleDownload = async (deliveryId: string) => {
     if (!order) return;
     setErrorMsg(null);
+    setDownloadReady(null);
     const res = await repo.requestDownloadUrl(order.id, deliveryId);
     if (res.error || !res.data) {
       setErrorMsg(res.error?.message ?? 'Download unavailable.');
       return;
     }
     if (res.data.isSampleOnly) {
+      setDownloadReady({ deliveryId, url: res.data.url, fileName: res.data.fileName });
       setDownloadNote(
         locale === 'bn'
           ? `নমুনা ডাউনলোড প্রস্তুত: ${res.data.fileName} (${res.data.url})`
@@ -74,17 +81,11 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       );
       return;
     }
-    const anchor = document.createElement('a');
-    anchor.href = res.data.url;
-    anchor.download = res.data.fileName;
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
+    setDownloadReady({ deliveryId, url: res.data.url, fileName: res.data.fileName });
     setDownloadNote(
       locale === 'bn'
-        ? `সাইনড ডাউনলোড শুরু হয়েছে: ${res.data.fileName}`
-        : `Signed download started: ${res.data.fileName}`,
+        ? `সাইনড ডাউনলোড প্রস্তুত: ${res.data.fileName}`
+        : `Signed download ready: ${res.data.fileName}`,
     );
   };
 
@@ -279,9 +280,21 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               {t.workspace.files} ({order.deliveries.filter((d) => d.published).length})
             </h2>
             {downloadNote && (
-              <p className="text-xs font-tabular font-medium" style={{ color: 'var(--semantic-emerald)' }}>
-                {downloadNote}
-              </p>
+              <div className="flex flex-wrap items-center gap-3 text-xs font-tabular font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+                <span>{downloadNote}</span>
+                {downloadReady && (
+                  <a
+                    data-testid={`delivery-signed-download-${downloadReady.deliveryId}`}
+                    href={downloadReady.url}
+                    download={downloadReady.fileName}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2"
+                  >
+                    {locale === 'bn' ? 'নিরাপদ লিংক খুলুন' : 'Open secure link'}
+                  </a>
+                )}
+              </div>
             )}
             {order.deliveries.filter((d) => d.published).length === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">
@@ -294,6 +307,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   .map((del) => (
                     <div
                       key={del.id}
+                      data-testid={`customer-delivery-${del.id}`}
                       className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -306,6 +320,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         </div>
                         <button
                           type="button"
+                          data-testid={`download-delivery-${del.id}`}
                           onClick={() => handleDownload(del.id)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] whitespace-nowrap shrink-0"
                         >
@@ -332,6 +347,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
                           <input
                             type="text"
+                            data-testid={`delivery-feedback-${del.id}`}
                             value={feedbackText}
                             onChange={(e) => setFeedbackText(e.target.value)}
                             placeholder={
@@ -344,6 +360,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
+                              data-testid={`approve-delivery-${del.id}`}
                               onClick={() => setConfirmApproveDeliveryId(del.id)}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white"
                             >
@@ -352,6 +369,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                             </button>
                             <button
                               type="button"
+                              data-testid={`revise-delivery-${del.id}`}
                               onClick={() => handleFeedback(del.id, 'REVISION_REQUESTED')}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
                             >

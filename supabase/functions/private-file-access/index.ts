@@ -300,6 +300,37 @@ Deno.serve(async (req: Request) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
+    const { data: validated } = await serviceClient
+      .from('validated_qr_assets')
+      .select('method_id, mime_type, sha256_hex, size_bytes')
+      .eq('object_key', objectKey)
+      .maybeSingle();
+    if (
+      !validated ||
+      validated.method_id !== body.method_id ||
+      validated.mime_type !== 'image/png' ||
+      !/\.png$/i.test(objectKey)
+    ) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND: Validated payment QR is unavailable.' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { data: qrBlob, error: qrError } = await serviceClient.storage.from('msit-private').download(objectKey);
+    if (qrError || !qrBlob || qrBlob.size !== Number(validated.size_bytes)) {
+      return new Response(JSON.stringify({ error: 'CONFLICT: Payment QR changed after validation.' }), {
+        status: 409,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const digest = await crypto.subtle.digest('SHA-256', await qrBlob.arrayBuffer());
+    const actualHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (actualHash !== validated.sha256_hex) {
+      return new Response(JSON.stringify({ error: 'CONFLICT: Payment QR changed after validation.' }), {
+        status: 409,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     entityType = 'PAYMENT_QR';
     entityId = `${body.method_id}:${order.id}`;
     auditSummary = `Issued 120s signed payment QR URL for method ${body.method_id}`;

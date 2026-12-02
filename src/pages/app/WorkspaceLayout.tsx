@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  ShieldCheck,
   Briefcase,
   CreditCard,
   FileText,
@@ -15,10 +16,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppLink, useRouter } from '../../router';
-import { ErrorView } from '../../components/ui/StateViews';
+import { LoadingView, ErrorView } from '../../components/ui/StateViews';
 
 export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, signOut, t, locale, unreadNotifications } = useApp();
+  const { sessionLoading, session, signOut, t, locale, unreadNotifications } = useApp();
   const { pathname, navigate } = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -35,6 +36,8 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
 
+  if (sessionLoading) return <LoadingView />;
+
   if (!session) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 space-y-4">
@@ -44,7 +47,7 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
           message={
             locale === 'bn'
               ? 'গ্রাহক ওয়ার্কস্পেস দেখতে অনুগ্রহ করে সাইন ইন করুন।'
-              : 'Sign in with a demo customer account to access the Customer Workspace.'
+              : 'Sign in to see your projects, orders and files.'
           }
         />
         <AppLink
@@ -66,6 +69,7 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
     { to: '/app/business', label: t.workspace.business, icon: Briefcase },
     { to: '/app/products', label: t.workspace.products, icon: Package },
     { to: '/app/assets', label: t.workspace.assets, icon: FolderArchive },
+    { to: '/app/security', label: locale === 'bn' ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account security', icon: ShieldCheck },
     { to: '/app/support', label: t.workspace.support, icon: LifeBuoy },
     {
       to: '/app/notifications',

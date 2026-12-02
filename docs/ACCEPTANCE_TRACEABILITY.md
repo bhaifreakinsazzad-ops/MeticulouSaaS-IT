@@ -67,3 +67,18 @@
 ## 4. AG-04 Release Gate Alignment (`AG4-G01` to `AG4-G34`)
 
 All 34 AG-04 technical and operational gates are formally audited in `docs/AG04_ACCEPTANCE_MATRIX.md`. The traceability lineage ensures zero orphaned findings, zero lost security guarantees, and strict forward-only database migration integrity.
+
+---
+
+## 5. R17 acceptance extension
+
+| Gate | Evidence | Status before final CI |
+|---|---|---|
+| R17-UI-01 | Visible browser controls mutate disposable Supabase across order/payment/delivery/quote/support/subscription/refund paths | IMPLEMENTED / CI PENDING |
+| R17-AUTH-01 | Customer admin denial; founder fresh AAL1 denial; TOTP invalid/expired/current and AAL2 elevation | IMPLEMENTED / CI PENDING |
+| R17-QR-01 | PNG-only bounded decompression, digest registry, malformed/disguised payload rejection and replacement denial | UNIT_VERIFIED / CI PENDING |
+| R17-REC-01 | Loopback-locked AES-256-GCM public-schema + private-object delete/restore/hash rehearsal | IMPLEMENTED / CI PENDING |
+| R17-STG-01 | Protected hosted staging with separate/disposable backend | BLOCKED — FOUNDER HOST/COST DECISION |
+| R17-UAT-01 | Actual 20-step founder acceptance | NOT RUN — PROTECTED STAGING REQUIRED |
+| R17-COM-01 | 145-row approval worksheet, receiver/subscription decisions and unpublished policy draft | PREPARED / FOUNDER APPROVAL PENDING |
+| R17-REL-01 | Merge, production promotion and commercial activation | BLOCKED — HOLD |
