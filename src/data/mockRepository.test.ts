@@ -380,7 +380,8 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
 
   await repo.demoSignIn('FOUNDER_ADMIN');
   const del2 = await repo.adminPublishDelivery(subOrder.data!.id, 'v1.1', null, 'hosting-credentials-v2.pdf', 'Adjusted TTL');
-  assert.equal(del1b.data!.superseded, true);
+  const revisedDeliveryOrder = await repo.getOrder(subOrder.data!.id);
+  assert.equal(revisedDeliveryOrder.data!.order.deliveries.find((delivery) => delivery.id === del1b.data!.id)?.superseded, true);
   await repo.demoSignIn('CUSTOMER');
   const rev2Blocked = await repo.submitDeliveryFeedback(subOrder.data!.id, del2.data!.id, 'REVISION_REQUESTED', 'Another change.');
   assert.equal(rev2Blocked.error?.code, 'CONFLICT');
