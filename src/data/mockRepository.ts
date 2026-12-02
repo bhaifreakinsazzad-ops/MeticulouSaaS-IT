@@ -1950,7 +1950,11 @@ export class MockRepository implements IRepository {
 
     // Supersede any previously pending delivery versions
     for (const existing of order.deliveries) {
-      if (existing.published && existing.customer_status === 'PENDING_REVIEW' && !existing.superseded) {
+      if (
+        existing.published
+        && ['PENDING_REVIEW', 'REVISION_REQUESTED'].includes(existing.customer_status)
+        && !existing.superseded
+      ) {
         existing.superseded = true;
       }
     }

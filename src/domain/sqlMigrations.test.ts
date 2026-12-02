@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0015 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0016 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -26,7 +26,15 @@ test('All forward-only SQL migrations 0001 through 0015 exist in monotonic seque
     '0013_uni02_trusted_qr_and_occ.sql',
     '0014_uni03_strict_qr_and_occ.sql',
     '0015_uni04_trusted_qr_validation.sql',
+    '0016_delivery_revision_supersession.sql',
   ]);
+});
+
+test('Migration 0016 supersedes both pending and revision-requested delivery versions', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0016_delivery_revision_supersession.sql'), 'utf8');
+  assert.ok(sql.includes("customer_status IN ('PENDING_REVIEW', 'REVISION_REQUESTED')"));
+  assert.ok(sql.includes('BEFORE INSERT ON public.delivery_versions'));
+  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.msit_supersede_prior_delivery_versions() FROM PUBLIC, anon, authenticated;'));
 });
 
 test('Migration 0015 and validate-payment-qr Edge Function enforce trusted backend QR asset registration', () => {
