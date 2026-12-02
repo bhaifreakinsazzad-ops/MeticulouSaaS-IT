@@ -1209,13 +1209,15 @@ async function runModeC(): Promise<void> {
       'Customer visible v1 delivery',
     );
     browserClick(`[data-testid="download-delivery-${uiDeliveryV1!.id}"]`);
-    await waitFor(
-      () => evalJson<boolean>('return document.body.innerText.includes("Signed download") || document.body.innerText.includes("সাইনড ডাউনলোড");')
-        ? true
-        : null,
-      10000,
-      'Customer signed delivery access',
-    );
+    const deliverySignedUrl = await waitFor(() => {
+      const href = evalJson<string | null>(`
+        return document.querySelector(${JSON.stringify(`[data-testid="delivery-signed-download-${uiDeliveryV1!.id}"]`)})?.href ?? null;
+      `);
+      return href || null;
+    }, 10000, 'Customer signed delivery access');
+    const deliveryDownload = await fetch(toHostReachableUrl(deliverySignedUrl));
+    assert.equal(deliveryDownload.status, 200, 'Customer signed delivery URL must download successfully');
+    assert.deepEqual(Buffer.from(await deliveryDownload.arrayBuffer()), TINY_PNG, 'Signed delivery bytes must match the published file');
     browserFill(`[data-testid="delivery-feedback-${uiDeliveryV1!.id}"]`, 'Visible revision request');
     browserClick(`[data-testid="revise-delivery-${uiDeliveryV1!.id}"]`);
     await waitFor(
