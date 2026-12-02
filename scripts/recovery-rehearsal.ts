@@ -131,7 +131,7 @@ try {
   run('psql', [
     '--dbname', dbUrl,
     '--set', 'ON_ERROR_STOP=1',
-    '--command', 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;',
+    '--command', 'DROP SCHEMA public CASCADE;',
   ]);
   writeFileSync(decryptedDumpPath, decrypt(readFileSync(encryptedDumpPath)), { mode: 0o600 });
   assert.equal(sha256(readFileSync(decryptedDumpPath)), dumpHash, 'Decrypted database dump hash mismatch.');
