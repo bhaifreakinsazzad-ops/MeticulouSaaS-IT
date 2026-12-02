@@ -1323,8 +1323,10 @@ async function runModeC(): Promise<void> {
       .order('published_at_utc');
     assert.equal(uiVersionsErr, null, `Could not verify visible delivery versions: ${uiVersionsErr?.message}`);
     assert.equal(uiVersions?.length, 2);
-    assert.equal(uiVersions![0].superseded, true);
-    assert.equal(uiVersions![1].customer_status, 'APPROVED');
+    const verifiedV1 = uiVersions!.find((version) => version.version_label === 'ui-v1.0');
+    const verifiedV2 = uiVersions!.find((version) => version.version_label === 'ui-v2.0');
+    assert.equal(verifiedV1?.superseded, true);
+    assert.equal(verifiedV2?.customer_status, 'APPROVED');
 
     // Customer support creation, founder reply, quote offer, and customer acceptance remain fully UI initiated.
     const supportSubject = `Visible support ${runId}`;
