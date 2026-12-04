@@ -13,6 +13,11 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
   const params = new URLSearchParams(search);
   const rawRedirect = params.get('redirect');
   const isRecovery = params.get('type') === 'recovery';
+  // Preserve a validated customer destination when switching auth forms.
+  // Final navigation still validates against the authenticated role.
+  const customerReturnQuery = rawRedirect
+    ? `?redirect=${encodeURIComponent(sanitizeRedirectPath(rawRedirect, 'CUSTOMER'))}`
+    : '';
 
   const capabilities = repo.getAuthCapabilities();
 
@@ -394,10 +399,10 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
 
               <div className="pt-3 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                 <div className="flex flex-wrap gap-3">
-                  <AppLink to="/login" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
+                  <AppLink to={`/login${customerReturnQuery}`} className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
                     {t.nav.signIn}
                   </AppLink>
-                  <AppLink to="/register" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
+                  <AppLink to={`/register${customerReturnQuery}`} className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
                     {locale === 'bn' ? 'নিবন্ধন' : 'Register'}
                   </AppLink>
                   <AppLink to="/reset" className="hover:text-[var(--text-primary)] hover:underline whitespace-nowrap">
