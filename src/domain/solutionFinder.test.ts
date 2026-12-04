@@ -111,3 +111,14 @@ test('documentation objective recommends canonical D services before strategy fa
   assert.deepEqual(res.services.map(s => s.id), ['D01', 'D02', 'D03']);
   assert.ok(res.services.every(s => s.department_id === 'D'));
 });
+
+
+test('checkout and auth forms expose a customer return path without removing authentication', () => {
+  const checkout = fs.readFileSync(path.resolve('src/pages/commerce/CheckoutPage.tsx'), 'utf8');
+  const auth = fs.readFileSync(path.resolve('src/pages/commerce/AuthPages.tsx'), 'utf8');
+  assert.ok(checkout.includes('if (!session)'));
+  assert.ok(checkout.includes('/register?redirect=%2Fcheckout'));
+  assert.ok(auth.includes("sanitizeRedirectPath(rawRedirect, 'CUSTOMER')"));
+  assert.ok(auth.includes('/register${customerReturnQuery}'));
+  assert.ok(auth.includes('/login${customerReturnQuery}'));
+});
