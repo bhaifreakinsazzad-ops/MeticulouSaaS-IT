@@ -552,22 +552,26 @@ export function deriveWorkspaceOnboarding(
 
   // Per-engagement readiness summaries (strictly per-order/quote/subscription — never poisoned by another order)
   const engagements: EngagementReadinessItem[] = [];
-  for (const ord of activeOrders.slice(0, 6)) {
+  for (const ord of activeOrders) {
     const ordScope = classifySingleScope(
       ord.lines.map((l) => l.rate_id),
       [ord.brief_summary, ...ord.lines.map((l) => l.name_en)],
     );
-    const ordNeedsMaterials =
-      ord.state !== 'COMPLETED' &&
-      ((ordScope.requiresProductCatalog && (productsCount === 0 || assetsCount === 0)) ||
-        (ordScope.requiresBrandAssets && assetsCount === 0 && productsCount === 0));
+    const persisted = ord.requirements;
+    const pendingRequirements = persisted?.filter(req => req.required && req.status !== 'APPROVED' && req.status !== 'COMPLETED' && req.status !== 'NOT_REQUIRED') ?? [];
+    const ordNeedsMaterials = ord.state !== 'COMPLETED' && (
+      persisted !== undefined
+        ? persisted.length === 0 || pendingRequirements.length > 0
+        : ((ordScope.requiresProductCatalog && (productsCount === 0 || assetsCount === 0)) ||
+          (ordScope.requiresBrandAssets && assetsCount === 0 && productsCount === 0))
+    );
     const paymentVerified =
       ord.state === 'CONFIRMED' ||
       ord.state === 'IN_PROGRESS' ||
       ord.state === 'CLIENT_REVIEW' ||
       ord.state === 'REVISION_REQUESTED' ||
       ord.state === 'COMPLETED';
-    const ordReady = profileDone && paymentVerified && !ordNeedsMaterials && !hasCriticalLoadFailure;
+    const ordReady = profileDone && paymentVerified && ord.balance_due_minor <= 0 && !ordNeedsMaterials && !hasCriticalLoadFailure;
 
     const status: OnboardingStepStatus =
       ord.state === 'COMPLETED'
@@ -607,6 +611,11 @@ export function deriveWorkspaceOnboarding(
     } else if (ord.state === 'COMPLETED') {
       nextEn = 'Delivered & accepted';
       nextBn = 'সম্পন্ন ও অনুমোদিত';
+    } else if (ordNeedsMaterials && persisted !== undefined) {
+      nextEn = pendingRequirements.some(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED') && pendingRequirements.every(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED')
+        ? 'Awaiting requirements review' : 'Complete this project’s requirements';
+      nextBn = nextEn === 'Awaiting requirements review' ? 'তথ্য পর্যালোচনার অপেক্ষায়' : 'এই প্রজেক্টের প্রয়োজনীয় তথ্য পূরণ করুন';
+      targetRoute = `/app/orders/${ord.id}`;
     } else if (ordNeedsMaterials) {
       nextEn = ordScope.requiresProductCatalog && productsCount === 0 ? 'Add starter SKUs' : 'Upload brand assets';
       nextBn = ordScope.requiresProductCatalog && productsCount === 0 ? 'পণ্য তালিকা যুক্ত করুন' : 'ব্র্যান্ড অ্যাসেট আপলোড করুন';
@@ -893,7 +902,8 @@ export function deriveWorkspaceOnboarding(
       paymentReviewOrder ||
       underfundedSub ||
       pendingRenewalSub?.pending_renewal_order_id ||
-      materialsStatus === 'ACTION_REQUIRED',
+      materialsStatus === 'ACTION_REQUIRED' ||
+      activeOrders.some(ord => ord.state !== 'COMPLETED' && ord.requirements !== undefined && !engagements.find(e => e.id === ord.id && e.kind === 'ORDER')?.ready_for_execution),
   );
 
   return {
@@ -905,7 +915,8 @@ export function deriveWorkspaceOnboarding(
       !hasCriticalLoadFailure &&
       profileDone &&
       !hasBlockingWork &&
-      Boolean(activeExecutionOrder || completedOrder),
+      Boolean(activeExecutionOrder || completedOrder) &&
+      (activeOrders.every(ord => ord.state === 'COMPLETED' || engagements.some(e => e.id === ord.id && e.kind === 'ORDER' && e.ready_for_execution))),
   };
 }
 
