@@ -94,3 +94,20 @@ test('QuoteNewPage preserves guest briefNotes, scopeTrack, and scopeFocus across
   assert.ok(quoteSrc.includes('GUEST_DRAFT_TTL_MS'));
   assert.ok(quoteSrc.includes('data-testid="quote-brief-form"'));
 });
+
+
+test('growth objective recommends canonical G services before strategy fallbacks', () => {
+  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'GROWTH_MARKETING', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+  });
+  assert.deepEqual(res.services.map(s => s.id), ['G01', 'G02', 'G03']);
+  assert.ok(res.services.every(s => s.department_id === 'G'));
+});
+
+test('documentation objective recommends canonical D services before strategy fallbacks', () => {
+  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'DOCS_PITCH', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+  });
+  assert.deepEqual(res.services.map(s => s.id), ['D01', 'D02', 'D03']);
+  assert.ok(res.services.every(s => s.department_id === 'D'));
+});
