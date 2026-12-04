@@ -10,6 +10,7 @@ import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { WorkspaceLayout } from './WorkspaceLayout';
+import { OrderRequirements } from './OrderRequirements';
 
 const MILESTONE_ORDER: Array<{ key: OrderState; num: string; en: string; bn: string }> = [
   { key: 'AWAITING_PAYMENT', num: '01', en: 'Submitted', bn: 'অর্ডার জমা' },
@@ -69,6 +70,11 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   }, [repo, orderId, session]);
 
   useEffect(() => {
+    ++seqRef.current;
+    setFeedbackText('');
+    setDownloadReady(null);
+    setDownloadNote(null);
+    setConfirmApproveDeliveryId(null);
     setOrder(null);
     setPayments([]);
     setReceipts([]);
@@ -294,6 +300,8 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               </div>
             )}
           </div>
+
+          <OrderRequirements key={`${session?.user_id}:${order.id}`} order={order} onSaved={loadOrder} />
 
           {/* Deliveries & Review Actions */}
           <section className="atelier-card rounded-xl p-6 space-y-4">
