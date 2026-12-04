@@ -721,7 +721,13 @@ async function runModeC(): Promise<void> {
       }
       throw new Error(`${err instanceof Error ? err.message : String(err)}\nDiagnostics: ${JSON.stringify(diag)}`);
     }
-    assert.ok(finderQuotePath.href && finderQuotePath.href.startsWith('/quotes/new?objective='), `Unexpected finder quote href: ${finderQuotePath.href}`);
+    assert.ok(finderQuotePath.href, 'Missing finder quote href');
+    const finderQuoteUrl = new URL(finderQuotePath.href, BASE_URL);
+    assert.equal(finderQuoteUrl.pathname, '/quotes/new');
+    assert.equal(finderQuoteUrl.origin, new URL(BASE_URL).origin);
+    assert.equal(finderQuoteUrl.searchParams.get('objective'), 'LAUNCH_PRESENCE');
+    assert.equal(finderQuoteUrl.searchParams.get('mode'), 'EITHER');
+    assert.equal(finderQuoteUrl.searchParams.get('complexity'), 'STANDARD');
     evalJson(`
       const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
       link.click();
