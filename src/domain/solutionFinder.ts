@@ -160,21 +160,25 @@ export function recommendCanonicalSolutions(
   const serviceIds = new Set(services.map((s) => s.id));
 
   const visibleIds = new Set(visibleServices.map((s) => s.id));
+  const archivedServiceIds = new Set(
+    catalog.services.filter((s) => s.publication === 'ARCHIVED').map((s) => s.id),
+  );
+  const rateParentById = new Map(catalog.core_rate_options.map((r) => [r.id, r.parent_id]));
   const solutions =
     input.engagementMode === 'MANAGED'
       ? []
       : catalog.solutions
-          .filter((sol) =>
-            sol.component_rate_ids.some((rid) =>
-              services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)) &&
-              visibleIds.has(rid.split('-')[0] || rid) || true,
-            ),
-          )
-          .filter((sol) =>
-            sol.component_rate_ids.some((rid) =>
-              services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
-            ),
-          )
+          .filter((sol) => {
+            const referencesArchived = sol.component_rate_ids.some((rid) => {
+              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
+              return archivedServiceIds.has(parentId);
+            });
+            if (referencesArchived) return false;
+            return sol.component_rate_ids.some((rid) => {
+              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
+              return visibleIds.has(parentId) && services.some((svc) => svc.id === parentId);
+            });
+          })
           .slice(0, 2);
 
   const addons = catalog.addons

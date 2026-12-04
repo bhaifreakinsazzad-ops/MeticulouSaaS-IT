@@ -168,7 +168,7 @@ export const Footer: React.FC = () => {
       </div>
 
       <div className="border-t border-[var(--border-hairline)]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-4 pb-16 sm:pb-4 lg:pr-48 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
           <span>
             © {new Date().getFullYear()} {t.brandName}. {t.marketStrategy}
           </span>

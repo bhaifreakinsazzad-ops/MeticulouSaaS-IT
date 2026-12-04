@@ -21,6 +21,7 @@ import type {
   ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
+  EngagementRequirementRecord,
   ErrorCode,
   ManagedPlanDTO,
   NotificationRecord,
@@ -34,8 +35,11 @@ import type {
   RateOptionDTO,
   ReceiptRecord,
   ResultEnvelope,
+  ReviewEngagementRequirementInput,
   ServiceFamilyDTO,
   SolutionDTO,
+  StructuredCommercialContext,
+  SubmitEngagementRequirementInput,
   SubscriptionRecord,
   SupportThreadRecord,
   UserSession,
@@ -681,13 +685,14 @@ export class RealRepository implements IRepository {
     return ok((Array.isArray(data) ? data : []) as OrderPaymentInstructionDTO[]);
   }
 
-  async requestQuote(items: CartItemInput[], briefNotes: string) {
+  async requestQuote(items: CartItemInput[], briefNotes: string, commercialContext?: StructuredCommercialContext) {
     if (!isOnline()) return fail<QuoteRecord>('OFFLINE', 'Quote request disabled offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<QuoteRecord>();
     const { data, error } = await client.rpc('rpc_request_quote', {
       p_items: items,
       p_brief_notes: briefNotes.trim(),
+      p_commercial_context: commercialContext ?? {},
     });
     if (error || !data) return mapSupabaseError<QuoteRecord>(error, 'Failed to submit quote.');
     return ok(data as QuoteRecord);
@@ -730,6 +735,7 @@ export class RealRepository implements IRepository {
       p_policy_accepted: input.policy_accepted,
       p_policy_version: input.policy_version,
       p_idempotency_key: input.idempotency_key ?? `ord-${Date.now().toString(36)}`,
+      p_commercial_context: input.commercial_context ?? {},
     });
     if (error || !data) return mapSupabaseError<OrderRecord>(error, 'Order creation failed.');
     return ok(data as OrderRecord);
@@ -776,7 +782,7 @@ export class RealRepository implements IRepository {
     if (!client) return failNotConfigured<OrderRecord[]>();
     const { data, error } = await client
       .from('orders')
-      .select('*, events:order_events(*), deliveries:delivery_versions(*)')
+      .select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)')
       .order('created_at_utc', { ascending: false });
     if (error) return mapSupabaseError<OrderRecord[]>(error, 'Failed to list orders.');
     return ok((data ?? []) as OrderRecord[]);
@@ -786,7 +792,11 @@ export class RealRepository implements IRepository {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ order: OrderRecord; payments: PaymentSubmissionRecord[]; receipts: ReceiptRecord[] }>();
     const [ordRes, payRes, rcptRes] = await Promise.all([
-      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*)').eq('id', orderId).single(),
+      client
+        .from('orders')
+        .select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)')
+        .eq('id', orderId)
+        .single(),
       client.from('payment_submissions').select('*').eq('order_id', orderId).order('submitted_at_utc', { ascending: false }),
       client.from('receipts').select('*').eq('order_id', orderId).order('issued_at_utc', { ascending: false }),
     ]);
@@ -798,6 +808,20 @@ export class RealRepository implements IRepository {
       payments: (payRes.data ?? []) as PaymentSubmissionRecord[],
       receipts: (rcptRes.data ?? []) as ReceiptRecord[],
     });
+  }
+
+  async submitEngagementRequirement(input: SubmitEngagementRequirementInput) {
+    if (!isOnline()) return fail<EngagementRequirementRecord>('OFFLINE', 'Requirement submission disabled offline.');
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<EngagementRequirementRecord>();
+    const { data, error } = await client.rpc('rpc_submit_engagement_requirement', {
+      p_requirement_id: input.requirement_id,
+      p_submission_note: input.submission_note.trim(),
+      p_linked_asset_id: input.linked_asset_id ?? null,
+      p_linked_product_ids: input.linked_product_ids ?? [],
+    });
+    if (error || !data) return mapSupabaseError<EngagementRequirementRecord>(error, 'Failed to submit onboarding requirement.');
+    return ok(data as EngagementRequirementRecord);
   }
 
   async submitDeliveryFeedback(orderId: string, deliveryId: string, decision: 'APPROVED' | 'REVISION_REQUESTED', feedback: string) {
@@ -956,7 +980,7 @@ export class RealRepository implements IRepository {
       return fail('FORBIDDEN', 'Founder admin privileges required.');
     }
     const [ordRes, payRes, rcptRes, qtRes, subRes, bizRes, audRes, supRes, ledgerRes] = await Promise.all([
-      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*)').order('created_at_utc', { ascending: false }),
+      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)').order('created_at_utc', { ascending: false }),
       client.from('payment_submissions').select('*').order('submitted_at_utc', { ascending: false }),
       client.from('receipts').select('*').order('issued_at_utc', { ascending: false }),
       client.from('quotes').select('*').order('created_at_utc', { ascending: false }),
@@ -1381,6 +1405,18 @@ export class RealRepository implements IRepository {
     });
     if (error || !data) return mapSupabaseError<QuoteRecord>(error, 'Failed to offer quote.');
     return ok(data as QuoteRecord);
+  }
+
+  async adminReviewEngagementRequirement(input: ReviewEngagementRequirementInput) {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<EngagementRequirementRecord>();
+    const { data, error } = await client.rpc('rpc_admin_review_engagement_requirement', {
+      p_requirement_id: input.requirement_id,
+      p_decision: input.decision,
+      p_review_note: (input.review_note ?? '').trim(),
+    });
+    if (error || !data) return mapSupabaseError<EngagementRequirementRecord>(error, 'Failed to review engagement requirement.');
+    return ok(data as EngagementRequirementRecord);
   }
 
   // Deprecated demo wrappers stay permanently disabled in production mode

@@ -107,6 +107,15 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
       universal_policy_summary_bn: 'bn',
       public_contact_enabled: false,
     }),
+    realRepository.submitEngagementRequirement({
+      requirement_id: 'req-1',
+      submission_note: 'Submitting onboarding input without backend',
+    }),
+    realRepository.adminReviewEngagementRequirement({
+      requirement_id: 'req-1',
+      decision: 'APPROVED',
+      review_note: 'Approving without backend',
+    }),
   ]);
 
   for (const res of checks) {

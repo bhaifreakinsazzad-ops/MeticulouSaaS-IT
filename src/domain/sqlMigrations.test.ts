@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0018 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0019 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -29,7 +29,28 @@ test('All forward-only SQL migrations 0001 through 0018 exist in monotonic seque
     '0016_delivery_revision_supersession.sql',
     '0017_public_contact_settings.sql',
     '0018_public_contact_security_boundary.sql',
+    '0019_engagement_requirements_and_structured_context.sql',
   ]);
+});
+
+test('Migration 0019 persists engagement onboarding requirements, structured commercial context, and cross-tenant isolation RPCs', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0019_engagement_requirements_and_structured_context.sql'), 'utf8');
+  const requiredTokens = [
+    'ADD COLUMN IF NOT EXISTS commercial_context jsonb',
+    'CREATE TABLE IF NOT EXISTS public.engagement_requirements',
+    'ENABLE ROW LEVEL SECURITY',
+    'CREATE POLICY engagement_requirements_owner_or_founder_read ON public.engagement_requirements',
+    'CREATE OR REPLACE FUNCTION public.msit_provision_order_requirements',
+    'CREATE TRIGGER trg_msit_provision_order_requirements',
+    'CREATE OR REPLACE FUNCTION public.rpc_submit_engagement_requirement',
+    'CREATE OR REPLACE FUNCTION public.rpc_admin_review_engagement_requirement',
+    'msit_is_founder_aal2()',
+    'REVOKE ALL ON FUNCTION public.rpc_submit_engagement_requirement',
+    'REVOKE ALL ON FUNCTION public.rpc_admin_review_engagement_requirement',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL definition in 0019: ${token}`);
+  }
 });
 
 test('Migration 0018 seals direct public.content_settings reads via published_content_settings projection and adds rpc_admin_get_content', () => {

@@ -311,6 +311,81 @@ export interface ReceiptRecord {
   watermark: 'DEMO_NON_LEGAL_RECEIPT' | 'VERIFIED_PAYMENT_RECEIPT';
 }
 
+export type EngagementRequirementCategory =
+  | 'PROFILE'
+  | 'BRAND_LOGO'
+  | 'PRODUCT_SKU'
+  | 'DOMAIN_ACCESS'
+  | 'COPY_DECK'
+  | 'GOAL_BRIEF'
+  | 'TRACKING_CONSENT'
+  | 'CUSTOM';
+
+export type EngagementRequirementStatus =
+  | 'NOT_REQUIRED'
+  | 'REQUIRED'
+  | 'SUBMITTED'
+  | 'REVIEW_PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'COMPLETED'
+  | 'BLOCKED';
+
+export interface StructuredCommercialContext {
+  dept?: string;
+  service_id?: string;
+  rate_id?: string;
+  addon_ids?: string[];
+  solution_id?: string;
+  plan_id?: string;
+  objective?: string;
+  mode?: string;
+  complexity?: string;
+  budget?: string;
+  timeline?: string;
+  scope_track?: string;
+  canonical_scope_focus?: string;
+  context_signature?: string;
+  source_route?: string;
+}
+
+export interface EngagementRequirementRecord {
+  id: string;
+  owner_id: string;
+  order_id?: string | null;
+  quote_id?: string | null;
+  requirement_key: string;
+  category: EngagementRequirementCategory;
+  title_en: string;
+  title_bn: string;
+  guidance_en: string;
+  guidance_bn: string;
+  required: boolean;
+  status: EngagementRequirementStatus;
+  linked_asset_id?: string | null;
+  linked_product_ids: string[];
+  submission_note: string;
+  review_note: string;
+  submitted_at_utc?: string | null;
+  reviewed_at_utc?: string | null;
+  reviewed_by?: string | null;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface SubmitEngagementRequirementInput {
+  requirement_id: string;
+  submission_note: string;
+  linked_asset_id?: string | null;
+  linked_product_ids?: string[];
+}
+
+export interface ReviewEngagementRequirementInput {
+  requirement_id: string;
+  decision: 'APPROVED' | 'COMPLETED' | 'REJECTED' | 'BLOCKED';
+  review_note?: string;
+}
+
 export interface OrderRecord {
   id: string;
   order_code: string;
@@ -328,11 +403,13 @@ export interface OrderRecord {
   policy_version: string;
   policy_accepted_at_utc: string;
   brief_summary: string;
+  commercial_context?: StructuredCommercialContext;
   is_demo: boolean;
   created_at_utc: string;
   updated_at_utc: string;
   events: OrderEventRecord[];
   deliveries: DeliveryVersionRecord[];
+  requirements?: EngagementRequirementRecord[];
   revision_allowance: number;
   revisions_used: number;
 }
@@ -345,6 +422,7 @@ export interface QuoteRecord {
   state: QuoteState;
   items: CartItemInput[];
   brief_notes: string;
+  commercial_context?: StructuredCommercialContext;
   offered_amount_minor: number | null;
   offer_notes?: string;
   offer_version?: number;

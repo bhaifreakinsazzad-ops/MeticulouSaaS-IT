@@ -276,6 +276,83 @@ function runSuite(): void {
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'e2e-customer-workspace.png')}`);
     record('Customer Workspace Routes', '/app/orders, /app/subscriptions, /app/support verified');
 
+    // Persisted engagement onboarding requirement submission & structured context check
+    pw('goto', `${BASE_URL}/app/orders/ord-demo-1001`);
+    sleepSync(600);
+    const reqSubmitCheck = evalJson<{ hasReqs: boolean; hasContext: boolean }>(`
+      const reqSection = document.querySelector('[data-testid="order-requirements-section"]');
+      const ctxBadge = document.querySelector('[data-testid="order-commercial-context"]');
+      const noteInput = document.querySelector('[data-testid="req-note-STOREFRONT_BRAND_LOGO"]');
+      const submitBtn = document.querySelector('[data-testid="req-submit-STOREFRONT_BRAND_LOGO"]');
+      if (noteInput && submitBtn) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(noteInput, 'E2E verified storefront logo briefing');
+        noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+        submitBtn.click();
+      }
+      return {
+        hasReqs: Boolean(reqSection),
+        hasContext: Boolean(ctxBadge),
+      };
+    `);
+    sleepSync(450);
+    const afterReqSubmit = evalJson<{ statusText: string }>(`
+      const card = document.querySelector('[data-testid="order-req-STOREFRONT_BRAND_LOGO"]');
+      return { statusText: card ? card.innerText : '' };
+    `);
+    assert(reqSubmitCheck.hasReqs && reqSubmitCheck.hasContext, 'Order detail missing persisted requirements or commercial context');
+    assert(
+      afterReqSubmit.statusText.includes('REVIEW PENDING') || afterReqSubmit.statusText.includes('পর্যালোচনাধীন'),
+      `Requirement status did not update to REVIEW_PENDING: ${afterReqSubmit.statusText}`,
+    );
+    record('Engagement Onboarding Submission', 'Order requirements, context badge, and customer submission verified');
+
+    // Quote draft tenant isolation: Customer #1 saves brief, Customer #2 must NOT inherit it or view Customer #1 order
+    pw('goto', `${BASE_URL}/quotes/new?service=W03&rate=DEMO-R011`);
+    sleepSync(550);
+    evalJson(`
+      const ta = document.querySelector('[data-testid="quote-brief-form"] textarea');
+      if (!ta) throw new Error('Quote brief textarea missing');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, 'CONFIDENTIAL_CUSTOMER_ONE_BRIEF_MARKER');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    `);
+    sleepSync(350);
+
+    pw('goto', `${BASE_URL}/login`);
+    sleepSync(450);
+    evalJson(`
+      const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('CUSTOMER #2'));
+      if (!btn) throw new Error('CUSTOMER #2 button missing');
+      btn.click();
+      return true;
+    `);
+    sleepSync(650);
+
+    pw('goto', `${BASE_URL}/quotes/new`);
+    sleepSync(550);
+    const draftLeakCheck = evalJson<{ value: string; body: string }>(`
+      const ta = document.querySelector('[data-testid="quote-brief-form"] textarea');
+      return { value: ta ? ta.value : '', body: document.body.innerText };
+    `);
+    assert(
+      !draftLeakCheck.value.includes('CONFIDENTIAL_CUSTOMER_ONE_BRIEF_MARKER') &&
+        !draftLeakCheck.body.includes('CONFIDENTIAL_CUSTOMER_ONE_BRIEF_MARKER'),
+      'Cross-account quote draft leak detected after switching CUSTOMER #1 -> CUSTOMER #2',
+    );
+
+    pw('goto', `${BASE_URL}/app/orders/ord-demo-1001`);
+    sleepSync(500);
+    const crossOrderCheck = evalJson<{ blocked: boolean }>(`
+      const txt = document.body.innerText;
+      return {
+        blocked: !txt.includes('Dhaka Craft & Spice') && (txt.includes('FORBIDDEN') || txt.includes('denied') || txt.includes('নিষিদ্ধ') || txt.includes('অনুমোদিত নয়')),
+      };
+    `);
+    assert(crossOrderCheck.blocked, 'CUSTOMER #2 accessed CUSTOMER #1 order details unexpectedly');
+    record('Cross-Account Tenant Isolation', 'Quote draft & order detail strictly isolated across CUSTOMER #1 -> #2');
+
     // Switch to Founder Admin via /login
     pw('goto', `${BASE_URL}/login`);
     sleepSync(400);
@@ -299,6 +376,25 @@ function runSuite(): void {
     assert(adminDash.overflowPx <= 1, `Admin Dashboard overflow: ${adminDash.overflowPx}px`);
     pw('screenshot', `--filename=${path.join(ARTIFACT_DIR, 'e2e-admin-dashboard.png')}`);
     record('Founder Admin Dashboard', 'Gross/Refunded/Net receipt metrics rendered cleanly');
+
+    // Verify Founder Admin onboarding review queue on /admin/orders
+    pw('goto', `${BASE_URL}/admin/orders`);
+    sleepSync(550);
+    const adminReqCheck = evalJson<{ foundReqs: boolean; approvedClicked: boolean }>(`
+      const reqWrap = document.querySelector('[data-testid="admin-order-reqs-ord-demo-1001"]');
+      const firstNote = reqWrap?.querySelector('input[data-testid^="admin-req-note-"]');
+      const approveBtn = reqWrap?.querySelector('button[data-testid^="admin-req-approve-"]');
+      if (firstNote && approveBtn) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(firstNote, 'Founder E2E verified requirement note');
+        firstNote.dispatchEvent(new Event('input', { bubbles: true }));
+        approveBtn.click();
+      }
+      return { foundReqs: Boolean(reqWrap), approvedClicked: Boolean(approveBtn) };
+    `);
+    sleepSync(400);
+    assert(adminReqCheck.foundReqs && adminReqCheck.approvedClicked, 'Admin order requirements review UI missing');
+    record('Founder Admin Onboarding Review', '/admin/orders requirement review verified');
 
     // Verify Founder Admin operational pages
     for (const r of ['/admin/payments', '/admin/deliveries', '/admin/prices', '/admin/settings']) {

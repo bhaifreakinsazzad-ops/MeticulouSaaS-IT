@@ -159,3 +159,20 @@ test('optional budgetBand and timeline inputs add bilingual fit notes without br
   assert.equal(/\b(?:5,000|10,000|25,000)\s*BDT/i.test(leanFlex.fitNotes_en.join(' ')), false);
   assert.ok(leanFlex.fitNotes_en[0].includes('pending founder confirmation'));
 });
+
+test('recommendCanonicalSolutions excludes solutions referencing any ARCHIVED component service', () => {
+  const archivedW03Catalog = {
+    ...PUBLIC_CATALOG,
+    services: PUBLIC_CATALOG.services.map((s) =>
+      s.id === 'W03' ? { ...s, publication: 'ARCHIVED' as const } : s,
+    ),
+  };
+  const res = recommendCanonicalSolutions(archivedW03Catalog, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STARTER',
+  });
+  assert.equal(res.services.some((s) => s.id === 'W03'), false);
+  assert.equal(res.solutions.some((sol) => sol.id === 'K01'), false);
+});
+

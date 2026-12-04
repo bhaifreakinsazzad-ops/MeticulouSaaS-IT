@@ -33,6 +33,15 @@ export const AdminDashboardPage: React.FC = () => {
   const underfundedSubsCount =
     queues?.subscriptions.filter((s) => s.entitlement_status === 'UNDERFUNDED_REVIEW').length ?? 0;
   const openSupportCount = queues?.support_threads.filter((th) => th.status !== 'CLOSED').length ?? 0;
+  const ordersWithPendingReqs =
+    queues?.orders.filter((o) =>
+      (o.requirements ?? []).some((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED'),
+    ) ?? [];
+  const pendingReqsCount = ordersWithPendingReqs.reduce(
+    (sum, o) =>
+      sum + (o.requirements ?? []).filter((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED').length,
+    0,
+  );
 
   const nowMs = Date.now();
   const expiringQuotes =
@@ -66,11 +75,15 @@ export const AdminDashboardPage: React.FC = () => {
             </h1>
             <StatusLabel
               bordered
-              tone={pendingPaymentsCount > 0 || openQuotesCount > 0 || underfundedSubsCount > 0 ? 'gold' : 'emerald'}
+              tone={
+                pendingPaymentsCount > 0 || openQuotesCount > 0 || underfundedSubsCount > 0 || pendingReqsCount > 0
+                  ? 'gold'
+                  : 'emerald'
+              }
               label={
                 locale === 'bn'
-                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length}`
-                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length} pending`
+                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length + pendingReqsCount}`
+                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length + pendingReqsCount} pending`
               }
             />
           </div>
@@ -384,6 +397,23 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
                     {locale === 'bn' ? 'উত্তর দিন →' : 'Reply Thread →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {ordersWithPendingReqs.slice(0, 3).map((ord) => (
+                <div
+                  key={`reqrev-${ord.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">
+                      {locale === 'bn' ? 'অনবোর্ডিং ইনপুট যাচাই' : 'ONBOARDING REVIEW'} · {ord.order_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">{ord.business_name}</span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'ইনপুট পর্যালোচনা →' : 'Review Inputs →'}
                   </AppLink>
                 </div>
               ))}

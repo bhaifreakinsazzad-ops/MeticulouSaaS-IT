@@ -320,7 +320,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       draftNotice: 'খসড়া (PRE_RELEASE)',
       pilotNotice: 'পাইলট গেট (PILOT_GATE)',
       emptyResult: 'আপনার অনুসন্ধানের সাথে মিলে এমন কোনো সেবা পাওয়া যায়নি।',
-      searchPlaceholder: 'সেবা, কোড (যেমন W03, LaunchSite, Pitch) বা কীওয়ার্ড লিখুন...',
+      searchPlaceholder: 'সেবা বা কোড খুঁজুন (W03, Pitch)...',
       searchButton: 'খুঁজুন',
     },
     serviceDetail: {
