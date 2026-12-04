@@ -79,6 +79,14 @@ export const CheckoutPage: React.FC = () => {
             <span>{t.checkout.goToLogin}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </AppLink>
+          <div className="flex flex-wrap items-center gap-4 text-sm">
+            <AppLink to="/register?redirect=%2Fcheckout" className="font-medium text-[var(--semantic-blue)] hover:underline">
+              {locale === 'bn' ? 'নতুন অ্যাকাউন্ট তৈরি করুন' : 'Create a customer account'}
+            </AppLink>
+            <AppLink to="/cart" className="text-[var(--text-secondary)] hover:underline">
+              {locale === 'bn' ? 'কার্টে ফিরে যান' : 'Return to cart'}
+            </AppLink>
+          </div>
         </div>
       </PageTransition>
     );
