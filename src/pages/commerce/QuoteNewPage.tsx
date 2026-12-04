@@ -1,7 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Lock, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
+import {
+  parseTrustedQuoteContext,
+  VALID_SCOPE_TRACKS,
+  type DeptBriefId,
+  type ScopeTrack,
+} from '../../domain/commercialContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { canSubmitQuoteRequest } from '../../domain/validation';
 import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
@@ -9,27 +15,14 @@ import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ErrorView, LoadingView, StatusLabel } from '../../components/ui/StateViews';
 
-const VALID_FINDER_OBJECTIVES = new Set([
-  'LAUNCH_PRESENCE',
-  'SCALE_COMMERCE',
-  'AUTOMATE_AI',
-  'BRAND_CREATIVE',
-  'GROWTH_MARKETING',
-  'STRATEGY_INTEL',
-  'DOCS_PITCH',
-]);
-const VALID_FINDER_MODES = new Set(['ONE_TIME', 'MANAGED', 'EITHER']);
-const VALID_FINDER_COMPLEXITY = new Set(['STARTER', 'STANDARD', 'ENTERPRISE']);
-const VALID_SCOPE_TRACKS = new Set(['ENGINEERING', 'CREATIVE', 'GROWTH', 'DOCUMENTATION']);
-const GUEST_QUOTE_DRAFT_KEY = 'msit_guest_quote_draft_v1';
+const GUEST_QUOTE_DRAFT_KEY = 'msit_guest_quote_draft_v2';
+const LEGACY_GUEST_QUOTE_DRAFT_KEY = 'msit_guest_quote_draft_v1';
 const GUEST_DRAFT_TTL_MS = 30 * 60 * 1000;
-
-type DeptBriefId = 'T' | 'A' | 'W' | 'S' | 'B' | 'D' | 'G';
 
 const DEPT_BRIEF_TEMPLATES: Record<
   DeptBriefId,
   {
-    track: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION';
+    track: ScopeTrack;
     name_en: string;
     name_bn: string;
     prompt_en: string;
@@ -104,101 +97,147 @@ const DEPT_BRIEF_TEMPLATES: Record<
 };
 
 interface GuestQuoteDraft {
-  briefNotes?: string;
-  scopeTrack?: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION';
-  scopeFocus?: string;
-  departmentId?: DeptBriefId;
-  updatedAt?: number;
+  version: 2;
+  draftId: string;
+  ownerId: string | null;
+  contextSignature: string;
+  briefNotes: string;
+  scopeTrack: ScopeTrack;
+  scopeFocus: string;
+  departmentId: DeptBriefId;
+  updatedAt: number;
 }
 
-function readGuestQuoteDraft(): GuestQuoteDraft | null {
+function clearStoredDraft(): void {
   try {
+    sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+    sessionStorage.removeItem(LEGACY_GUEST_QUOTE_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | null {
+  try {
+    sessionStorage.removeItem(LEGACY_GUEST_QUOTE_DRAFT_KEY);
     const raw = sessionStorage.getItem(GUEST_QUOTE_DRAFT_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as GuestQuoteDraft;
-    if (typeof parsed.updatedAt === 'number' && Date.now() - parsed.updatedAt > GUEST_DRAFT_TTL_MS) {
-      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+    const parsed = JSON.parse(raw) as Partial<GuestQuoteDraft>;
+    const now = Date.now();
+    if (
+      parsed.version !== 2 ||
+      typeof parsed.updatedAt !== 'number' ||
+      !Number.isFinite(parsed.updatedAt) ||
+      parsed.updatedAt <= 0 ||
+      now - parsed.updatedAt > GUEST_DRAFT_TTL_MS ||
+      parsed.updatedAt > now + 60_000
+    ) {
+      clearStoredDraft();
       return null;
     }
-    return parsed;
+
+    const ownerId = typeof parsed.ownerId === 'string' && parsed.ownerId.trim() ? parsed.ownerId : null;
+    if (ownerId && currentUserId && ownerId !== currentUserId) {
+      clearStoredDraft();
+      return null;
+    }
+    if (ownerId && !currentUserId) {
+      // Signed-in draft should never leak back into a subsequent anonymous session
+      clearStoredDraft();
+      return null;
+    }
+
+    const departmentId =
+      parsed.departmentId && parsed.departmentId in DEPT_BRIEF_TEMPLATES
+        ? parsed.departmentId
+        : 'T';
+    const scopeTrack =
+      parsed.scopeTrack && VALID_SCOPE_TRACKS.has(parsed.scopeTrack)
+        ? parsed.scopeTrack
+        : DEPT_BRIEF_TEMPLATES[departmentId].track;
+
+    return {
+      version: 2,
+      draftId: typeof parsed.draftId === 'string' && parsed.draftId ? parsed.draftId : `qd-${now.toString(36)}`,
+      ownerId,
+      contextSignature:
+        typeof parsed.contextSignature === 'string' && parsed.contextSignature ? parsed.contextSignature : 'DEFAULT',
+      briefNotes: typeof parsed.briefNotes === 'string' ? parsed.briefNotes.slice(0, 2000) : '',
+      scopeTrack,
+      scopeFocus: typeof parsed.scopeFocus === 'string' ? parsed.scopeFocus.slice(0, 200) : '',
+      departmentId,
+      updatedAt: parsed.updatedAt,
+    };
   } catch {
+    clearStoredDraft();
     return null;
   }
 }
 
 export const QuoteNewPage: React.FC = () => {
-  const { cart, catalog, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
+  const { cart, catalog, demoRates, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate, search } = useRouter();
-  const params = new URLSearchParams(search);
-  const rawObjective = params.get('objective') ?? '';
-  const rawMode = params.get('mode') ?? '';
-  const rawComplexity = params.get('complexity') ?? '';
-  const rawServiceId = params.get('service') ?? '';
-  const rawSolutionId = params.get('solution') ?? '';
-  const rawRateId = params.get('rate') ?? '';
 
-  const finderObjective = VALID_FINDER_OBJECTIVES.has(rawObjective) ? rawObjective : '';
-  const finderMode = VALID_FINDER_MODES.has(rawMode) ? rawMode : '';
-  const finderComplexity = VALID_FINDER_COMPLEXITY.has(rawComplexity) ? rawComplexity : '';
-  const recommendedSolution = catalog?.solutions.find((s) => s.id === rawSolutionId) ?? null;
-  const resolvedServiceId =
-    catalog?.services.find((s) => s.id === rawServiceId && s.publication !== 'ARCHIVED')?.id ??
-    catalog?.core_rate_options.find((r) => r.id === rawServiceId)?.parent_id ??
-    (recommendedSolution?.component_rate_ids[0]
-      ? catalog?.core_rate_options.find((r) => r.id === recommendedSolution.component_rate_ids[0])?.parent_id ?? ''
-      : '');
-  const recommendedService = catalog?.services.find(
-    (s) => s.id === resolvedServiceId && s.publication !== 'ARCHIVED',
+  const trustedCtx = useMemo(
+    () => parseTrustedQuoteContext(search, catalog, demoRates),
+    [search, catalog, demoRates],
   );
-  const finderServiceId = recommendedService ? recommendedService.id : '';
+  const {
+    departmentId: derivedDept,
+    service: recommendedService,
+    rate: recommendedRate,
+    addons: recommendedAddons,
+    solution: recommendedSolution,
+    plan: recommendedPlan,
+    objective: finderObjective,
+    mode: finderMode,
+    complexity: finderComplexity,
+    budget: finderBudget,
+    timeline: finderTimeline,
+    scopeTrack: initialTrack,
+    canonicalScopeFocus,
+    contextSignature,
+    hasExplicitSelection,
+  } = trustedCtx;
+  const finderServiceId = recommendedService?.id ?? '';
 
-  const derivedDept: DeptBriefId = recommendedService?.department_id
-    ? (recommendedService.department_id as DeptBriefId)
-    : finderObjective === 'BRAND_CREATIVE'
-      ? 'B'
-      : finderObjective === 'GROWTH_MARKETING'
-        ? 'G'
-        : finderObjective === 'STRATEGY_INTEL'
-          ? 'S'
-          : finderObjective === 'DOCS_PITCH'
-            ? 'D'
-            : finderObjective === 'AUTOMATE_AI'
-              ? 'A'
-              : finderObjective === 'LAUNCH_PRESENCE'
-                ? 'W'
-                : 'T';
+  const [initialDraft] = useState<GuestQuoteDraft | null>(() => readGuestQuoteDraft(session?.user_id ?? null));
+  const draftMatchesContext = Boolean(
+    initialDraft &&
+      (!hasExplicitSelection ||
+        initialDraft.contextSignature === contextSignature ||
+        initialDraft.contextSignature === 'DEFAULT'),
+  );
+  const hasDraftPayload = Boolean(
+    initialDraft && (initialDraft.briefNotes.trim().length > 0 || initialDraft.scopeFocus.trim().length > 0),
+  );
+  const [conflictingDraft, setConflictingDraft] = useState<GuestQuoteDraft | null>(() =>
+    initialDraft && hasDraftPayload && !draftMatchesContext ? initialDraft : null,
+  );
+  const [restoredFromDraft, setRestoredFromDraft] = useState<boolean>(
+    Boolean(draftMatchesContext && hasDraftPayload),
+  );
+  const [draftId] = useState<string>(
+    () => initialDraft?.draftId ?? `qd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+  );
 
-  const initialTrack: 'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION' =
-    finderObjective === 'BRAND_CREATIVE'
-      ? 'CREATIVE'
-      : finderObjective === 'GROWTH_MARKETING' || finderObjective === 'STRATEGY_INTEL'
-        ? 'GROWTH'
-        : finderObjective === 'DOCS_PITCH'
-          ? 'DOCUMENTATION'
-          : DEPT_BRIEF_TEMPLATES[derivedDept]?.track ?? 'ENGINEERING';
-
-  const [initialDraft] = useState<GuestQuoteDraft | null>(() => readGuestQuoteDraft());
   const [departmentId, setDepartmentId] = useState<DeptBriefId>(() =>
-    initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
+    draftMatchesContext && initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
       ? initialDraft.departmentId
       : derivedDept,
   );
   const [briefNotes, setBriefNotes] = useState(() =>
-    typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
+    draftMatchesContext && typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
   );
-  const [scopeTrack, setScopeTrack] = useState<'ENGINEERING' | 'CREATIVE' | 'GROWTH' | 'DOCUMENTATION'>(() =>
-    initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
+  const [scopeTrack, setScopeTrack] = useState<ScopeTrack>(() =>
+    draftMatchesContext && initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
       ? initialDraft.scopeTrack
       : initialTrack,
   );
   const [scopeFocus, setScopeFocus] = useState(() =>
-    typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
+    draftMatchesContext && typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
       ? initialDraft.scopeFocus
-      : recommendedSolution
-        ? `${recommendedSolution.id}${finderServiceId ? ` · ${finderServiceId}` : ''}`
-        : finderServiceId
-          ? `${rawRateId || finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
-          : '',
+      : canonicalScopeFocus,
   );
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
@@ -224,13 +263,18 @@ export const QuoteNewPage: React.FC = () => {
   useEffect(() => {
     trackConversionEvent('quote_started', {
       locale,
-      flowKey: finderServiceId || recommendedSolution?.id || departmentId,
+      flowKey: finderServiceId || recommendedSolution?.id || recommendedPlan?.id || departmentId,
       props: { department_id: departmentId, has_cart: cart.length > 0 },
     });
-  }, [departmentId, finderServiceId, recommendedSolution?.id, cart.length, locale]);
+  }, [departmentId, finderServiceId, recommendedSolution?.id, recommendedPlan?.id, cart.length, locale]);
 
   useEffect(() => {
     if (session) {
+      // Enforce owner isolation on stored drafts across user switches
+      const stored = readGuestQuoteDraft(session.user_id);
+      if (!stored && conflictingDraft?.ownerId && conflictingDraft.ownerId !== session.user_id) {
+        setConflictingDraft(null);
+      }
       loadQuotes();
     } else {
       setQuotes([]);
@@ -239,24 +283,46 @@ export const QuoteNewPage: React.FC = () => {
     }
   }, [session?.user_id]);
 
+  // Synchronize fresh route context when no user-typed brief is active
   useEffect(() => {
-    if (!session) {
-      try {
-        sessionStorage.setItem(
-          GUEST_QUOTE_DRAFT_KEY,
-          JSON.stringify({
-            briefNotes: briefNotes.slice(0, 2000),
-            scopeTrack,
-            scopeFocus: scopeFocus.slice(0, 200),
-            departmentId,
-            updatedAt: Date.now(),
-          }),
-        );
-      } catch {
-        // ignore
-      }
+    if (!conflictingDraft && !restoredFromDraft && briefNotes.trim().length === 0) {
+      setDepartmentId(derivedDept);
+      setScopeTrack(initialTrack);
+      setScopeFocus(canonicalScopeFocus);
     }
-  }, [session, briefNotes, scopeTrack, scopeFocus, departmentId]);
+  }, [derivedDept, initialTrack, canonicalScopeFocus, conflictingDraft, restoredFromDraft, briefNotes]);
+
+  useEffect(() => {
+    const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim().length > 0;
+    if (!hasContent || conflictingDraft) return;
+    try {
+      sessionStorage.setItem(
+        GUEST_QUOTE_DRAFT_KEY,
+        JSON.stringify({
+          version: 2,
+          draftId,
+          ownerId: session?.user_id ?? null,
+          contextSignature,
+          briefNotes: briefNotes.slice(0, 2000),
+          scopeTrack,
+          scopeFocus: scopeFocus.slice(0, 200),
+          departmentId,
+          updatedAt: Date.now(),
+        } satisfies GuestQuoteDraft),
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    session?.user_id,
+    draftId,
+    contextSignature,
+    briefNotes,
+    scopeTrack,
+    scopeFocus,
+    departmentId,
+    conflictingDraft,
+  ]);
 
   const canSubmit = canSubmitQuoteRequest({
     submitting,
@@ -265,16 +331,24 @@ export const QuoteNewPage: React.FC = () => {
     briefNotes,
   });
 
+  const handleRestoreConflictingDraft = () => {
+    if (!conflictingDraft) return;
+    setDepartmentId(conflictingDraft.departmentId);
+    setScopeTrack(conflictingDraft.scopeTrack);
+    setScopeFocus(conflictingDraft.scopeFocus);
+    setBriefNotes(conflictingDraft.briefNotes);
+    setConflictingDraft(null);
+    setRestoredFromDraft(true);
+  };
+
   const handleClearDraft = () => {
     setBriefNotes('');
     setDepartmentId(derivedDept);
     setScopeTrack(initialTrack);
-    setScopeFocus(finderServiceId ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}` : '');
-    try {
-      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
-    } catch {
-      // ignore
-    }
+    setScopeFocus(canonicalScopeFocus);
+    setConflictingDraft(null);
+    setRestoredFromDraft(false);
+    clearStoredDraft();
   };
 
   const handleSubmitQuote = async (e: React.FormEvent) => {
@@ -298,9 +372,13 @@ export const QuoteNewPage: React.FC = () => {
       finderObjective ? `Objective:${finderObjective}` : '',
       finderMode ? `Mode:${finderMode}` : '',
       finderComplexity ? `Complexity:${finderComplexity}` : '',
+      finderBudget && finderBudget !== 'ANY' ? `Budget:${finderBudget}` : '',
+      finderTimeline && finderTimeline !== 'ANY' ? `Timeline:${finderTimeline}` : '',
       finderServiceId ? `Service:${finderServiceId}` : '',
-      rawRateId ? `Rate:${rawRateId}` : '',
+      recommendedRate ? `Rate:${recommendedRate.id}` : '',
+      recommendedAddons.length > 0 ? `Addons:${recommendedAddons.map((a) => a.id).join(',')}` : '',
       recommendedSolution ? `Solution:${recommendedSolution.id}` : '',
+      recommendedPlan ? `Plan:${recommendedPlan.id}` : '',
     ]
       .filter(Boolean)
       .join(' | ');
@@ -314,17 +392,14 @@ export const QuoteNewPage: React.FC = () => {
     }
     trackConversionEvent('quote_submitted', {
       locale,
-      flowKey: res.data?.quote_code,
+      flowKey: finderServiceId || departmentId,
       props: { department_id: departmentId, scope_track: scopeTrack },
     });
     toast.success(locale === 'bn' ? 'কোটেশন অনুরোধ জমা হয়েছে।' : 'Quote request submitted.');
     clearCart();
     setBriefNotes('');
-    try {
-      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
-    } catch {
-      // ignore
-    }
+    setRestoredFromDraft(false);
+    clearStoredDraft();
     await loadQuotes();
   };
 
@@ -358,7 +433,7 @@ export const QuoteNewPage: React.FC = () => {
     trackConversionEvent('quotation_accepted', {
       locale,
       flowKey: qt.id,
-      props: { quote_code: qt.quote_code },
+      props: { offer_version: qt.offer_version ?? 1 },
     });
     navigate(`/checkout/${res.data.id}`);
   };
@@ -420,15 +495,74 @@ export const QuoteNewPage: React.FC = () => {
         </div>
       )}
 
-      {(recommendedService || recommendedSolution) && (
+      {conflictingDraft && (
+        <div
+          data-testid="quote-draft-conflict"
+          className="rounded-xl border border-[var(--semantic-amber-border)] bg-[var(--semantic-amber-bg)] p-4 space-y-3 text-xs"
+        >
+          <div className="flex items-start gap-2.5 text-[var(--text-primary)]">
+            <AlertTriangle className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {locale === 'bn'
+                  ? 'পূর্ববর্তী ভিন্ন সেবার একটি সংরক্ষিত খসড়া পাওয়া গেছে'
+                  : 'Saved draft from a different service inquiry found'}
+              </p>
+              <p className="text-[var(--text-secondary)]">
+                {locale === 'bn'
+                  ? `পূর্বের খসড়া (${conflictingDraft.scopeFocus || conflictingDraft.departmentId}) বর্তমান নির্বাচনের সাথে মিলছে না। আপনি পুরোনো খসড়া ফিরিয়ে আনতে পারেন অথবা বর্তমান নির্বাচন দিয়ে নতুনভাবে শুরু করতে পারেন।`
+                  : `Your saved draft (${conflictingDraft.scopeFocus || conflictingDraft.departmentId}) differs from the current selection. Restore it or discard it to keep this context clean.`}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="restore-conflicting-draft"
+              onClick={handleRestoreConflictingDraft}
+              className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-primary-hover)]"
+            >
+              {locale === 'bn' ? 'পূর্বের খসড়া ফিরিয়ে আনুন' : 'Restore saved draft'}
+            </button>
+            <button
+              type="button"
+              data-testid="discard-conflicting-draft"
+              onClick={handleClearDraft}
+              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+            >
+              {locale === 'bn' ? 'বর্তমান নির্বাচন রাখুন' : 'Keep current selection'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {restoredFromDraft && !conflictingDraft && (
+        <div
+          data-testid="quote-draft-restored"
+          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-4 py-2.5 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-2"
+        >
+          <span>
+            {locale === 'bn'
+              ? 'পূর্ববর্তী সংরক্ষিত খসড়া (৩০-মিনিট সেশন সুরক্ষা) সফলভাবে পুনরুদ্ধার করা হয়েছে।'
+              : 'Saved brief draft restored from this session (30-minute TTL protection).'}
+          </span>
+        </div>
+      )}
+
+      {hasExplicitSelection && (
         <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="font-semibold text-[var(--accent-gold)] mr-2">
-              {locale === 'bn' ? 'ডিসকভারি প্রসঙ্গ:' : 'Discovery Context:'}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-[var(--accent-gold)] mr-1">
+              {locale === 'bn' ? 'যাচাইকৃত প্রসঙ্গ:' : 'Verified Context:'}
             </span>
             {recommendedSolution && (
-              <span className="text-[var(--text-primary)] font-medium mr-2">
+              <span className="text-[var(--text-primary)] font-medium mr-1">
                 {recommendedSolution.id} · {locale === 'bn' ? recommendedSolution.name_bn : recommendedSolution.name_en}
+              </span>
+            )}
+            {recommendedPlan && (
+              <span className="text-[var(--text-primary)] font-medium mr-1">
+                {recommendedPlan.id} · {locale === 'bn' ? recommendedPlan.name_bn : recommendedPlan.name_en}
               </span>
             )}
             {recommendedService && (
@@ -436,12 +570,23 @@ export const QuoteNewPage: React.FC = () => {
                 {recommendedService.id} · {locale === 'bn' ? recommendedService.name_bn : recommendedService.name_en}
               </span>
             )}
-            {rawRateId && <span className="text-[var(--text-muted)] ml-2">[{rawRateId}]</span>}
-            {finderMode && <span className="text-[var(--text-muted)] ml-2">({finderMode})</span>}
+            {recommendedRate && (
+              <span className="text-[var(--text-muted)] ml-1 font-tabular">[{recommendedRate.id}]</span>
+            )}
+            {recommendedAddons.length > 0 && (
+              <span className="text-[var(--text-muted)] ml-1 font-tabular">
+                [+{recommendedAddons.map((a) => a.id).join(', ')}]
+              </span>
+            )}
+            {finderMode && <span className="text-[var(--text-muted)] ml-1">({finderMode})</span>}
           </div>
           {recommendedService ? (
             <AppLink to={`/services/${recommendedService.slug}`} className="text-[var(--accent-primary)] hover:underline">
               {locale === 'bn' ? 'সেবা কনফিগার দেখুন →' : 'Configure Service →'}
+            </AppLink>
+          ) : recommendedPlan ? (
+            <AppLink to="/plans" className="text-[var(--accent-primary)] hover:underline">
+              {locale === 'bn' ? 'প্ল্যান তালিকা দেখুন →' : 'View Managed Plans →'}
             </AppLink>
           ) : (
             <AppLink to="/solutions" className="text-[var(--accent-primary)] hover:underline">

@@ -587,9 +587,28 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
     public_contact_hours: 'Sun-Thu 10:00-18:00 Asia/Dhaka',
   });
   assert.equal(validContactSave.error, null);
+  assert.equal(validContactSave.data?.public_contact_email, 'desk@example.com');
+  assert.equal(validContactSave.data?.public_contact_whatsapp_url, 'https://wa.me/8801000000000');
+
+  const founderDraftContent = await repo.adminGetContentSettings();
+  assert.equal(founderDraftContent.error, null);
+  assert.equal(founderDraftContent.data?.public_contact_enabled, false);
+  assert.equal(founderDraftContent.data?.public_contact_email, 'desk@example.com');
+  assert.equal(founderDraftContent.data?.public_contact_whatsapp_url, 'https://wa.me/8801000000000');
+
+  // Even when founder is signed in, public getContentSettings returns masked null draft channels
+  const founderPublicProjection = await repo.getContentSettings();
+  assert.equal(founderPublicProjection.data?.public_contact_enabled, false);
+  assert.equal(founderPublicProjection.data?.public_contact_email, null);
+  assert.equal(founderPublicProjection.data?.public_contact_whatsapp_url, null);
+  assert.equal(founderPublicProjection.data?.public_contact_hours, null);
 
   await repo.demoSignIn('CUSTOMER');
+  const custAdminContentBlocked = await repo.adminGetContentSettings();
+  assert.equal(custAdminContentBlocked.error?.code, 'FORBIDDEN');
   const guestViewDisabled = await repo.getContentSettings();
   assert.equal(guestViewDisabled.data?.public_contact_enabled, false);
+  assert.equal(guestViewDisabled.data?.public_contact_email, null);
   assert.equal(guestViewDisabled.data?.public_contact_whatsapp_url, null);
+  assert.equal(guestViewDisabled.data?.public_contact_hours, null);
 });

@@ -256,3 +256,91 @@ test('deriveWorkspaceOnboarding highlights CLIENT_REVIEW delivery inspection and
   const serialized = JSON.stringify(doneRes);
   assert.equal(serialized.includes('%'), false);
 });
+
+test('deriveWorkspaceOnboarding treats W04 booking forms as brand-asset scope (not SKU storefront) and isolates unpaid orders from historical completed orders', () => {
+  const w04Res = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 0,
+    assetsCount: 1,
+    orders: [
+      makeOrder('IN_PROGRESS', {
+        id: 'ord-w04',
+        order_code: 'ORD-W04',
+        brief_summary: 'Appointment booking form and CRM webhook workflow',
+        lines: [makeLine('W04-BOOKING', 'Booking Forms & Lead Capture Systems')],
+      }),
+    ],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(w04Res.checklist.find((c) => c.id === 'brand_materials')?.status, 'COMPLETED');
+  assert.equal(w04Res.readyForExecution, true);
+  assert.equal(w04Res.engagements[0]?.ready_for_execution, true);
+
+  // Completed historical order MUST NOT poison a new AWAITING_PAYMENT order
+  const multiOrder = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 2,
+    assetsCount: 1,
+    orders: [
+      makeOrder('COMPLETED', { id: 'ord-old', order_code: 'ORD-OLD' }),
+      makeOrder('AWAITING_PAYMENT', { id: 'ord-new', order_code: 'ORD-NEW' }),
+    ],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(multiOrder.readyForExecution, false);
+  assert.equal(multiOrder.nextAction.id, 'submit_payment');
+  assert.equal(multiOrder.checklist.find((c) => c.id === 'payment_verification')?.status, 'ACTION_REQUIRED');
+  assert.equal(multiOrder.engagements.find((e) => e.id === 'ord-old')?.ready_for_execution, true);
+  assert.equal(multiOrder.engagements.find((e) => e.id === 'ord-new')?.ready_for_execution, false);
+});
+
+test('deriveWorkspaceOnboarding handles expired quotes and fails closed on partial failedSections', () => {
+  const expiredQuote: QuoteRecord = {
+    id: 'q-exp',
+    quote_code: 'QTE-EXP',
+    owner_id: 'usr-1',
+    business_name: 'Dhaka Craft & Spice',
+    state: 'EXPIRED',
+    items: [],
+    brief_notes: 'Expired custom portal request',
+    offered_amount_minor: 500000,
+    expires_at_utc: new Date(Date.now() - 86_400_000).toISOString(),
+    created_at_utc: new Date().toISOString(),
+    is_demo: true,
+  };
+
+  const expRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 1,
+    assetsCount: 1,
+    orders: [],
+    quotes: [expiredQuote],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(expRes.readyForExecution, false);
+  assert.equal(expRes.checklist.find((c) => c.id === 'scope_order')?.status, 'ACTION_REQUIRED');
+
+  const partialRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 1,
+    assetsCount: 1,
+    orders: [makeOrder('COMPLETED')],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+    failedSections: ['orders', 'quotes'],
+  });
+  assert.equal(partialRes.readyForExecution, false);
+  assert.equal(partialRes.nextAction.id, 'resolve_partial_load');
+  assert.equal(partialRes.checklist.find((c) => c.id === 'payment_verification')?.status, 'BLOCKED');
+});
+

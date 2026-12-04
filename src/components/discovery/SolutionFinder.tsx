@@ -3,6 +3,7 @@ import { useResultMotion } from '../motion/useResultMotion';
 import { ArrowRight, Compass, Layers, PackageCheck, RotateCcw, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import {
   recommendCanonicalSolutions,
   type FinderBudgetBand,
@@ -82,17 +83,21 @@ export const SolutionFinder: React.FC = () => {
   };
 
   const primaryService = result.services[0];
-  const quoteHref = useMemo(() => {
-    const qs = new URLSearchParams({
-      objective,
-      mode: engagementMode,
-      complexity,
-    });
-    if (budgetBand !== 'ANY') qs.set('budget', budgetBand);
-    if (timeline !== 'ANY') qs.set('timeline', timeline);
-    if (primaryService) qs.set('service', primaryService.id);
-    return `/quotes/new?${qs.toString()}`;
-  }, [objective, engagementMode, complexity, budgetBand, timeline, primaryService]);
+  const quoteHref = useMemo(
+    () =>
+      buildQuoteContextUrl(
+        {
+          objective,
+          mode: engagementMode,
+          complexity,
+          budget: budgetBand,
+          timeline,
+          service: primaryService?.id,
+        },
+        '/quotes/new',
+      ),
+    [objective, engagementMode, complexity, budgetBand, timeline, primaryService],
+  );
 
   const resetFinder = () => {
     setObjective('LAUNCH_PRESENCE');

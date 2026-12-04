@@ -91,7 +91,6 @@ export const ALLOWED_PROP_KEYS = new Set([
   'addon_count',
   'action',
   'qty',
-  'quote_code',
   'scope_track',
   'has_cart',
   'objective',
@@ -105,8 +104,6 @@ export const ALLOWED_PROP_KEYS = new Set([
   'quote_fallback',
   'method_id',
   'has_proof_file',
-  'receipt_number',
-  'order_code',
   'item_count',
   'items_count',
   'orders_count',
@@ -116,7 +113,11 @@ export const ALLOWED_PROP_KEYS = new Set([
   'source',
   'plan_id',
   'solution_id',
+  'offer_version',
 ]);
+
+const CANONICAL_EVENT_SET = new Set<string>(CANONICAL_CONVERSION_EVENTS);
+const MSIT_DOC_CODE_RE = /\bMSIT-[A-Z0-9-]{3,}\b/gi;
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const BD_PHONE_RE = /(?:\+?88)?01[3-9]\d{8}/;
@@ -162,17 +163,29 @@ export function normalizeAnalyticsRoute(rawRoute: string): string {
   if (/^\/app\/orders\/[^/]+$/i.test(trimmed)) {
     return '/app/orders/:id';
   }
+  if (/^\/app\/quotes\/[^/]+$/i.test(trimmed)) {
+    return '/app/quotes/:id';
+  }
   if (/^\/checkout\/[^/]+$/i.test(trimmed)) {
     return '/checkout/:id';
   }
-  return trimmed.replace(UUID_RE, ':uuid');
+  if (/^\/admin\/(?:orders|payments|quotes|deliveries)\/[^/]+$/i.test(trimmed)) {
+    return trimmed.replace(/\/[^/]+$/, '/:id');
+  }
+  return trimmed.replace(UUID_RE, ':uuid').replace(MSIT_DOC_CODE_RE, ':code');
 }
 
 export function sanitizeAnalyticsFlowKey(rawFlowKey?: string): string | undefined {
   if (!rawFlowKey) return undefined;
   const trimmed = rawFlowKey.trim();
   if (!trimmed) return undefined;
-  if (EMAIL_RE.test(trimmed) || BD_PHONE_RE.test(trimmed) || URL_RE.test(trimmed) || SECRET_KEY_RE.test(trimmed)) {
+  if (
+    EMAIL_RE.test(trimmed) ||
+    BD_PHONE_RE.test(trimmed) ||
+    URL_RE.test(trimmed) ||
+    SECRET_KEY_RE.test(trimmed) ||
+    MSIT_DOC_CODE_RE.test(trimmed)
+  ) {
     return undefined;
   }
   const normalized = trimmed.replace(UUID_RE, ':uuid');
@@ -181,6 +194,7 @@ export function sanitizeAnalyticsFlowKey(rawFlowKey?: string): string | undefine
 
 const sessionBuffer: AnalyticsRecordedEvent[] = [];
 const dedupRegistry = new Map<string, number>();
+export const MAX_DEDUP_REGISTRY_SIZE = 500;
 let memoryConsent: boolean = false;
 
 export function getAnalyticsConsent(): boolean {
@@ -230,6 +244,7 @@ export function trackConversionEvent(
     props?: Record<string, unknown>;
   },
 ): AnalyticsRecordedEvent | null {
+  if (!CANONICAL_EVENT_SET.has(event)) return null;
   if (!getAnalyticsConsent()) return null;
 
   const rawRoute =
@@ -242,10 +257,22 @@ export function trackConversionEvent(
 
   if (flowKey) {
     const composite = `${event}::${flowKey}`;
-    const prevTs = dedupRegistry.get(composite);
     const now = Date.now();
+    const prevTs = dedupRegistry.get(composite);
     if (prevTs !== undefined && now - prevTs < dedupWindowMs) {
       return null;
+    }
+    if (dedupRegistry.size >= MAX_DEDUP_REGISTRY_SIZE) {
+      for (const [k, ts] of dedupRegistry.entries()) {
+        if (now - ts >= dedupWindowMs) {
+          dedupRegistry.delete(k);
+        }
+      }
+      while (dedupRegistry.size >= MAX_DEDUP_REGISTRY_SIZE) {
+        const oldestKey = dedupRegistry.keys().next().value;
+        if (!oldestKey) break;
+        dedupRegistry.delete(oldestKey);
+      }
     }
     dedupRegistry.set(composite, now);
   }

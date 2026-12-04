@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, ArrowRight, Minus, Plus, RefreshCw, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -314,7 +315,16 @@ export const CartPage: React.FC = () => {
                   flowKey: `cart-quote:${cart.length}`,
                   props: { items_count: cart.length },
                 });
-                navigate('/quotes/new');
+                const firstNonDemo = cart.find((item) => !item.is_demo_rate);
+                navigate(
+                  firstNonDemo
+                    ? buildQuoteContextUrl({
+                        service: firstNonDemo.parent_id,
+                        rate: firstNonDemo.rate_id,
+                        addons: firstNonDemo.addons.map((a) => a.addon_id),
+                      })
+                    : '/quotes/new',
+                );
               }}
               className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] disabled:opacity-50"
             >

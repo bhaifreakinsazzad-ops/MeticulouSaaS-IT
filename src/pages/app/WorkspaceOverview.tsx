@@ -141,12 +141,13 @@ export const WorkspaceOverview: React.FC = () => {
         quotes,
         subscriptions: subs,
         supportThreads,
+        failedSections,
       }),
-    [session, profile, productsCount, assetsCount, orders, quotes, subs, supportThreads],
+    [session, profile, productsCount, assetsCount, orders, quotes, subs, supportThreads, failedSections],
   );
 
   useEffect(() => {
-    if ((loadState === 'loaded' || loadState === 'partial_error') && onboarding.readyForExecution && session) {
+    if (loadState === 'loaded' && onboarding.readyForExecution && session) {
       trackConversionEvent('onboarding_ready', {
         locale,
         flowKey: 'workspace_overview',
@@ -379,13 +380,13 @@ export const WorkspaceOverview: React.FC = () => {
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="font-tabular text-[11px] font-semibold text-[var(--accent-gold)]">
-                          {eng.kind} · {eng.code}
+                          {eng.kind} · {eng.code} · {locale === 'bn' ? eng.scope_summary_bn : eng.scope_summary_en}
                         </p>
                         <p className="text-xs font-medium text-[var(--text-primary)] truncate">
                           {locale === 'bn' ? eng.title_bn : eng.title_en}
                         </p>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex flex-wrap items-center gap-3 shrink-0">
                         <span className="text-xs text-[var(--text-secondary)]">
                           {locale === 'bn' ? eng.next_step_bn : eng.next_step_en}
                         </span>

@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0017 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0018 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -28,7 +28,29 @@ test('All forward-only SQL migrations 0001 through 0017 exist in monotonic seque
     '0015_uni04_trusted_qr_validation.sql',
     '0016_delivery_revision_supersession.sql',
     '0017_public_contact_settings.sql',
+    '0018_public_contact_security_boundary.sql',
   ]);
+});
+
+test('Migration 0018 seals direct public.content_settings reads via published_content_settings projection and adds rpc_admin_get_content', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0018_public_contact_security_boundary.sql'), 'utf8');
+  const requiredTokens = [
+    'CREATE TABLE IF NOT EXISTS public.published_content_settings',
+    'CREATE OR REPLACE FUNCTION public.msit_sync_published_content_settings()',
+    'CREATE TRIGGER trg_msit_sync_published_content_settings',
+    'CREATE OR REPLACE VIEW public.content_settings_public_view',
+    'WITH (security_invoker = true)',
+    'CREATE POLICY published_content_settings_public_read ON public.published_content_settings',
+    'DROP POLICY IF EXISTS content_settings_public_read ON public.content_settings',
+    'CREATE POLICY content_settings_founder_only_read ON public.content_settings',
+    'REVOKE SELECT ON public.content_settings FROM anon',
+    'CREATE OR REPLACE FUNCTION public.rpc_admin_get_content()',
+    'REVOKE ALL ON FUNCTION public.rpc_admin_get_content() FROM PUBLIC, anon;',
+    'FROM public.content_settings cs',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL security definition in 0018: ${token}`);
+  }
 });
 
 test('Migration 0017 adds fail-closed governed public contact metadata and HTTPS WhatsApp validation', () => {

@@ -184,8 +184,8 @@ export const CheckoutPage: React.FC = () => {
     }
     trackConversionEvent('order_created', {
       locale,
-      flowKey: res.data.id,
-      props: { order_code: res.data.order_code, item_count: res.data.lines.length },
+      flowKey: 'checkout-order',
+      props: { item_count: res.data.lines.length },
     });
     toast.success(
       locale === 'bn'

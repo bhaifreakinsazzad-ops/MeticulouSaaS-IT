@@ -2,6 +2,7 @@ import { useResultMotion } from '../../components/motion/useResultMotion';
 import React, { useEffect, useRef, useState } from 'react';
 import { Monitor, Plus, RotateCcw, Search, Smartphone, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import { validatePrivateUploadFile } from '../../domain/validation';
 import type { SearchResultsDTO } from '../../data/repository';
@@ -133,9 +134,10 @@ export const SolutionsPage: React.FC = () => {
                     catalog.core_rate_options.find((r) => r.id === firstRateId)?.parent_id ??
                     catalog.services.find((s) => firstRateId === s.id || firstRateId.startsWith(`${s.id}-`))?.id ??
                     '';
-                  const quoteHref = parentSvcId
-                    ? `/quotes/new?service=${encodeURIComponent(parentSvcId)}&solution=${encodeURIComponent(sol.id)}`
-                    : `/quotes/new?solution=${encodeURIComponent(sol.id)}`;
+                  const quoteHref = buildQuoteContextUrl({
+                    service: parentSvcId || undefined,
+                    solution: sol.id,
+                  });
                   return (
                     <AppLink
                       to={quoteHref}
@@ -275,7 +277,10 @@ export const PlansPage: React.FC = () => {
                     {formatBDTMinor(tier.price_minor, locale)}
                   </td>
                   <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                    <AppLink to="/quotes/new" className="text-[var(--accent-primary)] font-semibold hover:underline">
+                    <AppLink
+                      to={buildQuoteContextUrl({ plan: tier.id })}
+                      className="text-[var(--accent-primary)] font-semibold hover:underline"
+                    >
                       {t.serviceDetail.requestQuote} →
                     </AppLink>
                   </td>

@@ -189,8 +189,8 @@ export const AdminPaymentsPage: React.FC = () => {
       }
       trackConversionEvent('payment_verified', {
         locale,
-        flowKey: pendingDialog.paymentId,
-        props: { receipt_number: res.data.receipt.receipt_number },
+        flowKey: 'founder-payment-verify',
+        props: { action: 'verified' },
       });
       const okMsg = `Verified payment ${pendingDialog.paymentId} (${formatBDTMinor(pendingDialog.amountMinor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
       setFeedback(okMsg);

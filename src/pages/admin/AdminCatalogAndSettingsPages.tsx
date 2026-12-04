@@ -590,7 +590,7 @@ export const AdminContentPage: React.FC = () => {
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
-      repo.getContentSettings().then((r) => {
+      repo.adminGetContentSettings().then((r) => {
         if (r.data) setSettings(r.data);
         if (r.error) setErrorMsg(r.error.message);
       });
@@ -789,7 +789,7 @@ export const AdminSettingsPage: React.FC = () => {
 
   const load = async () => {
     setLoading(true);
-    const [m, c] = await Promise.all([repo.adminListPaymentMethodConfigs(), repo.getContentSettings()]);
+    const [m, c] = await Promise.all([repo.adminListPaymentMethodConfigs(), repo.adminGetContentSettings()]);
     if (m.data) setMethods(m.data);
     if (c.data) setContent(c.data);
     if (m.error) setErrorMsg(m.error.message);

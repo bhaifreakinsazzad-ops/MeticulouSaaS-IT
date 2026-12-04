@@ -146,4 +146,16 @@ test('optional budgetBand and timeline inputs add bilingual fit notes without br
   assert.equal(constrained.fitNotes_bn.length, 2);
   assert.equal(constrained.fitNotes_en.some((note) => note.includes('accelerate 7-day execution')), false);
   assert.equal(constrained.fitNotes_en.some((note) => note.includes('founder review')), true);
+
+  const leanFlex = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'LAUNCH_PRESENCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STARTER',
+    budgetBand: 'LEAN',
+    timeline: 'FLEXIBLE',
+  });
+  assert.equal(leanFlex.fitNotes_en.length, 2);
+  assert.equal(leanFlex.fitNotes_bn.length, 2);
+  assert.equal(/\b(?:5,000|10,000|25,000)\s*BDT/i.test(leanFlex.fitNotes_en.join(' ')), false);
+  assert.ok(leanFlex.fitNotes_en[0].includes('pending founder confirmation'));
 });

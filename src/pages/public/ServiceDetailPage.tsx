@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, FlaskConical, Layers, Lock, Minus, Plus, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { calculateCartPricing, formatBDTMinor } from '../../domain/pricing';
 import type { AddonDTO, CartItemInput, RateOptionDTO, ServiceFamilyDTO } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
@@ -254,7 +255,13 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     setSubmittingQuote(false);
     if (res.error) {
       if (res.error.code === 'UNAUTHENTICATED') {
-        navigate(`/quotes/new?service=${encodeURIComponent(service.id)}&rate=${encodeURIComponent(selectedRate.id)}`);
+        navigate(
+          buildQuoteContextUrl({
+            service: service.id,
+            rate: selectedRate.id,
+            addons: selectedAddonIds,
+          }),
+        );
       } else {
         setActionMessage(res.error.message);
         toast.error(res.error.message);
@@ -263,8 +270,8 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     }
     trackConversionEvent('quote_submitted', {
       locale,
-      flowKey: res.data?.quote_code,
-      props: { service_id: service.id, quote_code: res.data?.quote_code ?? 'Q' },
+      flowKey: service.id,
+      props: { service_id: service.id, department_id: service.department_id },
     });
     const msg =
       locale === 'bn'
@@ -653,7 +660,11 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               : 'Provide business profile, brand files, and goals in Workspace after ordering. Third-party domain, cloud hosting, and ad-spend bills stay separate unless noted. Never paste passwords or OTPs.'}
           </p>
           <AppLink
-            to={`/quotes/new?service=${encodeURIComponent(service.id)}${selectedRate ? `&rate=${encodeURIComponent(selectedRate.id)}` : ''}`}
+            to={buildQuoteContextUrl({
+              service: service.id,
+              rate: selectedRate?.id,
+              addons: selectedAddonIds,
+            })}
             className="inline-flex text-xs font-semibold text-[var(--accent-primary)] hover:underline"
           >
             {locale === 'bn' ? '৭-বিভাগ কোটেশন টেমপ্লেট খুলুন →' : 'Open Scoped Brief Template →'}

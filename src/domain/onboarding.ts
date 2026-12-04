@@ -50,6 +50,9 @@ export interface EngagementReadinessItem {
   title_en: string;
   title_bn: string;
   status: OnboardingStepStatus;
+  scope_summary_en: string;
+  scope_summary_bn: string;
+  ready_for_execution: boolean;
   next_step_en: string;
   next_step_bn: string;
   target_route: string;
@@ -72,6 +75,7 @@ export interface WorkspaceOnboardingStateInput {
   quotes: QuoteRecord[];
   subscriptions: SubscriptionRecord[];
   supportThreads: SupportThreadRecord[];
+  failedSections?: string[];
 }
 
 export interface WorkspaceOnboardingAssessment {
@@ -97,6 +101,41 @@ interface EngagementScopeRequirements {
   hasInFlightEngagement: boolean;
 }
 
+function classifySingleScope(rateIds: string[], descriptors: string[]): Omit<EngagementScopeRequirements, 'hasInFlightEngagement'> {
+  const normalizedIds = rateIds.map((id) => id.toUpperCase());
+  const normalizedDesc = descriptors.map((d) => d.toLowerCase());
+
+  // Audits (S*), documentation-only (D*), or infrastructure maintenance plans don't force logo uploads
+  const hasExplicitNonVisualOnly =
+    normalizedIds.length > 0 &&
+    normalizedIds.every((id) => id.startsWith('S') || id.startsWith('D') || id.startsWith('P06') || id.includes('AUDIT'));
+
+  // Only e-commerce/storefront scopes (W03, LaunchSite, Storefront, Marketplace) require product SKUs.
+  // W04 (Booking Forms & Lead Capture) intentionally uses brand/copy assets, NOT product SKUs.
+  const requiresProductCatalog =
+    normalizedIds.some(
+      (id) =>
+        id.startsWith('W03') ||
+        id.includes('LAUNCHSITE') ||
+        id.includes('STOREFRONT') ||
+        id.includes('ECOM') ||
+        id.includes('MARKETPLACE'),
+    ) ||
+    (normalizedIds.length === 0 &&
+      normalizedDesc.some((d) => /\b(storefront|e-?commerce|sku|product shop|marketplace)\b/i.test(d)));
+
+  const requiresBrandAssets =
+    !hasExplicitNonVisualOnly &&
+    (requiresProductCatalog ||
+      normalizedIds.some(
+        (id) => id.startsWith('W') || id.startsWith('B') || id.startsWith('G') || id.startsWith('K') || id.startsWith('T'),
+      ) ||
+      (normalizedIds.length === 0 &&
+        normalizedDesc.some((d) => /\b(brand|logo|website|design|creative|campaign|landing)\b/i.test(d))));
+
+  return { requiresProductCatalog, requiresBrandAssets };
+}
+
 function classifyEngagementScope(
   activeOrders: OrderRecord[],
   activeQuotes: QuoteRecord[],
@@ -107,54 +146,29 @@ function classifyEngagementScope(
 
   for (const ord of activeOrders) {
     if (ord.state === 'COMPLETED') continue;
-    descriptors.push(ord.brief_summary.toLowerCase());
+    descriptors.push(ord.brief_summary);
     for (const line of ord.lines) {
-      rateIds.push(line.rate_id.toUpperCase());
-      descriptors.push(line.name_en.toLowerCase());
+      rateIds.push(line.rate_id);
+      descriptors.push(line.name_en);
     }
   }
   for (const qt of activeQuotes) {
-    descriptors.push(qt.brief_notes.toLowerCase());
+    descriptors.push(qt.brief_notes);
     for (const item of qt.items) {
-      rateIds.push(item.rate_id.toUpperCase());
-      if (item.parent_id) rateIds.push(item.parent_id.toUpperCase());
+      rateIds.push(item.rate_id);
+      if (item.parent_id) rateIds.push(item.parent_id);
     }
   }
 
   const hasInFlightOrder = activeOrders.some((o) => o.state !== 'COMPLETED');
   const hasInFlightQuote = activeQuotes.length > 0;
   const hasActiveSub = subscriptions.some((s) => s.status !== 'CANCELLED');
-  const hasInFlightEngagement = hasInFlightOrder || hasInFlightQuote || hasActiveSub;
-
-  // Audits (S*), documentation-only (D*), or infrastructure maintenance plans don't force logo uploads
-  const hasExplicitNonVisualOnly =
-    rateIds.length > 0 &&
-    rateIds.every((id) => id.startsWith('S') || id.startsWith('D') || id.startsWith('P06') || id.includes('AUDIT'));
-
-  const requiresProductCatalog =
-    rateIds.some(
-      (id) =>
-        id.startsWith('W03') ||
-        id.startsWith('W04') ||
-        id.includes('LAUNCHSITE') ||
-        id.includes('STOREFRONT') ||
-        id.includes('ECOM') ||
-        id.includes('MARKETPLACE'),
-    ) ||
-    (rateIds.length === 0 &&
-      descriptors.some((d) => /\b(storefront|e-?commerce|sku|catalog|product shop|marketplace)\b/i.test(d)));
-
-  const requiresBrandAssets =
-    !hasExplicitNonVisualOnly &&
-    (requiresProductCatalog ||
-      rateIds.some((id) => id.startsWith('W') || id.startsWith('B') || id.startsWith('G') || id.startsWith('K') || id.startsWith('T')) ||
-      (rateIds.length === 0 &&
-        descriptors.some((d) => /\b(brand|logo|website|design|creative|campaign|landing)\b/i.test(d))));
+  const single = classifySingleScope(rateIds, descriptors);
 
   return {
-    requiresProductCatalog,
-    requiresBrandAssets,
-    hasInFlightEngagement,
+    requiresProductCatalog: single.requiresProductCatalog,
+    requiresBrandAssets: single.requiresBrandAssets,
+    hasInFlightEngagement: hasInFlightOrder || hasInFlightQuote || hasActiveSub,
   };
 }
 
@@ -171,7 +185,17 @@ function hasSubstantiveBrief(order: OrderRecord | undefined, quote: QuoteRecord 
 export function deriveWorkspaceOnboarding(
   input: WorkspaceOnboardingStateInput,
 ): WorkspaceOnboardingAssessment {
-  const { session, profile, productsCount, assetsCount, orders, quotes, subscriptions, supportThreads } = input;
+  const {
+    session,
+    profile,
+    productsCount,
+    assetsCount,
+    orders,
+    quotes,
+    subscriptions,
+    supportThreads,
+    failedSections = [],
+  } = input;
 
   if (!session) {
     return {
@@ -206,6 +230,21 @@ export function deriveWorkspaceOnboarding(
     };
   }
 
+  const failedSet = new Set(failedSections);
+  const profileUnavailable = failedSet.has('profile');
+  const ordersUnavailable = failedSet.has('orders');
+  const quotesUnavailable = failedSet.has('quotes');
+  const subsUnavailable = failedSet.has('subscriptions');
+  const productsUnavailable = failedSet.has('products');
+  const assetsUnavailable = failedSet.has('assets');
+  const hasCriticalLoadFailure =
+    profileUnavailable ||
+    ordersUnavailable ||
+    quotesUnavailable ||
+    subsUnavailable ||
+    productsUnavailable ||
+    assetsUnavailable;
+
   const nowMs = Date.now();
   const activeOrders = orders.filter((o) => o.state !== 'CANCELLED');
   const activeQuotes = quotes.filter(
@@ -217,7 +256,7 @@ export function deriveWorkspaceOnboarding(
   const activeSubs = subscriptions.filter((s) => s.status !== 'CANCELLED');
 
   const scopeReqs = classifyEngagementScope(activeOrders, activeQuotes, activeSubs);
-  const profileDone = isProfileComplete(profile);
+  const profileDone = !profileUnavailable && isProfileComplete(profile);
 
   const awaitingPaymentOrder = activeOrders.find((o) => o.state === 'AWAITING_PAYMENT' && o.balance_due_minor > 0);
   const partialBalanceOrder = activeOrders.find(
@@ -259,22 +298,27 @@ export function deriveWorkspaceOnboarding(
     order: 2,
     title_en: 'Business Identity Profile',
     title_bn: 'ব্যবসার প্রোফাইল তথ্য',
-    detail_en: profileDone
-      ? `${profile!.business_name} · ${profile!.industry}`
-      : 'Complete your business name, industry, and overview so execution aligns with your brand.',
-    detail_bn: profileDone
-      ? `${profile!.business_name} · ${profile!.industry}`
-      : 'সঠিক বাস্তবায়নের জন্য ব্যবসার নাম, খাত ও সংক্ষিপ্ত বিবরণ পূরণ করুন।',
-    status: profileDone ? 'COMPLETED' : 'ACTION_REQUIRED',
-    cta_label_en: profileDone ? 'Edit Profile' : 'Complete Profile',
-    cta_label_bn: profileDone ? 'তথ্য দেখুন' : 'প্রোফাইল পূরণ করুন',
-    target_route: '/app/business',
+    detail_en: profileUnavailable
+      ? 'Business profile status temporarily unavailable due to a workspace load error.'
+      : profileDone
+        ? `${profile!.business_name} · ${profile!.industry}`
+        : 'Complete your business name, industry, and overview so execution aligns with your brand.',
+    detail_bn: profileUnavailable
+      ? 'লোড ত্রুটির কারণে ব্যবসার প্রোফাইল তথ্য সাময়িকভাবে অপ্রাপ্য।'
+      : profileDone
+        ? `${profile!.business_name} · ${profile!.industry}`
+        : 'সঠিক বাস্তবায়নের জন্য ব্যবসার নাম, খাত ও সংক্ষিপ্ত বিবরণ পূরণ করুন।',
+    status: profileUnavailable ? 'BLOCKED' : profileDone ? 'COMPLETED' : 'ACTION_REQUIRED',
+    cta_label_en: profileUnavailable ? 'Retry Load' : profileDone ? 'Edit Profile' : 'Complete Profile',
+    cta_label_bn: profileUnavailable ? 'পুনরায় লোড' : profileDone ? 'তথ্য দেখুন' : 'প্রোফাইল পূরণ করুন',
+    target_route: profileUnavailable ? '/app' : '/app/business',
   });
 
   // 3. Brand Assets & Engagement-Scoped Product Inputs
-  const materialsProvided = scopeReqs.requiresProductCatalog
-    ? assetsCount > 0 && productsCount > 0
-    : assetsCount > 0 || productsCount > 0;
+  const materialsProvided =
+    !assetsUnavailable &&
+    !productsUnavailable &&
+    (scopeReqs.requiresProductCatalog ? assetsCount > 0 && productsCount > 0 : assetsCount > 0 || productsCount > 0);
 
   let materialsStatus: OnboardingStepStatus = 'OPTIONAL';
   let materialsDetailEn =
@@ -282,7 +326,11 @@ export function deriveWorkspaceOnboarding(
   let materialsDetailBn =
     'ব্র্যান্ডিং, স্টোরফ্রন্ট বা ক্রিয়েটিভ কাজ না থাকলে এই ধাপ ঐচ্ছিক।';
 
-  if (materialsProvided) {
+  if (assetsUnavailable || productsUnavailable) {
+    materialsStatus = 'BLOCKED';
+    materialsDetailEn = 'Materials readiness could not be verified because workspace assets or products failed to load.';
+    materialsDetailBn = 'অ্যাসেট বা পণ্য তালিকা লোড না হওয়ায় প্রস্তুতি যাচাই করা যায়নি।';
+  } else if (materialsProvided) {
     materialsStatus = 'COMPLETED';
     materialsDetailEn = `${assetsCount} brand asset(s) and ${productsCount} product SKU(s) saved in workspace.`;
     materialsDetailBn = `ওয়ার্কস্পেসে ${assetsCount}টি ব্র্যান্ড অ্যাসেট ও ${productsCount}টি পণ্য সংরক্ষিত আছে।`;
@@ -335,7 +383,14 @@ export function deriveWorkspaceOnboarding(
   let scopeCtaBn = 'কোটেশন অনুরোধ';
   let scopeRoute = '/quotes/new';
 
-  if (activeOrders.length > 0) {
+  if (ordersUnavailable && quotesUnavailable) {
+    scopeStatus = 'BLOCKED';
+    scopeDetailEn = 'Order and quote status temporarily unavailable; retry loading workspace data.';
+    scopeDetailBn = 'অর্ডার ও কোটেশন তথ্য সাময়িকভাবে অপ্রাপ্য; পুনরায় চেষ্টা করুন।';
+    scopeCtaEn = 'Retry Load';
+    scopeCtaBn = 'পুনরায় লোড';
+    scopeRoute = '/app';
+  } else if (activeOrders.length > 0) {
     const briefReady = hasSubstantiveBrief(primaryInFlightOrder, primaryInFlightQuote);
     scopeStatus = briefReady ? 'COMPLETED' : 'ACTION_REQUIRED';
     scopeDetailEn = briefReady
@@ -380,7 +435,7 @@ export function deriveWorkspaceOnboarding(
     target_route: scopeRoute,
   });
 
-  // 5. Manual Payment Verification (including partial balance / deposit awareness)
+  // 5. Manual Payment Verification (isolated strictly from old COMPLETED orders if an unpaid order exists)
   let payStatus: OnboardingStepStatus = hasEngagement ? 'ACTION_REQUIRED' : 'BLOCKED';
   let payDetailEn = 'Payment verification unlocks once an order or accepted quote exists.';
   let payDetailBn = 'অর্ডার বা গৃহীত কোটেশনের পর ম্যানুয়াল পেমেন্ট যাচাই ধাপ সক্রিয় হয়।';
@@ -388,7 +443,11 @@ export function deriveWorkspaceOnboarding(
   let payCtaBn: string | undefined;
   let payRoute: string | undefined;
 
-  if (partialBalanceOrder) {
+  if (ordersUnavailable) {
+    payStatus = 'BLOCKED';
+    payDetailEn = 'Payment verification status is temporarily unavailable while orders fail to load.';
+    payDetailBn = 'অর্ডার তথ্য লোড না হওয়ায় পেমেন্ট যাচাই অবস্থা প্রদর্শন করা যাচ্ছে না।';
+  } else if (partialBalanceOrder) {
     payStatus = 'ACTION_REQUIRED';
     payDetailEn = `Deposit verified on ${partialBalanceOrder.order_code}; remaining balance requires manual payment submission.`;
     payDetailBn = `${partialBalanceOrder.order_code} অর্ডারে আংশিক পেমেন্ট যাচাই হয়েছে; অবশিষ্ট বকেয়া জমা দিন।`;
@@ -431,7 +490,7 @@ export function deriveWorkspaceOnboarding(
     target_route: payRoute,
   });
 
-  // 6. Delivery Review & Revision Readiness
+  // 6. Delivery Review & Revision Readiness (prioritize in-flight reviews/execution over old completed orders)
   let delivStatus: OnboardingStepStatus = 'BLOCKED';
   let delivDetailEn = 'Deliverable inspection opens after execution publishes a versioned release.';
   let delivDetailBn = 'বাস্তবায়ন শেষে ডেলিভারি প্রকাশিত হলে রিভিউ ও অনুমোদন ধাপ সক্রিয় হবে।';
@@ -439,7 +498,11 @@ export function deriveWorkspaceOnboarding(
   let delivCtaBn: string | undefined;
   let delivRoute: string | undefined;
 
-  if (clientReviewOrder) {
+  if (ordersUnavailable) {
+    delivStatus = 'BLOCKED';
+    delivDetailEn = 'Deliverable readiness is temporarily unavailable while orders fail to load.';
+    delivDetailBn = 'অর্ডার লোড না হওয়ায় ডেলিভারি অবস্থা অপ্রাপ্য।';
+  } else if (clientReviewOrder) {
     delivStatus = 'ACTION_REQUIRED';
     delivDetailEn = `Deliverable ready for your inspection on ${clientReviewOrder.order_code}.`;
     delivDetailBn = `${clientReviewOrder.order_code} অর্ডারের ডেলিভারি আপনার রিভিউয়ের জন্য প্রস্তুত।`;
@@ -460,6 +523,10 @@ export function deriveWorkspaceOnboarding(
     delivCtaEn = 'View Milestones';
     delivCtaBn = 'অগ্রগতি দেখুন';
     delivRoute = `/app/orders/${activeExecutionOrder.id}`;
+  } else if (awaitingPaymentOrder || paymentReviewOrder) {
+    delivStatus = 'BLOCKED';
+    delivDetailEn = 'Awaiting payment verification for your active order before deliverable preparation starts.';
+    delivDetailBn = 'নতুন অর্ডারের পেমেন্ট যাচাই সম্পন্ন হলে ডেলিভারি ধাপ চালু হবে।';
   } else if (completedOrder) {
     delivStatus = 'COMPLETED';
     delivDetailEn = `Completed deliverable accepted on ${completedOrder.order_code}.`;
@@ -482,15 +549,69 @@ export function deriveWorkspaceOnboarding(
     target_route: delivRoute,
   });
 
-  // Per-engagement readiness summaries (helps multi-engagement clarity)
+  // Per-engagement readiness summaries (strictly per-order/quote/subscription — never poisoned by another order)
   const engagements: EngagementReadinessItem[] = [];
   for (const ord of activeOrders.slice(0, 6)) {
+    const ordScope = classifySingleScope(
+      ord.lines.map((l) => l.rate_id),
+      [ord.brief_summary, ...ord.lines.map((l) => l.name_en)],
+    );
+    const ordNeedsMaterials =
+      ord.state !== 'COMPLETED' &&
+      ((ordScope.requiresProductCatalog && (productsCount === 0 || assetsCount === 0)) ||
+        (ordScope.requiresBrandAssets && assetsCount === 0 && productsCount === 0));
+    const paymentVerified =
+      ord.state === 'CONFIRMED' ||
+      ord.state === 'IN_PROGRESS' ||
+      ord.state === 'CLIENT_REVIEW' ||
+      ord.state === 'REVISION_REQUESTED' ||
+      ord.state === 'COMPLETED';
+    const ordReady = profileDone && paymentVerified && !ordNeedsMaterials && !hasCriticalLoadFailure;
+
     const status: OnboardingStepStatus =
       ord.state === 'COMPLETED'
         ? 'COMPLETED'
-        : ord.state === 'AWAITING_PAYMENT' || ord.state === 'CLIENT_REVIEW'
+        : ord.state === 'AWAITING_PAYMENT' || ord.state === 'CLIENT_REVIEW' || (paymentVerified && ordNeedsMaterials)
           ? 'ACTION_REQUIRED'
           : 'WAITING_FOR_REVIEW';
+
+    const scopeSummaryEn = ordScope.requiresProductCatalog
+      ? 'Storefront / SKUs & Brand Assets'
+      : ordScope.requiresBrandAssets
+        ? 'Brand / Project Assets'
+        : 'Profile & Brief Only';
+    const scopeSummaryBn = ordScope.requiresProductCatalog
+      ? 'পণ্য তালিকা ও ব্র্যান্ড অ্যাসেট'
+      : ordScope.requiresBrandAssets
+        ? 'ব্র্যান্ড / প্রজেক্ট অ্যাসেট'
+        : 'শুধু প্রোফাইল ও ব্রিফ';
+
+    let nextEn = 'Execution milestone active';
+    let nextBn = 'কাজ চলমান';
+    let targetRoute = `/app/orders/${ord.id}`;
+
+    if (ord.state === 'AWAITING_PAYMENT') {
+      nextEn = ord.verified_paid_minor > 0 ? 'Pay remaining balance' : 'Submit manual payment proof';
+      nextBn = ord.verified_paid_minor > 0 ? 'বকেয়া পেমেন্ট জমা দিন' : 'পেমেন্ট রেফারেন্স জমা দিন';
+      targetRoute = `/checkout/${ord.id}`;
+    } else if (ord.state === 'PAYMENT_REVIEW') {
+      nextEn = 'Awaiting payment verification';
+      nextBn = 'পেমেন্ট যাচাইয়ের অপেক্ষায়';
+    } else if (ord.state === 'CLIENT_REVIEW') {
+      nextEn = 'Inspect published deliverable';
+      nextBn = 'ডেলিভারি ফাইল যাচাই করুন';
+    } else if (ord.state === 'REVISION_REQUESTED') {
+      nextEn = 'Revision in progress';
+      nextBn = 'রিভিশন প্রস্তুত হচ্ছে';
+    } else if (ord.state === 'COMPLETED') {
+      nextEn = 'Delivered & accepted';
+      nextBn = 'সম্পন্ন ও অনুমোদিত';
+    } else if (ordNeedsMaterials) {
+      nextEn = ordScope.requiresProductCatalog && productsCount === 0 ? 'Add starter SKUs' : 'Upload brand assets';
+      nextBn = ordScope.requiresProductCatalog && productsCount === 0 ? 'পণ্য তালিকা যুক্ত করুন' : 'ব্র্যান্ড অ্যাসেট আপলোড করুন';
+      targetRoute = ordScope.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets';
+    }
+
     engagements.push({
       id: ord.id,
       kind: 'ORDER',
@@ -498,35 +619,12 @@ export function deriveWorkspaceOnboarding(
       title_en: ord.brief_summary,
       title_bn: ord.brief_summary,
       status,
-      next_step_en:
-        ord.state === 'AWAITING_PAYMENT'
-          ? ord.verified_paid_minor > 0
-            ? 'Pay remaining balance'
-            : 'Submit manual payment proof'
-          : ord.state === 'CLIENT_REVIEW'
-            ? 'Inspect published deliverable'
-            : ord.state === 'PAYMENT_REVIEW'
-              ? 'Awaiting payment verification'
-              : ord.state === 'REVISION_REQUESTED'
-                ? 'Revision in progress'
-                : ord.state === 'COMPLETED'
-                  ? 'Delivered & accepted'
-                  : 'Execution milestone active',
-      next_step_bn:
-        ord.state === 'AWAITING_PAYMENT'
-          ? ord.verified_paid_minor > 0
-            ? 'বকেয়া পেমেন্ট জমা দিন'
-            : 'পেমেন্ট রেফারেন্স জমা দিন'
-          : ord.state === 'CLIENT_REVIEW'
-            ? 'ডেলিভারি ফাইল যাচাই করুন'
-            : ord.state === 'PAYMENT_REVIEW'
-              ? 'পেমেন্ট যাচাইয়ের অপেক্ষায়'
-              : ord.state === 'REVISION_REQUESTED'
-                ? 'রিভিশন প্রস্তুত হচ্ছে'
-                : ord.state === 'COMPLETED'
-                  ? 'সম্পন্ন ও অনুমোদিত'
-                  : 'কাজ চলমান',
-      target_route: ord.state === 'AWAITING_PAYMENT' ? `/checkout/${ord.id}` : `/app/orders/${ord.id}`,
+      scope_summary_en: scopeSummaryEn,
+      scope_summary_bn: scopeSummaryBn,
+      ready_for_execution: ordReady,
+      next_step_en: nextEn,
+      next_step_bn: nextBn,
+      target_route: targetRoute,
     });
   }
   for (const qt of activeQuotes.slice(0, 4)) {
@@ -537,12 +635,21 @@ export function deriveWorkspaceOnboarding(
       title_en: qt.brief_notes,
       title_bn: qt.brief_notes,
       status: qt.state === 'OFFERED' ? 'ACTION_REQUIRED' : 'SUBMITTED',
+      scope_summary_en: qt.state === 'OFFERED' ? 'Scoped Offer Ready' : 'Founder Scope Review',
+      scope_summary_bn: qt.state === 'OFFERED' ? 'দর প্রস্তাব প্রস্তুত' : 'ফাউন্ডার পর্যালোচনা',
+      ready_for_execution: false,
       next_step_en: qt.state === 'OFFERED' ? 'Review & accept founder offer' : 'Awaiting founder offer',
       next_step_bn: qt.state === 'OFFERED' ? 'অফার পর্যালোচনা ও গ্রহণ করুন' : 'ফাউন্ডারের অফারের অপেক্ষায়',
       target_route: '/quotes/new',
     });
   }
   for (const sub of activeSubs.slice(0, 4)) {
+    const subReady =
+      profileDone &&
+      sub.status === 'ACTIVE' &&
+      sub.entitlement_status !== 'UNDERFUNDED_REVIEW' &&
+      !sub.pending_renewal_order_id &&
+      !hasCriticalLoadFailure;
     engagements.push({
       id: sub.id,
       kind: 'SUBSCRIPTION',
@@ -555,6 +662,9 @@ export function deriveWorkspaceOnboarding(
           : sub.status === 'ACTIVE'
             ? 'COMPLETED'
             : 'WAITING_FOR_REVIEW',
+      scope_summary_en: '30-Day Manual Retainer',
+      scope_summary_bn: '৩০-দিনের ম্যানুয়াল রিটেনার',
+      ready_for_execution: subReady,
       next_step_en: sub.pending_renewal_order_id
         ? 'Complete renewal order payment'
         : sub.entitlement_status === 'UNDERFUNDED_REVIEW'
@@ -575,7 +685,7 @@ export function deriveWorkspaceOnboarding(
 
   // Secondary actions when multiple tasks need attention
   const secondaryActions: SecondaryActionItem[] = [];
-  if (!profileDone) {
+  if (!profileDone && !profileUnavailable) {
     secondaryActions.push({
       id: 'sec_profile',
       label_en: 'Complete Business Profile',
@@ -674,6 +784,18 @@ export function deriveWorkspaceOnboarding(
       target_route: '/app/subscriptions',
       urgency: 'ACTION_REQUIRED',
     };
+  } else if (hasCriticalLoadFailure) {
+    nextAction = {
+      id: 'resolve_partial_load',
+      title_en: 'Restore workspace sections to confirm readiness',
+      title_bn: 'প্রস্তুতি নিশ্চিত করতে ওয়ার্কস্পেস তথ্য পুনরায় লোড করুন',
+      description_en: `Some workspace sections failed to load (${failedSections.join(', ')}). Retry before taking action.`,
+      description_bn: 'কিছু তথ্য লোড না হওয়ায় প্রস্তুতি যাচাই সম্পন্ন হয়নি। পুনরায় লোড করুন।',
+      cta_label_en: 'Retry Workspace Load',
+      cta_label_bn: 'পুনরায় লোড করুন',
+      target_route: '/app',
+      urgency: 'ACTION_REQUIRED',
+    };
   } else if (!profileDone) {
     nextAction = {
       id: 'complete_profile',
@@ -764,11 +886,24 @@ export function deriveWorkspaceOnboarding(
     };
   }
 
+  const hasBlockingWork = Boolean(
+    awaitingPaymentOrder ||
+      partialBalanceOrder ||
+      paymentReviewOrder ||
+      underfundedSub ||
+      pendingRenewalSub?.pending_renewal_order_id ||
+      materialsStatus === 'ACTION_REQUIRED',
+  );
+
   return {
     checklist,
     nextAction,
     secondaryActions: secondaryActions.slice(0, 3),
     engagements,
-    readyForExecution: profileDone && Boolean(activeExecutionOrder || completedOrder),
+    readyForExecution:
+      !hasCriticalLoadFailure &&
+      profileDone &&
+      !hasBlockingWork &&
+      Boolean(activeExecutionOrder || completedOrder),
   };
 }

@@ -1216,6 +1216,18 @@ export class RealRepository implements IRepository {
     return ok(data as ServiceFamilyDTO);
   }
 
+  async adminGetContentSettings() {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<ContentSettingsRecord>();
+    const sess = await this.getSession();
+    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
+      return fail<ContentSettingsRecord>('FORBIDDEN', 'Founder admin privileges required.');
+    }
+    const { data, error } = await client.rpc('rpc_admin_get_content');
+    if (error || !data) return mapSupabaseError<ContentSettingsRecord>(error, 'Failed to load admin content settings.');
+    return ok(data as ContentSettingsRecord);
+  }
+
   async adminSaveContent(settings: ContentSettingsRecord) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<ContentSettingsRecord>();

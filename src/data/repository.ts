@@ -213,6 +213,7 @@ export interface IRepository {
   /** @deprecated Compatibility alias — use adminListRateDrafts() */
   adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
+  adminGetContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>>;
   adminUploadPaymentQr(

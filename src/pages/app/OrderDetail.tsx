@@ -123,8 +123,8 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
     if (decision === 'APPROVED') {
       trackConversionEvent('delivery_accepted', {
         locale,
-        flowKey: deliveryId,
-        props: { order_code: order.order_code },
+        flowKey: 'delivery-accept',
+        props: { action: 'approved' },
       });
     }
     setConfirmApproveDeliveryId(null);

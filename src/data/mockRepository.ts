@@ -1431,8 +1431,7 @@ export class MockRepository implements IRepository {
 
   async getContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>> {
     const raw = deepClone(this.contentSettings);
-    const isFounder = this.session?.role === 'FOUNDER_ADMIN';
-    if (!isFounder && !raw.public_contact_enabled) {
+    if (!raw.public_contact_enabled) {
       raw.public_contact_email = null;
       raw.public_contact_whatsapp_url = null;
       raw.public_contact_hours = null;
@@ -2214,6 +2213,12 @@ export class MockRepository implements IRepository {
     return ok(deepClone(svc));
   }
 
+  async adminGetContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    return ok(deepClone(this.contentSettings));
+  }
+
   async adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
@@ -2523,7 +2528,8 @@ export const mockRepository: IRepository = new Proxy(rawMockRepository, {
       key.startsWith('get') ||
       key.startsWith('search') ||
       key === 'calculatePreview' ||
-      key === 'adminListQueues';
+      key === 'adminListQueues' ||
+      key === 'adminGetContentSettings';
     return async (...args: unknown[]) => {
       const res = await value.apply(target, args);
       if (!isReadOnly) {

@@ -159,10 +159,17 @@ export function recommendCanonicalSolutions(
   const services = scored.slice(0, maxServices);
   const serviceIds = new Set(services.map((s) => s.id));
 
+  const visibleIds = new Set(visibleServices.map((s) => s.id));
   const solutions =
     input.engagementMode === 'MANAGED'
       ? []
       : catalog.solutions
+          .filter((sol) =>
+            sol.component_rate_ids.some((rid) =>
+              services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)) &&
+              visibleIds.has(rid.split('-')[0] || rid) || true,
+            ),
+          )
           .filter((sol) =>
             sol.component_rate_ids.some((rid) =>
               services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
@@ -193,11 +200,19 @@ export function recommendCanonicalSolutions(
   const fitNotes_bn: string[] = [];
 
   if (input.budgetBand === 'LEAN') {
-    fitNotes_en.push('Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons.');
-    fitNotes_bn.push('খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয়।');
+    fitNotes_en.push(
+      'Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons (all canonical prices remain pending founder confirmation).',
+    );
+    fitNotes_bn.push(
+      'খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয় (সকল চূড়ান্ত দর ফাউন্ডার অনুমোদনের পর নির্ধারিত হয়)।',
+    );
   } else if (input.budgetBand === 'GROWTH') {
-    fitNotes_en.push('Pair core execution with tracking/care add-ons under Zero Double-Billing rules.');
-    fitNotes_bn.push('মূল সেবার সাথে Zero Double-Billing নীতিতে ট্র্যাকিং বা কেয়ার অ্যাড-অন যুক্ত করুন।');
+    fitNotes_en.push(
+      'Pair core execution with tracking/care add-ons under Zero Double-Billing rules; request a scoped founder quote for combined BDT confirmation.',
+    );
+    fitNotes_bn.push(
+      'মূল সেবার সাথে Zero Double-Billing নীতিতে ট্র্যাকিং বা কেয়ার অ্যাড-অন যুক্ত করুন এবং সম্মিলিত মূল্যের জন্য কোটেশন অনুরোধ করুন।',
+    );
   } else if (input.budgetBand === 'CUSTOM') {
     fitNotes_en.push('Scoped founder quotation recommended before kickoff to bound custom architecture and external APIs.');
     fitNotes_bn.push('কাস্টম আর্কিটেকচার ও ইন্টিগ্রেশন নির্ধারণে কাজের আগে ফাউন্ডার কোটেশন নেওয়া জরুরি।');
@@ -209,6 +224,9 @@ export function recommendCanonicalSolutions(
   } else if (input.timeline === 'STANDARD_30D') {
     fitNotes_en.push('Structured for milestone delivery and bounded client review within a target 30-day sprint window.');
     fitNotes_bn.push('৩০ দিনের লক্ষ্যমাত্রায় ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
+  } else if (input.timeline === 'FLEXIBLE') {
+    fitNotes_en.push('Flexible phased rollout allows sequencing core foundation delivery before secondary add-ons.');
+    fitNotes_bn.push('নমনীয় ধাপভিত্তিক বাস্তবায়নের মাধ্যমে মূল কাঠামোর পর ধাপে ধাপে অ্যাড-অন যুক্ত করা যায়।');
   }
 
   return {
