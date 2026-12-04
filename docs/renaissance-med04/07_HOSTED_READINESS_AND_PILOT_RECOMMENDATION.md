@@ -1,3 +1,5 @@
+> **SUPERSEDED / NOT AUTHORIZED FOR DEPLOYMENT:** This historical proposal contains unverified hosting capacity/cost, incorrect pilot descriptions, outdated migration/storage references and unsupported readiness claims. Do not follow its deployment instructions. Use the corrected [release evidence and approval record](08_FINAL_RELEASE_REPORT.md), repository constitution, deployment runbook and founder launch checklist. Confirm current provider terms and actual hosted state, and reconcile proposed offerings against the official catalog. Vercel Hobby is not an eligible commercial deployment plan under repository governance. No production or staging promotion is authorized by this document.
+
 # Deliverable 07: Hosted Readiness & Pilot Recommendation
 **Project:** MeticulouSaaS IT™ — Project Renaissance (Phase IV)  
 **Document Ref:** MED-04-DELIV-07  
