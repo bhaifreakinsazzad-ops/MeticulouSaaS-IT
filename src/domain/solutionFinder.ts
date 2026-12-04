@@ -17,11 +17,15 @@ export type FinderObjective =
 
 export type FinderEngagementMode = 'ONE_TIME' | 'MANAGED' | 'EITHER';
 export type FinderComplexity = 'STARTER' | 'STANDARD' | 'ENTERPRISE';
+export type FinderBudgetBand = 'ANY' | 'LEAN' | 'GROWTH' | 'CUSTOM';
+export type FinderTimeline = 'ANY' | 'URGENT_7D' | 'STANDARD_30D' | 'FLEXIBLE';
 
 export interface SolutionFinderInput {
   objective: FinderObjective;
   engagementMode: FinderEngagementMode;
   complexity: FinderComplexity;
+  budgetBand?: FinderBudgetBand;
+  timeline?: FinderTimeline;
 }
 
 export interface SolutionFinderResult {
@@ -32,6 +36,8 @@ export interface SolutionFinderResult {
   rationale_en: string;
   rationale_bn: string;
   recommendQuoteFallback: boolean;
+  fitNotes_en: string[];
+  fitNotes_bn: string[];
 }
 
 const OBJECTIVE_DEPT_MAP: Record<
@@ -126,6 +132,8 @@ export function recommendCanonicalSolutions(
       rationale_en: 'Catalog is loading. You may submit a custom quote request directly.',
       rationale_bn: 'ক্যাটালগ লোড হচ্ছে। আপনি সরাসরি কাস্টম কোটেশন অনুরোধ পাঠাতে পারেন।',
       recommendQuoteFallback: true,
+      fitNotes_en: [],
+      fitNotes_bn: [],
     };
   }
 
@@ -178,7 +186,30 @@ export function recommendCanonicalSolutions(
   const recommendQuoteFallback =
     services.length === 0 ||
     input.complexity === 'ENTERPRISE' ||
+    input.budgetBand === 'CUSTOM' ||
     services.every((s) => s.availability !== 'ACTIVE');
+
+  const fitNotes_en: string[] = [];
+  const fitNotes_bn: string[] = [];
+
+  if (input.budgetBand === 'LEAN') {
+    fitNotes_en.push('Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons.');
+    fitNotes_bn.push('খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয়।');
+  } else if (input.budgetBand === 'GROWTH') {
+    fitNotes_en.push('Pair core execution with tracking/care add-ons under Zero Double-Billing rules.');
+    fitNotes_bn.push('মূল সেবার সাথে Zero Double-Billing নীতিতে ট্র্যাকিং বা কেয়ার অ্যাড-অন যুক্ত করুন।');
+  } else if (input.budgetBand === 'CUSTOM') {
+    fitNotes_en.push('Scoped founder quotation recommended before kickoff to bound custom architecture and external APIs.');
+    fitNotes_bn.push('কাস্টম আর্কিটেকচার ও ইন্টিগ্রেশন নির্ধারণে কাজের আগে ফাউন্ডার কোটেশন নেওয়া জরুরি।');
+  }
+
+  if (input.timeline === 'URGENT_7D') {
+    fitNotes_en.push('Upload brand logo, copy, and product inputs immediately in Workspace to accelerate 7-day execution.');
+    fitNotes_bn.push('দ্রুত ৭ দিনে বাস্তবায়নের জন্য ওয়ার্কস্পেসে লোগো, কপি ও পণ্যের তথ্য আগে থেকেই আপলোড করুন।');
+  } else if (input.timeline === 'STANDARD_30D') {
+    fitNotes_en.push('Structured for milestone delivery and bounded client review within a 30-day sprint window.');
+    fitNotes_bn.push('৩০ দিনের ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
+  }
 
   return {
     services,
@@ -188,5 +219,7 @@ export function recommendCanonicalSolutions(
     rationale_en: rule.rationale_en,
     rationale_bn: rule.rationale_bn,
     recommendQuoteFallback,
+    fitNotes_en,
+    fitNotes_bn,
   };
 }

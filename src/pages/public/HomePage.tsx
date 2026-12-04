@@ -444,6 +444,16 @@ export const HomePage: React.FC = () => {
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{pt.desc}</p>
               </div>
             ))}
+            <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-4 space-y-1.5">
+              <h3 className="text-sm font-semibold text-[var(--accent-gold)]">
+                {locale === 'bn' ? 'Zero Double-Billing সুরক্ষা কাঠামো' : 'Zero Double-Billing Architecture'}
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {locale === 'bn'
+                  ? 'সমাধান প্যাকেজ নিলে অন্তর্ভুক্ত একক সেবার জন্য আলাদা বিল হয় না, অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় এবং প্রতিটি অনুমোদিত পেমেন্টে একটিই রসিদ ইস্যু হয়।'
+                  : 'Solution bundles consolidate component scopes without double-charging standalone items, add-ons attach strictly to compatible parents, and each verified payment produces a single ledger receipt.'}
+              </p>
+            </div>
           </div>
         </div>
 

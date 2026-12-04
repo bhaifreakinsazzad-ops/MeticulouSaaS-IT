@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check, CheckCircle2, Download, MessageSquareWarning } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { OrderRecord, OrderState, PaymentSubmissionRecord, ReceiptRecord } from '../../domain/types';
 import { AppLink } from '../../router';
@@ -105,6 +106,13 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       setErrorMsg(res.error.message);
       toast.error(res.error.message);
       return;
+    }
+    if (decision === 'APPROVED') {
+      trackConversionEvent('delivery_accepted', {
+        locale,
+        flowKey: deliveryId,
+        props: { order_code: order.order_code },
+      });
     }
     setConfirmApproveDeliveryId(null);
     setFeedbackText('');

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord, ErrorCode } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
@@ -181,6 +182,11 @@ export const CheckoutPage: React.FC = () => {
       toast.error(msg);
       return;
     }
+    trackConversionEvent('order_created', {
+      locale,
+      flowKey: res.data.id,
+      props: { order_code: res.data.order_code, item_count: res.data.lines.length },
+    });
     toast.success(
       locale === 'bn'
         ? `অর্ডার ${res.data.order_code} তৈরি হয়েছে।`

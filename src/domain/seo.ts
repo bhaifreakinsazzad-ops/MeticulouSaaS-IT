@@ -1,0 +1,224 @@
+import type { CatalogSummary, Locale } from './types';
+
+export const CANONICAL_ORIGIN = 'https://app-meticulousaas.nonspot.shop';
+
+export interface RouteSeoMetadata {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  robots: 'index, follow' | 'noindex, nofollow';
+  ogType: 'website' | 'product';
+  jsonLd: Array<Record<string, unknown>>;
+}
+
+const PRIVATE_PREFIXES = ['/app', '/admin', '/checkout', '/cart', '/quotes', '/login', '/register', '/reset', '/auth'];
+
+export function isPrivateNoIndexRoute(pathname: string): boolean {
+  const clean = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  return PRIVATE_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
+}
+
+export function resolveRouteSeo(
+  pathname: string,
+  catalog: CatalogSummary | null | undefined,
+  locale: Locale = 'en',
+): RouteSeoMetadata {
+  const clean = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const canonicalUrl = `${CANONICAL_ORIGIN}${clean === '/' ? '/' : clean}`;
+
+  if (isPrivateNoIndexRoute(clean)) {
+    return {
+      title:
+        locale === 'bn'
+          ? 'নিরাপদ সেশন — MeticulouSaaS IT'
+          : 'Protected Workspace & Commerce — MeticulouSaaS IT',
+      description:
+        'Private authenticated customer workspace, checkout, quotation desk, and founder governance console for MeticulouSaaS IT.',
+      canonicalUrl,
+      robots: 'noindex, nofollow',
+      ogType: 'website',
+      jsonLd: [],
+    };
+  }
+
+  const orgSchema: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'MeticulouSaaS IT',
+    url: CANONICAL_ORIGIN,
+    email: 'meticulousaas@gmail.com',
+    slogan: 'Every Digital Need. One Intelligent Solution.',
+    areaServed: 'BD',
+  };
+
+  if (clean === '/') {
+    const professionalServiceSchema: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@type': 'ProfessionalService',
+      name: 'MeticulouSaaS IT',
+      url: CANONICAL_ORIGIN,
+      description:
+        'Bangladesh-first SI-powered digital solutions platform and SaaS agency across 7 departments and 39 service families.',
+      areaServed: 'Bangladesh',
+      serviceType: [
+        'SaaS & Product Engineering',
+        'Artificial & Synthetic Intelligence',
+        'Web & Digital Commerce',
+        'Business Strategy & Intelligence',
+        'Branding & Creative Production',
+        'Business Communication & Documentation',
+        'Marketing, Sales & Growth',
+      ],
+    };
+    const faqSchema: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Why do canonical catalog items show Pending approval instead of prices?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'All 145 canonical rows remain PRE_RELEASE or PILOT_GATE until explicit founder commercial approval. Request a scoped quote for a bounded BDT offer.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does submitting a payment reference immediately confirm my order?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No. Payment submission moves the order to PAYMENT_REVIEW until founder ledger verification confirms payment and issues a watermarked receipt.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'How does Zero Double-Billing work?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Solution bundles include constituent scope without double-charging standalone equivalents, and compatible add-ons attach strictly to valid parent service families.',
+          },
+        },
+      ],
+    };
+
+    return {
+      title: 'MeticulouSaaS IT — Every Digital Need. One Intelligent Solution.',
+      description:
+        'Bangladesh-first SI-powered digital solutions platform and SaaS agency. Explore 7 departments, 39 service families, 14 solution bundles, and 9 managed plan families.',
+      canonicalUrl: `${CANONICAL_ORIGIN}/`,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema, professionalServiceSchema, faqSchema],
+    };
+  }
+
+  if (clean.startsWith('/services/')) {
+    const slug = decodeURIComponent(clean.slice('/services/'.length));
+    const svc = catalog?.services.find((s) => s.slug === slug);
+    if (svc) {
+      const serviceSchema: Record<string, unknown> = {
+        '@context': 'https://schema.org',
+        '@type': 'Service',
+        serviceType: svc.name_en,
+        name: `${svc.id} · ${svc.name_en}`,
+        description: svc.summary_en,
+        provider: {
+          '@type': 'Organization',
+          name: 'MeticulouSaaS IT',
+          url: CANONICAL_ORIGIN,
+        },
+        areaServed: 'Bangladesh',
+        url: canonicalUrl,
+      };
+      return {
+        title:
+          locale === 'bn'
+            ? `${svc.id} · ${svc.name_bn} — MeticulouSaaS IT`
+            : `${svc.id} · ${svc.name_en} — MeticulouSaaS IT`,
+        description: locale === 'bn' ? svc.summary_bn : svc.summary_en,
+        canonicalUrl,
+        robots: 'index, follow',
+        ogType: 'product',
+        jsonLd: [orgSchema, serviceSchema],
+      };
+    }
+  }
+
+  if (clean === '/services') {
+    return {
+      title:
+        locale === 'bn'
+          ? 'সেবা মার্কেটপ্লেস (৩৯টি পরিবার) — MeticulouSaaS IT'
+          : 'Service Marketplace (39 Families) — MeticulouSaaS IT',
+      description:
+        'Explore 7 departments and 39 canonical digital service families with side-by-side comparison, scope boundaries, and add-on configuration.',
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema],
+    };
+  }
+
+  if (clean === '/solutions') {
+    return {
+      title:
+        locale === 'bn'
+          ? 'সমাধান প্যাকেজ (১৪টি বান্ডেল) — MeticulouSaaS IT'
+          : 'Curated Solution Bundles (14) — MeticulouSaaS IT',
+      description:
+        '14 bundled digital transformation solutions protected by Zero Double-Billing rules and scoped quote pricing.',
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema],
+    };
+  }
+
+  if (clean === '/plans') {
+    return {
+      title:
+        locale === 'bn'
+          ? 'ম্যানেজড কেয়ার প্ল্যান (৯ পরিবার / ১০ স্তর) — MeticulouSaaS IT'
+          : 'Managed Retainer Plans (9 Families / 10 Tiers) — MeticulouSaaS IT',
+      description:
+        'Compare 9 managed care plan families across 10 tiers with fixed 30-day manual renewals and zero silent auto-charges.',
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema],
+    };
+  }
+
+  if (clean === '/preview/launchsite') {
+    return {
+      title: 'LaunchSite Interactive Storefront Preview — MeticulouSaaS IT',
+      description:
+        'Preview your store name, local logo, accent color, and starter SKUs across desktop and mobile frames locally in your browser.',
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema],
+    };
+  }
+
+  if (clean === '/search') {
+    return {
+      title: 'Search & Solution Finder — MeticulouSaaS IT',
+      description:
+        'Search 39 service families, 14 solution bundles, 9 managed plan families, or run the interactive Solution Finder.',
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      jsonLd: [orgSchema],
+    };
+  }
+
+  return {
+    title: 'MeticulouSaaS IT — Every Digital Need. One Intelligent Solution.',
+    description: 'Bangladesh-first SI-powered digital solutions platform and SaaS agency.',
+    canonicalUrl,
+    robots: 'index, follow',
+    ogType: 'website',
+    jsonLd: [orgSchema],
+  };
+}

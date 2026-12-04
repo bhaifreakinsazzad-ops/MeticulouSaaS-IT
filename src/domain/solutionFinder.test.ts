@@ -122,3 +122,26 @@ test('checkout and auth forms expose a customer return path without removing aut
   assert.ok(auth.includes('/register${customerReturnQuery}'));
   assert.ok(auth.includes('/login${customerReturnQuery}'));
 });
+
+test('optional budgetBand and timeline inputs add bilingual fit notes without breaking canonical rankings', () => {
+  const baseline = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STANDARD',
+  });
+  const constrained = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STANDARD',
+    budgetBand: 'CUSTOM',
+    timeline: 'URGENT_7D',
+  });
+
+  assert.deepEqual(
+    constrained.services.map((s) => s.id),
+    baseline.services.map((s) => s.id),
+  );
+  assert.equal(constrained.recommendQuoteFallback, true);
+  assert.equal(constrained.fitNotes_en.length, 2);
+  assert.equal(constrained.fitNotes_bn.length, 2);
+});

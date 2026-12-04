@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
@@ -186,6 +187,11 @@ export const AdminPaymentsPage: React.FC = () => {
         toast.error(msg);
         return;
       }
+      trackConversionEvent('payment_verified', {
+        locale,
+        flowKey: pendingDialog.paymentId,
+        props: { receipt_number: res.data.receipt.receipt_number },
+      });
       const okMsg = `Verified payment ${pendingDialog.paymentId} (${formatBDTMinor(pendingDialog.amountMinor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
       setFeedback(okMsg);
       toast.success(okMsg);

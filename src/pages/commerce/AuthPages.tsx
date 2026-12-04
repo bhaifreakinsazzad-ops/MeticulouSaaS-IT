@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import { sanitizeRedirectPath } from '../../domain/validation';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -46,6 +47,11 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
       const sess = await refreshSession();
       setCallbackLoading(false);
       if (sess) {
+        trackConversionEvent('account_verified', {
+          locale,
+          flowKey: sess.role,
+          props: { auth_mode: 'callback' },
+        });
         navigate(sanitizeRedirectPath(rawRedirect, sess.role));
       }
     })();
@@ -145,6 +151,11 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
         setFormMsg(res.error?.message ?? 'Registration failed.');
         return;
       }
+      trackConversionEvent('account_created', {
+        locale,
+        flowKey: 'register',
+        props: { email_confirmation_required: Boolean(res.data.emailConfirmationRequired) },
+      });
       if (res.data.emailConfirmationRequired || !res.data.session) {
         setSuccessMsg(
           locale === 'bn'
@@ -154,7 +165,14 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
         return;
       }
       const sess = await refreshSession();
-      if (sess) navigate(sanitizeRedirectPath(rawRedirect, sess.role));
+      if (sess) {
+        trackConversionEvent('account_verified', {
+          locale,
+          flowKey: sess.role,
+          props: { auth_mode: 'register' },
+        });
+        navigate(sanitizeRedirectPath(rawRedirect, sess.role));
+      }
       return;
     }
 

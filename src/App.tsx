@@ -1,11 +1,13 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { MotionConfig } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext';
+import { resolveRouteSeo } from './domain/seo';
 import { RouterProvider, useRouter } from './router';
 import { TopNav } from './components/ui/TopNav';
 import { OfflineBanner } from './components/ui/OfflineBanner';
 import { Footer } from './components/ui/Footer';
 import { ConsoleSkeleton } from './components/ui/Skeleton';
+import { BusinessConcierge } from './components/concierge/BusinessConcierge';
 
 // Eager Landing Page (kept in initial bundle for fast LCP)
 import { HomePage } from './pages/public/HomePage';
@@ -272,11 +274,64 @@ const RouteView: React.FC = () => {
   );
 };
 
+const upsertMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+};
+
+const RouteSeoEffect: React.FC = () => {
+  const { pathname } = useRouter();
+  const { catalog, locale } = useApp();
+
+  useEffect(() => {
+    const seo = resolveRouteSeo(pathname, catalog, locale);
+    document.title = seo.title;
+    upsertMetaTag('name', 'description', seo.description);
+    upsertMetaTag('name', 'robots', seo.robots);
+    upsertMetaTag('property', 'og:title', seo.title);
+    upsertMetaTag('property', 'og:description', seo.description);
+    upsertMetaTag('property', 'og:type', seo.ogType);
+
+    let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', seo.canonicalUrl);
+
+    const existingJsonLd = document.head.querySelector('#msit-route-jsonld');
+    if (seo.jsonLd.length === 0) {
+      existingJsonLd?.remove();
+    } else {
+      const script =
+        existingJsonLd instanceof HTMLScriptElement
+          ? existingJsonLd
+          : Object.assign(document.createElement('script'), {
+              id: 'msit-route-jsonld',
+              type: 'application/ld+json',
+            });
+      script.textContent = JSON.stringify(seo.jsonLd.length === 1 ? seo.jsonLd[0] : seo.jsonLd);
+      if (!existingJsonLd) {
+        document.head.appendChild(script);
+      }
+    }
+  }, [pathname, catalog, locale]);
+
+  return null;
+};
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>
         <RouterProvider>
+          <RouteSeoEffect />
           <div className="min-h-screen flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
             <TopNav />
             <OfflineBanner />
@@ -285,6 +340,7 @@ export default function App() {
               <RouteView />
             </main>
             <Footer />
+            <BusinessConcierge />
           </div>
         </RouterProvider>
       </AppProvider>
