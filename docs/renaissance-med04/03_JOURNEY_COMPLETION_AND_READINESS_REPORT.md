@@ -4,114 +4,53 @@
 **Directive:** MED-04 (Version 4.0)  
 **Classification:** End-to-End Customer & Founder Journey Audit  
 **Authority:** Founder's Executive Office  
-**Date:** 2026-12-04  
+**Date:** 2026-12-04
 
 ---
 
 ### Executive Journey Audit Matrix
 
-| Journey ID | Journey Name | Actors | Core Routes | Critical Validations | Status |
+Verification status below explicitly separates **Code & Unit-Verified** (implemented in TypeScript/SQL and validated by automated domain/repository/static tests plus `VITE_DEMO_MODE=false` build) from **Browser / Live-DB Verification** (`scripts/e2e-verify.ts` and `scripts/e2e-integration.ts` scripted for CI `browser-e2e` and `db-integration` jobs, as headless Chromium and local Supabase PostgreSQL are absent in this sandbox).
+
+| Journey ID | Journey Name | Actors | Core Routes | Code & Test Evidence | Browser / Live-DB Gate |
 |---|---|---|---|---|---|
-| **J-01** | Guest Discovery & Diagnostic Recommendation | Public Visitor / Prospect | `/`, `/services`, `/services/:slug`, `/solutions`, `/plans`, `/search` | Zero active canonical prices exposed; 7 departments covered; Solution Finder recommendations strictly canonical; zero horizontal overflow at 360px, 390px, 768px, 1440px. | **VERIFIED** |
-| **J-02** | Interactive Service Configurator | Guest / Authenticated Customer | `/services/:slug` (e.g. `/services/w03-e-commerce-digital-storefront`) | Bounded integer quantities (1..10,000); incompatible add-on guard; Zero Double-Billing check; illustrative warning banner for demo fixtures. | **VERIFIED** |
-| **J-03** | Scoped Quotation Desk | Guest -> Customer | `/quotes/new` | 7-department structured brief template; guest draft preservation across login; cross-account draft isolation; founder quote offer review and acceptance with policy consent. | **VERIFIED** |
-| **J-04** | Checkout & Manual Payment Verification | Customer & Founder Admin | `/checkout`, `/checkout/:id`, `/admin/payments` | MFS reference normalization (whitespace/hyphen stripping); permanent duplicate reference lock; proof upload validation; founder approval issues immutable receipt; partial refunds. | **VERIFIED** |
-| **J-05** | Persisted Engagement Onboarding | Customer & Founder Admin | `/app/orders/:id`, `/admin/orders` | Requirements auto-provisioned by department; cross-tenant asset & SKU isolation; customer submit with min 3-char note; founder review with min 5-char rejection reason. | **VERIFIED** |
-| **J-06** | Deliverable Inspection & Bounded Revisions | Customer & Founder Admin | `/app/orders/:id`, `/admin/deliveries` | Mandatory 5-point founder QA checklist before publishing; superseded delivery versions locked; bounded revision allowance enforcement; client acceptance marks order COMPLETED. | **VERIFIED** |
-| **J-07** | Client Business Operating System | Authenticated Customer | `/app`, `/app/business`, `/app/assets`, `/app/products`, `/app/orders`, `/app/billing`, `/app/support`, `/app/notifications`, `/app/security` | Isolated multi-tenant workspace; private file vault; bilingual status views; in-app notifications; TOTP MFA security enrollment. | **VERIFIED** |
-| **J-08** | Founder Command Center & Commercial Governance | Single Founder Super Admin | `/admin`, `/admin/orders`, `/admin/payments`, `/admin/deliveries`, `/admin/prices`, `/admin/subscriptions`, `/admin/settings` | Gross, Refunded, and Net verified receipt reporting; rate draft optimistic concurrency control (`expected_price_version`); payment receiver toggle gate; commercial hold safety. | **VERIFIED** |
+| **J-01** | Guest Discovery & Diagnostic Recommendation | Public Visitor / Prospect | `/`, `/services`, `/services/:slug`, `/solutions`, `/plans`, `/search` | `PUBLIC_CATALOG` (`7` depts, `39` services), `solutionFinder.test.ts` (`11/11` PASS), `catalog.test.ts` (`1/1` PASS), `seo.test.ts` (`4/4` PASS) | `e2e-verify.ts` (CI `browser-e2e`) |
+| **J-02** | Interactive Service Configurator | Guest / Customer | `/services/:slug` (e.g., `/services/w03-e-commerce-digital-storefront`) | `pricing.test.ts` (`15/15` PASS), add-on compatibility + Zero Double-Billing guards, `VITE_DEMO_MODE=false` commercial HOLD lock | `e2e-verify.ts` (CI `browser-e2e`) |
+| **J-03** | Scoped Quotation Desk | Guest -> Customer -> Founder | `/quotes/new`, `/admin/orders` | `commercialContext.test.ts` (`8/8` PASS), `QuoteNewPage.tsx` `prevOwnerRef` + `loadSeqRef`, `0019` `rpc_request_quote` & `rpc_accept_quote` | `e2e-verify.ts` & `e2e-integration.ts` |
+| **J-04** | Checkout & Manual Payment Verification | Customer & Founder Admin | `/checkout`, `/checkout/:id`, `/admin/payments` | `mockRepository.test.ts` & `realRepository.test.ts`, normalized `DUPLICATE_REFERENCE` lock, partial refunds, immutable receipts | `e2e-integration.ts` & `rls_and_ledger_smoke.sql` |
+| **J-05** | Persisted Engagement Onboarding | Customer & Founder Admin | `/app/orders/:id`, `/admin/orders` | `0019` `engagement_requirements`, `onboarding.test.ts` (`9/9` PASS), `OrderDetail.tsx` (`order-requirements-section`), `AdminOperationsPages.tsx` review actions, cross-tenant `FORBIDDEN` guard | `e2e-verify.ts`, `e2e-integration.ts`, `rls_and_ledger_smoke.sql` |
+| **J-06** | Deliverable Inspection & Bounded Revisions | Customer & Founder Admin | `/app/orders/:id`, `/admin/deliveries` | `qaChecklist.test.ts` (`1/1` PASS), `0016` supersession, bounded revisions enforcement, client acceptance -> `COMPLETED` | `e2e-integration.ts` & `rls_and_ledger_smoke.sql` |
+| **J-07** | Client Business Operating System | Authenticated Customer | `/app`, `/app/business`, `/app/assets`, `/app/products`, `/app/orders`, `/app/billing`, `/app/support`, `/app/notifications`, `/app/security` | Owner-scoped RLS, private vault (`msit-private`), TOTP MFA setup, `analytics.test.ts` route redaction (`3/3` PASS) | `e2e-verify.ts` & `e2e-integration.ts` |
+| **J-08** | Founder Command Center & Commercial Governance | Single Founder Super Admin (`aal2`) | `/admin`, `/admin/orders`, `/admin/payments`, `/admin/deliveries`, `/admin/prices`, `/admin/subscriptions`, `/admin/settings` | `adminGovernance.test.ts` (`3/3` PASS), `expected_price_version` OCC, QR/receiver gates, `0` active canonical rates | `e2e-integration.ts` & `rls_and_ledger_smoke.sql` |
 
 ---
 
-### In-Depth Journey Verification
+### In-Depth Journey Implementation Summary
 
-#### Journey 01: Guest Discovery & Diagnostic Recommendation
-- **Entry Points:** Landing page (`/`), Services Directory (`/services`), Service Detail (`/services/w03-e-commerce-digital-storefront`), Signature Solutions (`/solutions`), Managed Plans (`/plans`), and Search (`/search`).
-- **Behaviors Verified:**
-  - Responsive layout verified at 360x800, 390x844, 768x1024, and 1440x900 viewports with exactly `0px` horizontal overflow.
-  - Official brand emblem (`86578265...`) loads with `naturalWidth > 0` and alt attribute.
-  - Bilingual switcher toggles between Bangla (`bn`) and English (`en`) without layout shift.
-  - Theme switcher toggles between Dark and Light mode cleanly (`html.dark` class).
-  - Solution Finder accepts business objectives (`LAUNCH_PRESENCE`, `SCALE_COMMERCE`, etc.), maps to canonical services, filters out any archived service components, and generates deep quote links with preserved query context.
-- **Verification Gate:** `scripts/e2e-verify.ts` (checks 1..11) & `solutionFinder.test.ts`.
+#### J-01: Guest Discovery & Diagnostic Recommendation
+- Public catalog spans **7 departments** (`T`, `A`, `W`, `S`, `B`, `D`, `G`), **39 service families**, **67 core rate options**, **54 add-ons**, **14 signature solutions**, and **9 managed plan families (10 tiers)** — `145` baseline items with `0` active canonical rates and `0` non-null canonical prices.
+- `src/domain/solutionFinder.ts` eliminates dead `|| true` filtering and cross-checks component rates against non-archived, published `service_families`.
+- `src/domain/concierge.ts` ensures deterministic bilingual responses without exposing raw schema names (`price_minor = null` removed).
 
-#### Journey 02: Interactive Service Configurator
-- **Route:** `/services/w03-e-commerce-digital-storefront`
-- **Behaviors Verified:**
-  - Core rate selection updates live pricing calculations instantaneously.
-  - Quantity controls enforce positive integer bounds (1 to 10,000).
-  - Add-on compatibility guard blocks incompatible combinations (e.g. attempting to add `T05`-only add-on `DEMO-AD012` to `W03` triggers a semantic rose error alert).
-  - Sticky right-rail configurator displays line-by-line allowance and total payable without overlapping footer or floating Concierge trigger.
-  - Add-to-cart places configured line into guest or account cart with snapshot versioning.
-- **Verification Gate:** `e2e-verify.ts` and `pricing.test.ts`.
+#### J-02: Interactive Service Configurator (`/services/:slug`)
+- Deterministic pricing engine (`src/domain/pricing.ts`) mirrors PostgreSQL `rpc_create_order` constraints: bounded integer quantities (`1..10,000` core, `1..1,000` add-ons), max 25 cart items, max 100 total lines, compatible add-on checks, and mutual exclusion between duplicate canonical aliases / solution components / `K01` & `W03-LAUNCHSITE`.
+- `ServiceDetailPage.tsx` passes structured commercial context to `repo.requestQuote()` and compacts sticky configurator spacing (`lg:top-16 p-5 space-y-4`) alongside the circular `BusinessConcierge` trigger (`h-11 w-11 rounded-full`).
 
-#### Journey 03: Scoped Quotation Desk
-- **Route:** `/quotes/new`
-- **Behaviors Verified:**
-  - Pre-populates department, service, rate, and objective when arrived from configurator or Solution Finder.
-  - Anonymous visitor can draft project brief (`brief_notes`, `scopeTrack`, `scopeFocus`); upon clicking Sign In / Register, the draft is saved to localStorage (`GUEST_QUOTE_DRAFT_KEY`) and restored upon login.
-  - Switching between different customer accounts (e.g. `CUSTOMER #1` -> `CUSTOMER #2`) wipes the draft state to prevent confidential cross-account leakage.
-  - Submitted quote enters `REQUESTED` state in founder queue.
-  - Founder Admin dispatches custom offer with expiry days via `/admin/orders`.
-  - Customer accepts offer with explicit policy consent, generating an `AWAITING_PAYMENT` order carrying forward the structured commercial context.
-- **Verification Gate:** `mockRepository.test.ts` & `e2e-verify.ts` (Cross-Account Tenant Isolation check).
+#### J-03: Scoped Quotation Desk (`/quotes/new`)
+- Restores guest quote drafts (`GUEST_QUOTE_DRAFT_KEY`) after login while guarding against stale async loads (`loadSeqRef`, `sessionLoading`) and clearing dirty state on account switch (`prevOwnerRef`).
+- Dispatches `StructuredCommercialContext` into `repo.requestQuote(...)` -> `quotes.commercial_context` (and carries it forward on acceptance to `orders.commercial_context`).
 
-#### Journey 04: Checkout & Manual Payment Workflow
-- **Routes:** `/checkout`, `/checkout/:id`, `/admin/payments`
-- **Behaviors Verified:**
-  - Displays localized manual payment instructions for active methods (bKash, Nagad, Rocket, Upay, Bank Wire).
-  - Validates customer-submitted transaction reference (strips whitespace, capitalizes alphanumeric tokens).
-  - Flags duplicate transaction references and blocks submission with `DUPLICATE_REFERENCE`.
-  - Detects underpayment or overpayment against order balance.
-  - Customer can upload payment screenshot/PDF into private storage.
-  - Founder Admin reviews transaction in `/admin/payments`, verifies bank/wallet ledger entry, and issues an immutable receipt with watermark.
-  - Order transitions to `CONFIRMED` upon full payment clearance, or remains `AWAITING_PAYMENT` with reduced balance if partial deposit is paid.
-  - Compensating refunds transition payment to `PARTIALLY_REFUNDED` or `REFUNDED` without unlocking the reference for reuse.
-- **Verification Gate:** `mockRepository.test.ts` & `e2e-verify.ts`.
+#### J-04: Checkout & Manual Payment Workflow (`/checkout`, `/checkout/:id`, `/admin/payments`)
+- `CheckoutPage.tsx` calls `buildOrderCommercialContext(cart, catalog, '/checkout')` and enforces mandatory `policy_accepted` consent aligned with `policy_version`.
+- `AdminPaymentsPage` displays private payment proof links via signed `private-file-access` Edge Function, requires explicit verification/refund confirmation checkboxes and >= 5-char audit notes, issues immutable receipts, and handles partial refunds without releasing normalized transaction references (`DUPLICATE_REFERENCE`).
 
-#### Journey 05: Persisted Engagement Onboarding
-- **Routes:** `/app/orders/:id`, `/admin/orders`
-- **Behaviors Verified:**
-  - Auto-provisions required onboarding inputs on order creation (e.g. `BUSINESS_PROFILE`, `STOREFRONT_BRAND_LOGO`, `STOREFRONT_CATALOG_SKUS`, `STOREFRONT_LAUNCH_BRIEF` for e-commerce orders).
-  - Customer links private business profile, attaches uploaded assets from vault, and binds product SKUs.
-  - Cross-tenant validation prevents linking assets or products belonging to other customers (`FORBIDDEN`).
-  - Submission moves requirement to `REVIEW_PENDING` (or `SUBMITTED`).
-  - Founder Admin reviews inputs in `/admin/orders`, with ability to `APPROVE`, `REJECT` (min 5-char note required), or `BLOCK`.
-  - In-app notification dispatched to customer upon review decision.
-  - Workspace onboarding checklist accurately reflects requirement state (`ACTION_REQUIRED`, `REVIEW_PENDING`, `COMPLETED`, `REJECTED`).
-- **Verification Gate:** `onboarding.test.ts`, `mockRepository.test.ts`, `e2e-verify.ts`.
+#### J-05: Persisted Engagement Onboarding (`/app/orders/:id`, `/admin/orders`)
+- On order creation, `0019` auto-provisions `engagement_requirements` scoped to the engagement's service family codes (`W03/K01/K02`, `W01/W02/W04/P06`, `B01-B06/D01-D04/K08/K09`, `G01-G06/AD011/P01-P05`, or general fallback).
+- `OrderDetailPage` loads `repo.getOrder(orderId)`, `repo.listAssets()`, and `repo.listProducts()` in parallel, renders `[data-testid="order-commercial-context"]` and `[data-testid="order-requirements-section"]`, displays localized `REQ_STATUS_META` pills (`REVIEW PENDING` / `পর্যালোচনাধীন`, etc.), and submits notes + linked owner assets/SKUs via `repo.submitEngagementRequirement(...)`.
+- `AdminOperationsPages.tsx` renders `[data-testid="admin-order-reqs-..."]` with localized `ADMIN_REQ_STATUS_LABELS` and `Approve` / `Reject` / `Block` actions (`repo.adminReviewEngagementRequirement`).
+- `deriveWorkspaceOnboarding()` in `src/domain/onboarding.ts` reads persisted `ord.requirements` directly, holding `readyForExecution = false` when any required item is `REQUIRED`, `REJECTED`, `BLOCKED`, `REVIEW_PENDING`, or `SUBMITTED`.
 
-#### Journey 06: Deliverable Inspection & Bounded Revisions
-- **Routes:** `/admin/deliveries`, `/app/orders/:id`
-- **Behaviors Verified:**
-  - Founder Admin cannot publish delivery without completing the mandatory 5-point QA checklist (`FOUNDER_DELIVERY_QA_ITEMS`).
-  - Publishing a new delivery version supersedes previous pending or revision-requested versions (`superseded = true`).
-  - Customer inspects delivery files in Workspace and can approve or request revisions with detailed feedback.
-  - Revision counter is strictly bounded (e.g. 2 revisions allowance); exceeding allowance blocks further revision requests with `CONFLICT`.
-  - Final client approval transitions order to `COMPLETED`.
-- **Verification Gate:** `qaChecklist.test.ts` & `mockRepository.test.ts`.
-
-#### Journey 07: Client Business OS
-- **Routes:** `/app`, `/app/business`, `/app/products`, `/app/assets`, `/app/orders`, `/app/billing`, `/app/support`, `/app/notifications`, `/app/security`
-- **Behaviors Verified:**
-  - Multi-tenant boundary ensures customer only sees own profile, products, assets, orders, receipts, support tickets, and notifications.
-  - Dedicated Account Security page supports TOTP MFA enrollment and verification.
-  - Private asset vault validates upload MIME types and file size limits (5 MB).
-  - Billing page renders official issued receipts with Dhaka timestamps and poisha formatting.
-- **Verification Gate:** `e2e-verify.ts`.
-
-#### Journey 08: Founder Command Center & Commercial Governance
-- **Routes:** `/admin`, `/admin/orders`, `/admin/payments`, `/admin/deliveries`, `/admin/prices`, `/admin/settings`
-- **Behaviors Verified:**
-  - Founder Overview displays gross verified receipts, recorded refunds, and net verified receipts cleanly with zero NaN or null artifacts.
-  - Rate draft updates enforce optimistic concurrency control (`expected_price_version`) preventing blind overwrite collisions.
-  - Payment receiver configuration requires explicit founder terms acceptance.
-  - Non-founder users attempting to access `/admin` receive a semantic 403 Forbidden state view.
-  - Commercial HOLD is strictly enforced: `0` active canonical catalog rates, `0` non-null canonical prices.
-- **Verification Gate:** `adminGovernance.test.ts`, `sqlMigrations.test.ts`, `e2e-verify.ts`.
-
----
-
-### Conclusion
-
-All eight core customer and founder journeys are completely integrated, tested, and ready for commercial staging deployment under founder authorization.
+#### J-06, J-07 & J-08: Fulfillment, Client Business OS & Founder Governance
+- Client workspace routes enforce strict tenant ownership (`owner_id = auth.uid()`). `AuthPages.tsx` clears sensitive credentials (`password`, `newPassword`, `showPassword`) and messages on `[mode, session?.user_id]` changes.
+- Delivery publication in `AdminDeliveriesPage` requires all 5 `FOUNDER_DELIVERY_QA_ITEMS` plus explicit confirmation, superseding prior unapproved versions (`0016`).
+- All `/admin/*` operations require `FOUNDER_ADMIN` role plus TOTP `aal2` MFA at database RLS/RPC and Edge Function boundaries.

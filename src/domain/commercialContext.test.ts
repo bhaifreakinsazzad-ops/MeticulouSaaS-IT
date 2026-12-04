@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { PUBLIC_CATALOG } from '../data/catalog.public';
 import {
   buildContextSignature,
+  buildOrderCommercialContext,
   buildQuoteContextUrl,
   parseMarketplaceFilters,
   parseTrustedQuoteContext,
+  toStructuredCommercialContext,
 } from './commercialContext';
 
 test('ROUTE-01: valid service, rate, and compatible addon resolve strictly against canonical catalog', () => {
@@ -140,4 +142,43 @@ test('ROUTE-07: null catalog degrades safely without crashing or leaking raw ser
   assert.equal(ctx.departmentId, 'D');
   assert.equal(ctx.scopeTrack, 'DOCUMENTATION');
   assert.equal(ctx.canonicalScopeFocus, 'DOCS_PITCH (ENTERPRISE)');
+});
+
+test('ROUTE-08: toStructuredCommercialContext and buildOrderCommercialContext serialize structured context fields', () => {
+  const compatibleAddon = PUBLIC_CATALOG.addons.find((a) => a.compatible_parent_ids.includes('W03'));
+  assert.ok(compatibleAddon);
+
+  const parsed = parseTrustedQuoteContext(
+    `?service=W03&rate=W03-LAUNCHSITE&addon=${encodeURIComponent(compatibleAddon.id)}&objective=LAUNCH_PRESENCE&complexity=STANDARD`,
+    PUBLIC_CATALOG,
+  );
+  const quoteCtx = toStructuredCommercialContext(parsed, { sourceRoute: '/quotes/new' });
+  assert.equal(quoteCtx.dept, 'W');
+  assert.equal(quoteCtx.service_id, 'W03');
+  assert.equal(quoteCtx.rate_id, 'W03-LAUNCHSITE');
+  assert.deepEqual(quoteCtx.addon_ids, [compatibleAddon.id]);
+  assert.equal(quoteCtx.objective, 'LAUNCH_PRESENCE');
+  assert.equal(quoteCtx.complexity, 'STANDARD');
+  assert.equal(quoteCtx.source_route, '/quotes/new');
+
+  const checkoutCtx = buildOrderCommercialContext(
+    [
+      {
+        item_id: '1',
+        rate_id: 'W03-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [{ addon_id: compatibleAddon.id, requested_qty: 1 }],
+        snapshot_price_version: 'v1',
+        snapshot_unit_price_minor: 149900,
+      },
+    ],
+    PUBLIC_CATALOG,
+    '/checkout',
+  );
+  assert.equal(checkoutCtx.dept, 'W');
+  assert.equal(checkoutCtx.service_id, 'W03');
+  assert.equal(checkoutCtx.rate_id, 'W03-LAUNCHSITE');
+  assert.deepEqual(checkoutCtx.addon_ids, [compatibleAddon.id]);
+  assert.equal(checkoutCtx.source_route, '/checkout');
 });

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
 import {
   parseTrustedQuoteContext,
+  toStructuredCommercialContext,
   VALID_SCOPE_TRACKS,
   type DeptBriefId,
   type ScopeTrack,
@@ -175,7 +176,7 @@ function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | nu
 }
 
 export const QuoteNewPage: React.FC = () => {
-  const { cart, catalog, demoRates, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
+  const { cart, catalog, demoRates, session, sessionLoading, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate, search } = useRouter();
 
   const trustedCtx = useMemo(
@@ -247,10 +248,15 @@ export const QuoteNewPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const loadSeqRef = useRef(0);
+  const prevOwnerRef = useRef<string | null | undefined>(undefined);
+
   const loadQuotes = async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setLoadError(null);
     const [qRes, cRes] = await Promise.all([repo.listQuotes(), repo.getContentSettings()]);
+    if (loadSeqRef.current !== seq) return;
     if (qRes.error || cRes.error) {
       const err = qRes.error ?? cRes.error;
       setLoadError(locale === 'bn' && err?.messageBn ? err.messageBn : err?.message ?? 'Could not load quote history.');
@@ -269,19 +275,37 @@ export const QuoteNewPage: React.FC = () => {
   }, [departmentId, finderServiceId, recommendedSolution?.id, recommendedPlan?.id, cart.length, locale]);
 
   useEffect(() => {
-    if (session) {
-      // Enforce owner isolation on stored drafts across user switches
-      const stored = readGuestQuoteDraft(session.user_id);
-      if (!stored && conflictingDraft?.ownerId && conflictingDraft.ownerId !== session.user_id) {
+    if (sessionLoading) return;
+    const currentOwnerId = session?.user_id ?? null;
+    const prevOwnerId = prevOwnerRef.current;
+    if (prevOwnerId !== currentOwnerId) {
+      if (prevOwnerId !== undefined) {
+        setBriefNotes('');
+        setDepartmentId(derivedDept);
+        setScopeTrack(initialTrack);
+        setScopeFocus(canonicalScopeFocus);
+        setRestoredFromDraft(false);
         setConflictingDraft(null);
+        setConsentMap({});
+        setErrorMsg(null);
       }
+      prevOwnerRef.current = currentOwnerId;
+    }
+
+    const stored = readGuestQuoteDraft(currentOwnerId);
+    if (!stored && conflictingDraft?.ownerId && conflictingDraft.ownerId !== currentOwnerId) {
+      setConflictingDraft(null);
+    }
+
+    if (session) {
       loadQuotes();
     } else {
+      loadSeqRef.current += 1;
       setQuotes([]);
       setLoadError(null);
       setLoading(false);
     }
-  }, [session?.user_id]);
+  }, [session?.user_id, sessionLoading]);
 
   // Synchronize fresh route context when no user-typed brief is active
   useEffect(() => {
@@ -293,6 +317,7 @@ export const QuoteNewPage: React.FC = () => {
   }, [derivedDept, initialTrack, canonicalScopeFocus, conflictingDraft, restoredFromDraft, briefNotes]);
 
   useEffect(() => {
+    if (sessionLoading) return;
     const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim().length > 0;
     if (!hasContent || conflictingDraft) return;
     try {
@@ -314,6 +339,7 @@ export const QuoteNewPage: React.FC = () => {
       // ignore
     }
   }, [
+    sessionLoading,
     session?.user_id,
     draftId,
     contextSignature,
@@ -384,7 +410,13 @@ export const QuoteNewPage: React.FC = () => {
       .join(' | ');
     const structuredPrefix = `[${scopeTrack}]${scopeFocus.trim() ? ` ${scopeFocus.trim()}` : ''}${discoveryMeta ? ` (${discoveryMeta})` : ''} — `;
     const finalBrief = `${structuredPrefix}${briefNotes.trim() || 'Scoped quote inquiry submitted from storefront.'}`;
-    const res = await repo.requestQuote(cart, finalBrief);
+    const structuredCtx = toStructuredCommercialContext(trustedCtx, {
+      departmentId,
+      scopeTrack,
+      scopeFocus,
+      sourceRoute: '/quotes/new',
+    });
+    const res = await repo.requestQuote(cart, finalBrief, structuredCtx);
     setSubmitting(false);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);

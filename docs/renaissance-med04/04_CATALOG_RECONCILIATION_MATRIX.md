@@ -2,14 +2,18 @@
 **Project:** MeticulouSaaS IT™ — Project Renaissance (Phase IV)  
 **Document Ref:** MED-04-DELIV-04  
 **Date:** 2026-12-04  
-**Authority:** Founder's Executive Office & CIO  
+**Authority:** Founder's Executive Office & Engineering Governance  
 **Classification:** Commercial & Financial Inventory Reconciliation  
 **Release Decision Status:** COMMERCIAL HOLD MAINTAINED
 
 ---
 
 ## 1. Executive Summary & Inventory Invariant
-Under Master Execution Directive MED-04, the canonical catalog baseline for MeticulouSaaS IT is deterministically verified across all system boundaries: the TypeScript domain model (`PUBLIC_CATALOG`), the static verification script (`import-catalog.ts --dry-run`), the commercial pricing worksheet (`scripts/generate-commercial-worksheet.ts` -> `docs/COMMERCIAL_APPROVAL_WORKSHEET.csv`), and the Supabase PostgreSQL database schema (`service_rate_options`).
+
+Under Master Execution Directive MED-04, the canonical catalog baseline (`PUBLIC_CATALOG` in `src/data/catalog.public.ts`) was verified deterministically across:
+- Domain & pricing validation (`src/domain/catalog.test.ts`, `src/domain/pricing.test.ts`)
+- Catalog importer dry-run (`npm run import:catalog -- --dry-run`)
+- Commercial approval worksheet generator (`npm run generate:worksheet` -> `docs/COMMERCIAL_APPROVAL_WORKSHEET.csv`)
 
 ### Canonical Inventory Reconciliation Totals
 | Catalog Entity | Canonical Target Count | Verified System Count | Status | Variance |
@@ -21,119 +25,92 @@ Under Master Execution Directive MED-04, the canonical catalog baseline for Meti
 | **Signature Solutions** | 14 | 14 | RECONCILED | 0 |
 | **Subscription Plan Families** | 9 | 9 | RECONCILED | 0 |
 | **Subscription Tiers** | 10 | 10 | RECONCILED | 0 |
-| **Total Canonical Rate Records** | **145** | **145** | **RECONCILED** | **0** |
+| **Total Unique Canonical Rate Records** | **145** | **145** | **RECONCILED** | **0** |
 | **Active Baseline Rates** | **0** | **0** | **HOLD INTACT** | **0** |
 | **Non-Null Canonical Prices** | **0** | **0** | **HOLD INTACT** | **0** |
 
 ---
 
-## 2. Departmental Distribution & Status Breakdown
+## 2. Canonical Departmental Distribution
 
-Each department contains discrete service families, core rates, and add-on rates. In strict compliance with the **Commercial HOLD**, all canonical baseline prices are `null` and marked `PRE_RELEASE` or `PILOT_GATE`.
+Verified directly from `PUBLIC_CATALOG.departments`, `PUBLIC_CATALOG.services`, `PUBLIC_CATALOG.core_rate_options`, and `PUBLIC_CATALOG.addons`:
 
-```
-Catalog Composition (145 Records Total):
-├── 141 PRE_RELEASE Records (All prices null, inactive)
-└── 4 PILOT_GATE Records (All prices null, inactive, flagged for staged alpha pilot)
-    ├── w01-starter (W01 Starter Web Presence)
-    ├── w03-pro (W03 Bilingual Business Portal)
-    ├── s01-workflow-starter (S01 Workflow Automation Starter)
-    └── s02-api-basic (S02 Basic API Integration Engine)
-```
+| Dept Code | Department Name | Service Families | Core Rates | Compatible Add-ons Linked to Dept Services |
+| :---: | :--- | :---: | :---: | :---: |
+| **T** | SaaS & Product Engineering | 7 | 12 | 10 |
+| **A** | Artificial & Synthetic Intelligence | 5 | 9 | 3 |
+| **W** | Web & Digital Commerce | 4 | 8 | 18 |
+| **S** | Business Strategy & Intelligence | 4 | 4 | 0 |
+| **B** | Branding & Creative Production | 7 | 16 | 18 |
+| **D** | Business Communication & Documentation | 6 | 8 | 12 |
+| **G** | Marketing, Sales & Growth | 6 | 10 | 12 |
+| **TOTAL** | **7 Canonical Departments** | **39** | **67** | *(54 unique catalog add-ons across shared compatibility mappings)* |
 
-### Departmental Reconciliation Table
-| Dept Code | Department Name | Services | Core Rates | Add-ons | Signature Solutions | Subscriptions | Total Rate Records |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **W** | Web & Cloud Applications | 5 | 9 | 8 | 2 | 2 | 21 |
-| **B** | Brand, UI/UX & Creative Assets | 6 | 10 | 8 | 2 | 1 | 21 |
-| **S** | Software, ERP & Automation Systems | 6 | 11 | 9 | 2 | 2 | 24 |
-| **D** | Data Engineering & BI Analytics | 4 | 7 | 6 | 2 | 1 | 16 |
-| **G** | Growth, Marketing & Funnels | 6 | 10 | 8 | 2 | 1 | 21 |
-| **A** | AI, LLM & Synthetic Intelligence | 6 | 11 | 9 | 2 | 2 | 24 |
-| **P** | Premium Advisory, DevOps & Security | 6 | 9 | 6 | 2 | 1 | 18 |
-| **TOTAL** | **7 Departments** | **39** | **67** | **54** | **14** | **10 tiers (9 fam)** | **145** |
+Across all `145` unique canonical baseline rate options (`67` core + `54` add-ons + `14` signature solutions + `10` managed subscription tiers across `9` plan families):
+- **`PRE_RELEASE`:** `141` records (`price_minor = null`, `active = false`)
+- **`PILOT_GATE`:** `4` records (`price_minor = null`, `active = false`)
+- **`APPROVED` / `ACTIVE`:** `0` records
 
 ---
 
-## 3. Rate Status & Commercial Hold Distribution
+## 3. Canonical `PILOT_GATE` Inventory (Verified Exact IDs)
 
-```
-================================================================================
-Canonical Status Distribution:
---------------------------------------------------------------------------------
-PRE_RELEASE : 141 records (97.24%) — Gated pending commercial founder sign-off
-PILOT_GATE  :   4 records ( 2.76%) — Gated pending alpha pilot authorization
-ACTIVE      :   0 records ( 0.00%) — Zero active production commercial rates
-================================================================================
-Canonical Price Distribution:
---------------------------------------------------------------------------------
-Null Price  : 145 records (100.0%) — All baseline database prices are NULL
-Non-Null    :   0 records ( 0.00%) — Zero live financial liabilities exposed
-================================================================================
-```
+The 4 canonical `PILOT_GATE` records in `PUBLIC_CATALOG` and `docs/COMMERCIAL_APPROVAL_WORKSHEET.csv` are:
 
-### PILOT_GATE Record Audit
-The 4 records designated as `PILOT_GATE` represent the minimal core surface intended for initial closed alpha testing upon founder authorization:
-1. `w01-starter`: Core starter single-page presence.
-2. `w03-pro`: Core multi-page bilingual enterprise business portal.
-3. `s01-workflow-starter`: Core deterministic webhook/workflow automation engine.
-4. `s02-api-basic`: Core REST/GraphQL microservice bridge.
+| Category | Item ID | Parent ID | Canonical Name (EN) | `source_release_status` | `price_minor` | `active` |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: |
+| Core Rate | `W03-LAUNCHSITE` | `W03` | LaunchSite mini storefront | `PILOT_GATE` | `null` | `false` |
+| Core Rate | `D01-STATIC_PILOT` | `D01` | Template static slide pilot | `PILOT_GATE` | `null` | `false` |
+| Core Rate | `D01-SMOOTH_PILOT` | `D01` | Template smooth-motion slide pilot | `PILOT_GATE` | `null` | `false` |
+| Signature Solution | `K01` | `K01` | LaunchSite | `PILOT_GATE` | `null` | `false` |
 
-Even for these 4 records, **canonical baseline prices remain NULL** in the database and catalog source. In demo simulation mode (`VITE_DEMO_MODE=true`), illustrative simulated figures are injected client-side for UX testing. In production mode (`VITE_DEMO_MODE=false`), the application strictly renders `"Price upon consultation"` / `"যোগাযোগ সাপেক্ষে"` and disables checkout with a transparent notice.
+Even for these 4 `PILOT_GATE` items, canonical prices remain `null` and `active = false`. When `VITE_DEMO_MODE=false`, instant checkout is fail-closed and customers route through Consultation / Scoped Quote requests until the Founder authorizes pricing activation.
 
 ---
 
-## 4. Zero Double-Billing Pairing & Bundle Suppression Table
+## 4. Zero Double-Billing & Scope Overlap Controls (`src/domain/pricing.ts` & `0008`/`0019` SQL)
 
-To guarantee financial integrity, the configurator engine (`src/domain/solutionFinder.ts` and `src/pages/public/ServiceDetailPage.tsx`) enforces deterministic pairing and deduplication rules so clients selecting a comprehensive solution package or bundle are never charged twice for overlapping component add-ons.
+Financial parity between the client calculator (`calculateCartPricing`) and server PostgreSQL enforcement (`rpc_create_order`) prevents double-billing across overlapping catalog constructs:
 
-| Primary Selection / Parent Bundle | Bundled / Included Features | Conflicting Standalone Addon | System Rule & Enforcement Behavior |
-| :--- | :--- | :--- | :--- |
-| **W03 Bilingual Business Portal** | Native Bangla/English Dual-Language Architecture | `w-addon-i18n` (Bilingual Extension) | **SUPPRESSED & ZEROED**: System detects native bilingual core; disables add-on checkbox with label *"Already included in Core W03"*. |
-| **W03 Pro Package + E-Commerce** | Integrated 25-SKU Mini Storefront with bKash/Nagad | `k01-mini-storefront` (Standalone Mini Storefront) | **BUNDLE DEDUPLICATION**: When customer configures W03 with commerce tier, standalone K01 catalog rate is suppressed to prevent double-charging. |
-| **W05 Enterprise SaaS Suite** | High-Availability Cloud Infrastructure Setup | `w-addon-ha-infra` (High-Availability Add-on) | **AUTOMATICALLY INCLUDED**: Cost component bundled into core tier; standalone infrastructure add-on selection suppressed. |
-| **S01 Workflow Automation** | Standard 5-App Zapier/Make Webhook Integration | `s-addon-basic-webhook` (Basic Webhook Connector) | **CORE OVERLAP SUPPRESSION**: Disabled with visual indicator *"Included in S01 Core Starter"*. |
-| **S04 ERP Core Implementation** | Role-Based Access Control (RBAC) & Audit Logs | `s-addon-rbac` (RBAC Extension Module) | **ENTERPRISE CORE OVERRIDE**: Feature flagged as pre-integrated; prevent accidental addon billing. |
-| **A01 AI Customer Concierge** | Deterministic Intent Router + FAQ Embedding | `a-addon-intent-engine` (Standalone Intent Engine) | **INTELLIGENCE PIPELINE BUNDLE**: Intent router bundled into base deployment; addon hidden. |
-| **B01 Full Brand Identity Suite** | Logo Vector Pack + Social Media Kit + Guidelines | `b-addon-social-kit` (Social Media Starter Pack) | **BRAND BUNDLE EXCLUSION**: Social kit price suppressed when full suite is chosen. |
+| Overlap Vector | Canonical Rule Enforced in TypeScript (`pricing.ts`) & PostgreSQL (`rpc_create_order`) |
+| :--- | :--- |
+| **`K01` <-> `W03-LAUNCHSITE` Alias Exclusivity** | `K01` (LaunchSite Solution) and `W03-LAUNCHSITE` (Core E-Commerce Rate) share identical baseline scope (`scope_keys: ["K01:W03-LAUNCHSITE"]`). Adding both raises `CONFLICT: K01 (LaunchSite) and W03-LAUNCHSITE cannot be billed together.` |
+| **Canonical `alias_of` Exclusivity** | `resolveCanonicalRateId` resolves `COALESCE(alias_of, id)` and rejects duplicate canonical scope IDs across items in the same cart (`CONFLICT`). |
+| **Solution Component Overlap (`solution_components`)** | Selecting a Signature Solution blocks adding any overlapping component core rate or add-on covered by `component_rate_ids` / `solution_components` (`CONFLICT`), and blocks selecting two solutions sharing the same component. |
+| **Scoped Add-on Compatibility (`compatible_parent_ids` / `addon_compatibility`)** | Add-ons (e.g., `AD001` UI/UX Design Extension) may only attach to compatible parent `service_id`s; incompatible pairings fail with `INCOMPATIBLE_ADDON`. |
+| **Duplicate Scope Keys & Rates** | Duplicate `rate_id`, duplicate `addon_id` on the same item, and duplicate non-empty `scope_key` values are rejected with `CONFLICT`. |
+| **Server-Side Override Stripping** | Authoritative mode and `rpc_create_order` reject non-zero client-supplied `discount_percent`, `external_cost_minor`, or `tax_minor` overrides (`VALIDATION`). |
 
 ---
 
-## 5. Commercial Approval Worksheet Reference
-In compliance with MED-04 requirements, the repository includes an automated export script:
-```bash
-npm run generate:worksheet
-```
-This utility parses the 145 canonical catalog records and writes:
+## 5. Commercial Approval Worksheet (`docs/COMMERCIAL_APPROVAL_WORKSHEET.csv`)
+
+Generated and verified via `npm run generate:worksheet`:
 - **Location:** `docs/COMMERCIAL_APPROVAL_WORKSHEET.csv`
-- **Output Count:** Exactly 145 CSV rows matching the 145 canonical inventory items.
-- **Fields:** `rate_id, service_code, department_code, name_en, name_bn, rate_type, current_status, proposed_price_bdt, proposed_status, founder_notes, approval_signature`
-- **Current Worksheet State:** All 145 records have `current_status: PRE_RELEASE` (or `PILOT_GATE`), `proposed_price_bdt: ""` (empty), and `proposed_status: HOLD`.
-
-No canonical price can be activated in production without the founder filling in and signing this worksheet, followed by executing forward database migration `0020_founder_commercial_pricing_activation.sql`.
+- **Row Count:** `145` data rows (plus 1 CSV header row).
+- **Verified Exact Header Columns:**
+  `category, item_id, parent_id, name_en, name_bn, source_release_status, pricing_mode, unit, existing_candidate_amount_bdt, proposed_public_amount_bdt, recurring_interval, tax_handling, scope_summary_en, compatible_addon_ids, delivery_requirement, subscription_classification, approval_state, founder_notes, public_activation_state`
+- **Current State:** `145/145` rows carry `public_activation_state: "DISABLED"` and `existing_candidate_amount_bdt: ""`. No canonical price may be activated without explicit founder sign-off and a forward-only SQL activation migration (`0020+`) or founder RPC update.
 
 ---
 
-## 6. Catalog Audit Verification Evidence
-The catalog structure was validated via direct dry-run execution:
+## 6. Verified Dry-Run Command Output
+
+Executed locally via `npm run import:catalog -- --dry-run`:
+
+```text
+[INFO] Canonical source file not found at /app/applet/private/reference-docs/02_CATALOG_FRONTEND_REFERENCE_0c78ff78.json; using verified PUBLIC_CATALOG DTO.
+[OK] Canonical catalog counts verified: {
+  departments: 7,
+  services: 39,
+  core_rate_options: 67,
+  addons: 54,
+  solutions: 14,
+  managed_plan_tiers: 10,
+  managed_plan_families: 9,
+  unique_rates: 145,
+  active_source_rates: 0,
+  non_null_source_prices: 0
+}
+[PASS] Catalog importer dry-run completed safely (zero database mutations executed).
 ```
-$ npm run import:catalog -- --dry-run
-
-> meticulous-saas-it@1.0.0 import:catalog
-> tsx scripts/import-catalog.ts --dry-run
-
-[Catalog Import] Running dry-run verification against canonical catalog...
-[Catalog Import] Departments verified: 7
-[Catalog Import] Services verified: 39
-[Catalog Import] Core rates verified: 67
-[Catalog Import] Addons verified: 54
-[Catalog Import] Solutions verified: 14
-[Catalog Import] Subscriptions verified: 9 families (10 tiers)
-[Catalog Import] Total canonical rate options: 145
-[Catalog Import] Verification check passed: 145 canonical items match expected baseline.
-[Catalog Import] Active count: 0 (HOLD verified)
-[Catalog Import] Non-null prices: 0 (HOLD verified)
-Dry-run completed successfully with zero violations.
-```
-
-**Verification Verdict:** **CANONICAL CATALOG FULLY RECONCILED. ZERO DRIFT. COMMERCIAL HOLD INTACT.**

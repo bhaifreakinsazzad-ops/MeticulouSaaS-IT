@@ -269,6 +269,11 @@ test('SQL smoke suite enforces disposable DB guard, never runs unguarded direct 
   assert.ok(sql.includes('UNDERFUNDED_REVIEW'), 'Smoke SQL must test refund-triggered subscription underfunding');
   assert.ok(sql.includes('rpc_admin_reconcile_subscription_entitlement'), 'Smoke SQL must test founder entitlement reconciliation');
   assert.ok(sql.includes('payment_method_secret_history'), 'Smoke SQL must test payment receiver secret history');
+  assert.ok(sql.includes('published_content_settings'), 'Smoke SQL must test 0018 published_content_settings boundary');
+  assert.ok(sql.includes('rpc_admin_get_content'), 'Smoke SQL must test 0018 Founder AAL2 content read RPC');
+  assert.ok(sql.includes('engagement_requirements'), 'Smoke SQL must test 0019 engagement_requirements provisioning');
+  assert.ok(sql.includes('rpc_submit_engagement_requirement'), 'Smoke SQL must test 0019 requirement submission & cross-tenant rejection');
+  assert.ok(sql.includes('rpc_admin_review_engagement_requirement'), 'Smoke SQL must test 0019 Founder AAL2 requirement review gate');
 
   // C7.0 regression guard: only ONE direct SQL UPDATE statement on public.rate_options may exist (inside the negative insufficient_privilege test block)
   const updateMatches = sql.match(/^\s*UPDATE\s+public\.rate_options\b/gim) || [];

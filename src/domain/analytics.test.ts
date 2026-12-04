@@ -100,6 +100,10 @@ test('trackConversionEvent normalizes dynamic routes, enforces flow deduplicatio
   assert.deepEqual(dynamicOrderEvt?.props, {});
   assert.equal(normalizeAnalyticsRoute('/checkout/ord-999'), '/checkout/:id');
   assert.equal(normalizeAnalyticsRoute('/app/quotes/q-999'), '/app/quotes/:id');
+  assert.equal(normalizeAnalyticsRoute('/app/support/tkt-999'), '/app/support/:id');
+  assert.equal(normalizeAnalyticsRoute('/app/notifications/ntf-999'), '/app/notifications/:id');
+  assert.equal(normalizeAnalyticsRoute('/admin/users/usr-999'), '/admin/users/:id');
+  assert.equal(normalizeAnalyticsRoute('/admin/support/tkt-999'), '/admin/support/:id');
   assert.equal(sanitizeAnalyticsFlowKey('MSIT-Q-2026-009'), undefined);
 
   // Unknown runtime events are dropped cleanly

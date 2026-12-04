@@ -251,6 +251,14 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         },
       ],
       `Quote requested from ${service.id} (${selectedRate.id}) configurator.`,
+      {
+        dept: service.department_id,
+        service_id: service.id,
+        rate_id: selectedRate.id,
+        ...(selectedAddonIds.length > 0 ? { addon_ids: selectedAddonIds } : {}),
+        canonical_scope_focus: service.name_en,
+        source_route: `/services/${service.slug}`,
+      },
     );
     setSubmittingQuote(false);
     if (res.error) {
@@ -284,7 +292,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const incompatibleBlocked = Boolean(previewCalc?.errors.some((e) => e.code === 'INCOMPATIBLE_ADDON'));
 
   return (
-    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 pb-24 lg:pb-12 space-y-8">
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-8 pb-24 lg:pb-10 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <AppLink
           to="/services"
@@ -305,7 +313,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       </div>
 
       {/* Header Scope Card */}
-      <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-4">
+      <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
             {service.id} · DEPT {service.department_id}
@@ -483,7 +491,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         </div>
 
         {/* Sticky Configurator Breakdown Panel */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-5">
+        <aside className="lg:col-span-5 lg:sticky lg:top-16 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 space-y-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">03</span>
