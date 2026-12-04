@@ -178,9 +178,10 @@ function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | nu
 }
 
 export const QuoteNewPage: React.FC = () => {
-  const { session, sessionLoading, catalog, locale } = useApp();
+  const { session, sessionLoading, catalog, catalogError, locale } = useApp();
   const { search } = useRouter();
-  if (sessionLoading || !catalog) return <LoadingView label={locale === 'bn' ? 'কোটেশন প্রস্তুত হচ্ছে...' : 'Preparing quote desk...'} />;
+  if (sessionLoading) return <LoadingView label={locale === 'bn' ? 'কোটেশন প্রস্তুত হচ্ছে...' : 'Preparing quote desk...'} />;
+  if (!catalog && catalogError) return <ErrorView message={catalogError} />;
   return <QuoteDesk key={`${session?.user_id ?? 'guest'}:${search}`} />;
 };
 
@@ -214,9 +215,7 @@ const QuoteDesk: React.FC = () => {
   const [initialDraft] = useState<GuestQuoteDraft | null>(() => readGuestQuoteDraft(session?.user_id ?? null));
   const draftMatchesContext = Boolean(
     initialDraft && (!session || initialDraft.ownerId === session.user_id) &&
-      (!hasExplicitSelection ||
-        initialDraft.contextSignature === contextSignature ||
-        initialDraft.contextSignature === 'DEFAULT'),
+      initialDraft.contextSignature === contextSignature,
   );
   const hasDraftPayload = Boolean(
     initialDraft && (initialDraft.briefNotes.trim().length > 0 || initialDraft.scopeFocus.trim().length > 0),
@@ -310,7 +309,7 @@ const QuoteDesk: React.FC = () => {
           ownerId: session?.user_id ?? null,
           contextSignature,
           contextUrl: buildQuoteContextUrl({
-            dept: derivedDept, service: finderServiceId || undefined, rate: recommendedRate?.id,
+            dept: !finderServiceId && new URLSearchParams(search).get('dept') === derivedDept ? derivedDept : undefined, service: finderServiceId || undefined, rate: recommendedRate?.id,
             addons: recommendedAddons.map(a => a.id), solution: recommendedSolution?.id, plan: recommendedPlan?.id,
             objective: finderObjective || undefined, mode: finderMode || undefined, complexity: finderComplexity || undefined,
             budget: finderBudget || undefined, timeline: finderTimeline || undefined,
@@ -351,11 +350,16 @@ const QuoteDesk: React.FC = () => {
         setErrorMsg(locale === 'bn' ? 'পুরোনো সেবা নির্বাচন আর বৈধ নয়। বর্তমান নির্বাচন রাখুন।' : 'The saved selection is no longer valid. Keep the current selection.');
         return;
       }
-      sessionStorage.setItem(GUEST_QUOTE_DRAFT_KEY, JSON.stringify({ ...conflictingDraft, ownerId: session?.user_id ?? null }));
+      try {
+        sessionStorage.setItem(GUEST_QUOTE_DRAFT_KEY, JSON.stringify({ ...conflictingDraft, ownerId: session?.user_id ?? null }));
+      } catch {
+        setErrorMsg(locale === 'bn' ? 'খসড়া সংরক্ষণ করা যায়নি।' : 'Draft storage is unavailable.');
+        return;
+      }
       navigate(conflictingDraft.contextUrl);
       return;
     }
-    if (conflictingDraft.contextSignature !== contextSignature && conflictingDraft.contextSignature !== 'DEFAULT') {
+    if (conflictingDraft.contextSignature !== contextSignature) {
       setErrorMsg(locale === 'bn' ? 'পুরোনো নির্বাচন পুনরুদ্ধার করা যাচ্ছে না।' : 'The original selection cannot be safely restored.');
       return;
     }
