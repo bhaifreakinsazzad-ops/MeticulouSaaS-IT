@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
+import { buildOrderCommercialContext } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord, ErrorCode } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
@@ -10,7 +11,7 @@ import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 import { CommerceStepper } from '../../components/ui/CommerceStepper';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
+  const { cart, cartCalc, catalog, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
@@ -175,6 +176,7 @@ export const CheckoutPage: React.FC = () => {
       policy_accepted: policyAccepted,
       policy_version: activePolicyVersion,
       idempotency_key: getStableIdempotencyKey(),
+      commercial_context: buildOrderCommercialContext(cart, catalog, '/checkout'),
     });
     setSubmitting(false);
     if (res.error || !res.data) {

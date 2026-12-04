@@ -179,6 +179,139 @@ function hasSubstantiveBrief(order: OrderRecord | undefined, quote: QuoteRecord 
   return !/^(test|demo brief|na|n\/a|pending)$/i.test(raw);
 }
 
+interface OrderRequirementEval {
+  hasPersisted: boolean;
+  needsInput: boolean;
+  hasRejectedOrBlocked: boolean;
+  waitingReview: boolean;
+  satisfied: boolean;
+  targetRoute: string;
+  ctaEn: string;
+  ctaBn: string;
+  summaryEn: string;
+  summaryBn: string;
+}
+
+function evaluateOrderRequirements(
+  ord: OrderRecord,
+  productsCount: number,
+  assetsCount: number,
+  fallbackScope: { requiresProductCatalog: boolean; requiresBrandAssets: boolean },
+): OrderRequirementEval {
+  const persisted = Array.isArray(ord.requirements) ? ord.requirements : [];
+  if (persisted.length > 0) {
+    const actionable = persisted.filter((r) => r.category !== 'PROFILE');
+    const blockingRejected = actionable.filter((r) => r.required && (r.status === 'REJECTED' || r.status === 'BLOCKED'));
+    const blockingRequired = actionable.filter((r) => r.required && r.status === 'REQUIRED');
+    const waitingItems = actionable.filter((r) => r.required && (r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED'));
+
+    const firstNeeded = blockingRejected[0] ?? blockingRequired[0];
+    if (firstNeeded) {
+      let targetRoute = `/app/orders/${ord.id}`;
+      let ctaEn = 'Submit Onboarding Inputs';
+      let ctaBn = 'অনবোর্ডিং তথ্য দিন';
+
+      if (firstNeeded.category === 'PRODUCT_SKU' && productsCount === 0) {
+        targetRoute = '/app/products';
+        ctaEn = 'Add Products First';
+        ctaBn = 'পণ্য তালিকা যুক্ত করুন';
+      } else if (
+        (firstNeeded.category === 'BRAND_LOGO' || firstNeeded.category === 'COPY_DECK') &&
+        assetsCount === 0
+      ) {
+        targetRoute = '/app/assets';
+        ctaEn = 'Upload Brand Assets';
+        ctaBn = 'ব্র্যান্ড অ্যাসেট আপলোড';
+      } else if (blockingRejected.length > 0) {
+        ctaEn = 'Fix Rejected Input';
+        ctaBn = 'সংশোধন জমা দিন';
+      }
+
+      const pendingCount = blockingRejected.length + blockingRequired.length;
+      return {
+        hasPersisted: true,
+        needsInput: true,
+        hasRejectedOrBlocked: blockingRejected.length > 0,
+        waitingReview: false,
+        satisfied: false,
+        targetRoute,
+        ctaEn,
+        ctaBn,
+        summaryEn:
+          blockingRejected.length > 0
+            ? `${ord.order_code}: ${blockingRejected.length} onboarding item(s) need revision (${firstNeeded.title_en}).`
+            : `${ord.order_code}: ${pendingCount} required onboarding input(s) pending (${firstNeeded.title_en}).`,
+        summaryBn:
+          blockingRejected.length > 0
+            ? `${ord.order_code}: ${blockingRejected.length}টি অনবোর্ডিং তথ্যে সংশোধন প্রয়োজন (${firstNeeded.title_bn})।`
+            : `${ord.order_code}: ${pendingCount}টি আবশ্যক অনবোর্ডিং তথ্য জমা বাকি (${firstNeeded.title_bn})।`,
+      };
+    }
+
+    if (waitingItems.length > 0) {
+      return {
+        hasPersisted: true,
+        needsInput: false,
+        hasRejectedOrBlocked: false,
+        waitingReview: true,
+        satisfied: false,
+        targetRoute: `/app/orders/${ord.id}`,
+        ctaEn: 'Track Input Review',
+        ctaBn: 'রিভিউ দেখুন',
+        summaryEn: `${ord.order_code}: ${waitingItems.length} onboarding submission(s) awaiting founder verification.`,
+        summaryBn: `${ord.order_code}: ${waitingItems.length}টি অনবোর্ডিং তথ্য ফাউন্ডারের পর্যালোচনাধীন রয়েছে।`,
+      };
+    }
+
+    return {
+      hasPersisted: true,
+      needsInput: false,
+      hasRejectedOrBlocked: false,
+      waitingReview: false,
+      satisfied: true,
+      targetRoute: `/app/orders/${ord.id}`,
+      ctaEn: 'View Inputs',
+      ctaBn: 'তথ্য দেখুন',
+      summaryEn: `All required onboarding inputs verified for ${ord.order_code}.`,
+      summaryBn: `${ord.order_code} অর্ডারের প্রয়োজনীয় অনবোর্ডিং তথ্য অনুমোদিত হয়েছে।`,
+    };
+  }
+
+  const needsSku = fallbackScope.requiresProductCatalog && productsCount === 0;
+  const needsAsset = (fallbackScope.requiresProductCatalog || fallbackScope.requiresBrandAssets) && assetsCount === 0;
+  if (needsSku || needsAsset) {
+    return {
+      hasPersisted: false,
+      needsInput: true,
+      hasRejectedOrBlocked: false,
+      waitingReview: false,
+      satisfied: false,
+      targetRoute: needsSku ? '/app/products' : '/app/assets',
+      ctaEn: needsSku ? 'Manage Products' : 'Upload Brand Assets',
+      ctaBn: needsSku ? 'পণ্য যুক্ত করুন' : 'অ্যাসেট আপলোড',
+      summaryEn: needsSku
+        ? 'Upload starter product SKUs in your workspace for storefront setup.'
+        : 'Upload brand logo, guidelines, or brief reference files for active production.',
+      summaryBn: needsSku
+        ? 'সক্রিয় স্টোরফ্রন্ট অর্ডারের জন্য অনুগ্রহ করে পণ্যের তালিকা যুক্ত করুন।'
+        : 'চলমান প্রজেক্টের জন্য লোগো, ব্র্যান্ড গাইড বা রেফারেন্স ফাইল আপলোড করুন।',
+    };
+  }
+
+  return {
+    hasPersisted: false,
+    needsInput: false,
+    hasRejectedOrBlocked: false,
+    waitingReview: false,
+    satisfied: fallbackScope.requiresProductCatalog || fallbackScope.requiresBrandAssets,
+    targetRoute: `/app/orders/${ord.id}`,
+    ctaEn: 'View Orders',
+    ctaBn: 'অর্ডার দেখুন',
+    summaryEn: '',
+    summaryBn: '',
+  };
+}
+
 /**
  * Pure, state-derived client onboarding checklist & engagement-aware next-action resolver.
  * Never fabricates numeric ratio progress claims.
@@ -315,49 +448,77 @@ export function deriveWorkspaceOnboarding(
     target_route: profileUnavailable ? '/app' : '/app/business',
   });
 
-  // 3. Brand Assets & Engagement-Scoped Product Inputs
+  // 3. Brand Assets & Persisted Engagement Requirements
+  const inFlightOrdersForReqs = activeOrders.filter((o) => o.state !== 'COMPLETED');
+  const orderReqEvals = inFlightOrdersForReqs.map((ord) => ({
+    ord,
+    eval: evaluateOrderRequirements(
+      ord,
+      productsCount,
+      assetsCount,
+      classifySingleScope(
+        ord.lines.map((l) => l.rate_id),
+        [ord.brief_summary, ...ord.lines.map((l) => l.name_en)],
+      ),
+    ),
+  }));
+  const firstOrderNeedingInput = orderReqEvals.find((entry) => entry.eval.needsInput);
+  const firstOrderWaitingReview = orderReqEvals.find((entry) => entry.eval.waitingReview);
+
   const materialsProvided =
     !assetsUnavailable &&
     !productsUnavailable &&
-    (scopeReqs.requiresProductCatalog ? assetsCount > 0 && productsCount > 0 : assetsCount > 0 || productsCount > 0);
+    !firstOrderNeedingInput &&
+    !firstOrderWaitingReview &&
+    (orderReqEvals.some((entry) => entry.eval.hasPersisted && entry.eval.satisfied) ||
+      (scopeReqs.requiresProductCatalog ? assetsCount > 0 && productsCount > 0 : assetsCount > 0 || productsCount > 0));
 
   let materialsStatus: OnboardingStepStatus = 'OPTIONAL';
   let materialsDetailEn =
     'Optional unless your active engagement includes branding, storefront, or marketing creatives.';
   let materialsDetailBn =
     'ব্র্যান্ডিং, স্টোরফ্রন্ট বা ক্রিয়েটিভ কাজ না থাকলে এই ধাপ ঐচ্ছিক।';
+  let materialsCtaEn = scopeReqs.requiresProductCatalog && productsCount === 0 ? 'Manage Products' : 'Upload Brand Assets';
+  let materialsCtaBn = scopeReqs.requiresProductCatalog && productsCount === 0 ? 'পণ্য যোগ করুন' : 'অ্যাসেট আপলোড';
+  let materialsRoute = scopeReqs.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets';
 
   if (assetsUnavailable || productsUnavailable) {
     materialsStatus = 'BLOCKED';
     materialsDetailEn = 'Materials readiness could not be verified because workspace assets or products failed to load.';
     materialsDetailBn = 'অ্যাসেট বা পণ্য তালিকা লোড না হওয়ায় প্রস্তুতি যাচাই করা যায়নি।';
+  } else if (firstOrderNeedingInput) {
+    materialsStatus = 'ACTION_REQUIRED';
+    materialsDetailEn = firstOrderNeedingInput.eval.summaryEn;
+    materialsDetailBn = firstOrderNeedingInput.eval.summaryBn;
+    materialsCtaEn = firstOrderNeedingInput.eval.ctaEn;
+    materialsCtaBn = firstOrderNeedingInput.eval.ctaBn;
+    materialsRoute = firstOrderNeedingInput.eval.targetRoute;
+  } else if (firstOrderWaitingReview) {
+    materialsStatus = 'WAITING_FOR_REVIEW';
+    materialsDetailEn = firstOrderWaitingReview.eval.summaryEn;
+    materialsDetailBn = firstOrderWaitingReview.eval.summaryBn;
+    materialsCtaEn = firstOrderWaitingReview.eval.ctaEn;
+    materialsCtaBn = firstOrderWaitingReview.eval.ctaBn;
+    materialsRoute = firstOrderWaitingReview.eval.targetRoute;
   } else if (materialsProvided) {
     materialsStatus = 'COMPLETED';
-    materialsDetailEn = `${assetsCount} brand asset(s) and ${productsCount} product SKU(s) saved in workspace.`;
-    materialsDetailBn = `ওয়ার্কস্পেসে ${assetsCount}টি ব্র্যান্ড অ্যাসেট ও ${productsCount}টি পণ্য সংরক্ষিত আছে।`;
-  } else if (scopeReqs.requiresProductCatalog && activeOrders.some((o) => o.state !== 'COMPLETED')) {
-    materialsStatus = 'ACTION_REQUIRED';
     materialsDetailEn =
-      productsCount === 0 && assetsCount === 0
-        ? 'Your active commerce engagement requires brand files and starter product SKUs.'
-        : productsCount === 0
-          ? 'Upload starter product SKUs in your workspace for storefront setup.'
-          : 'Upload your brand logo or storefront visual assets.';
+      orderReqEvals.some((entry) => entry.eval.hasPersisted && entry.eval.satisfied)
+        ? orderReqEvals.find((entry) => entry.eval.hasPersisted && entry.eval.satisfied)!.eval.summaryEn
+        : `${assetsCount} brand asset(s) and ${productsCount} product SKU(s) saved in workspace.`;
     materialsDetailBn =
-      productsCount === 0
-        ? 'সক্রিয় স্টোরফ্রন্ট অর্ডারের জন্য অনুগ্রহ করে পণ্যের তালিকা ও ব্র্যান্ড অ্যাসেট যুক্ত করুন।'
-        : 'স্টোরফ্রন্ট সেটআপের জন্য ব্র্যান্ড লোগো বা ভিজ্যুয়াল অ্যাসেট আপলোড করুন।';
-  } else if (scopeReqs.requiresBrandAssets && activeOrders.some((o) => o.state !== 'COMPLETED')) {
-    materialsStatus = 'ACTION_REQUIRED';
-    materialsDetailEn = 'Upload brand logo, guidelines, or brief reference files for active production.';
-    materialsDetailBn = 'চলমান প্রজেক্টের জন্য লোগো, ব্র্যান্ড গাইড বা রেফারেন্স ফাইল আপলোড করুন।';
+      orderReqEvals.some((entry) => entry.eval.hasPersisted && entry.eval.satisfied)
+        ? orderReqEvals.find((entry) => entry.eval.hasPersisted && entry.eval.satisfied)!.eval.summaryBn
+        : `ওয়ার্কস্পেসে ${assetsCount}টি ব্র্যান্ড অ্যাসেট ও ${productsCount}টি পণ্য সংরক্ষিত আছে।`;
+    materialsCtaEn = firstOrderWaitingReview ? 'View Order' : 'Manage Assets';
+    materialsCtaBn = 'অ্যাসেট দেখুন';
   }
 
   checklist.push({
     id: 'brand_materials',
     order: 3,
-    title_en: 'Brand Assets & Catalog Inputs',
-    title_bn: 'ব্র্যান্ড অ্যাসেট ও পণ্য তালিকা',
+    title_en: 'Brand Assets & Engagement Inputs',
+    title_bn: 'ব্র্যান্ড অ্যাসেট ও প্রজেক্ট ইনপুট',
     detail_en: materialsDetailEn,
     detail_bn: materialsDetailBn,
     status: materialsStatus,
@@ -365,15 +526,19 @@ export function deriveWorkspaceOnboarding(
       ? 'Commerce Scope'
       : scopeReqs.requiresBrandAssets
         ? 'Creative / Web Scope'
-        : 'Optional Scope',
+        : orderReqEvals.some((e) => e.eval.hasPersisted)
+          ? 'Engagement Inputs'
+          : 'Optional Scope',
     scope_label_bn: scopeReqs.requiresProductCatalog
       ? 'ই-কমার্স স্কোপ'
       : scopeReqs.requiresBrandAssets
         ? 'ওয়েব / ক্রিয়েটিভ স্কোপ'
-        : 'ঐচ্ছিক ধাপ',
-    cta_label_en: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'Manage Products' : 'Upload Brand Assets',
-    cta_label_bn: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'পণ্য যোগ করুন' : 'অ্যাসেট আপলোড',
-    target_route: scopeReqs.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets',
+        : orderReqEvals.some((e) => e.eval.hasPersisted)
+          ? 'এনগেজমেন্ট ইনপুট'
+          : 'ঐচ্ছিক ধাপ',
+    cta_label_en: materialsCtaEn,
+    cta_label_bn: materialsCtaBn,
+    target_route: materialsRoute,
   });
 
   // 4. Scope / Brief / Quote / Order Confirmation
@@ -557,26 +722,29 @@ export function deriveWorkspaceOnboarding(
       ord.lines.map((l) => l.rate_id),
       [ord.brief_summary, ...ord.lines.map((l) => l.name_en)],
     );
-    const persisted = ord.requirements;
-    const pendingRequirements = persisted?.filter(req => req.required && req.status !== 'APPROVED' && req.status !== 'COMPLETED' && req.status !== 'NOT_REQUIRED') ?? [];
-    const ordNeedsMaterials = ord.state !== 'COMPLETED' && (
-      persisted !== undefined
-        ? persisted.length === 0 || pendingRequirements.length > 0
-        : ((ordScope.requiresProductCatalog && (productsCount === 0 || assetsCount === 0)) ||
-          (ordScope.requiresBrandAssets && assetsCount === 0 && productsCount === 0))
-    );
+    const ordReqEval = evaluateOrderRequirements(ord, productsCount, assetsCount, ordScope);
+    const ordNeedsMaterials = ord.state !== 'COMPLETED' && ordReqEval.needsInput;
+    const ordWaitingMaterials = ord.state !== 'COMPLETED' && ordReqEval.waitingReview;
     const paymentVerified =
       ord.state === 'CONFIRMED' ||
       ord.state === 'IN_PROGRESS' ||
       ord.state === 'CLIENT_REVIEW' ||
       ord.state === 'REVISION_REQUESTED' ||
       ord.state === 'COMPLETED';
-    const ordReady = profileDone && paymentVerified && ord.balance_due_minor <= 0 && !ordNeedsMaterials && !hasCriticalLoadFailure;
+    const ordReady =
+      profileDone &&
+      paymentVerified &&
+      !ordNeedsMaterials &&
+      !ordWaitingMaterials &&
+      !hasCriticalLoadFailure;
 
     const status: OnboardingStepStatus =
       ord.state === 'COMPLETED'
         ? 'COMPLETED'
-        : ord.state === 'AWAITING_PAYMENT' || ord.state === 'CLIENT_REVIEW' || (paymentVerified && ordNeedsMaterials)
+        : ord.state === 'AWAITING_PAYMENT' ||
+            ord.state === 'CLIENT_REVIEW' ||
+            ordReqEval.hasRejectedOrBlocked ||
+            (paymentVerified && ordNeedsMaterials)
           ? 'ACTION_REQUIRED'
           : 'WAITING_FOR_REVIEW';
 
@@ -584,12 +752,16 @@ export function deriveWorkspaceOnboarding(
       ? 'Storefront / SKUs & Brand Assets'
       : ordScope.requiresBrandAssets
         ? 'Brand / Project Assets'
-        : 'Profile & Brief Only';
+        : ordReqEval.hasPersisted
+          ? 'Persisted Onboarding Checklist'
+          : 'Profile & Brief Only';
     const scopeSummaryBn = ordScope.requiresProductCatalog
       ? 'পণ্য তালিকা ও ব্র্যান্ড অ্যাসেট'
       : ordScope.requiresBrandAssets
         ? 'ব্র্যান্ড / প্রজেক্ট অ্যাসেট'
-        : 'শুধু প্রোফাইল ও ব্রিফ';
+        : ordReqEval.hasPersisted
+          ? 'সংরক্ষিত অনবোর্ডিং চেকলিস্ট'
+          : 'শুধু প্রোফাইল ও ব্রিফ';
 
     let nextEn = 'Execution milestone active';
     let nextBn = 'কাজ চলমান';
@@ -617,9 +789,13 @@ export function deriveWorkspaceOnboarding(
       nextBn = nextEn === 'Awaiting requirements review' ? 'তথ্য পর্যালোচনার অপেক্ষায়' : 'এই প্রজেক্টের প্রয়োজনীয় তথ্য পূরণ করুন';
       targetRoute = `/app/orders/${ord.id}`;
     } else if (ordNeedsMaterials) {
-      nextEn = ordScope.requiresProductCatalog && productsCount === 0 ? 'Add starter SKUs' : 'Upload brand assets';
-      nextBn = ordScope.requiresProductCatalog && productsCount === 0 ? 'পণ্য তালিকা যুক্ত করুন' : 'ব্র্যান্ড অ্যাসেট আপলোড করুন';
-      targetRoute = ordScope.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets';
+      nextEn = ordReqEval.hasRejectedOrBlocked ? 'Revise rejected onboarding input' : ordReqEval.ctaEn;
+      nextBn = ordReqEval.hasRejectedOrBlocked ? 'সংশোধিত তথ্য জমা দিন' : ordReqEval.ctaBn;
+      targetRoute = ordReqEval.targetRoute;
+    } else if (ordWaitingMaterials) {
+      nextEn = 'Onboarding input awaiting review';
+      nextBn = 'অনবোর্ডিং তথ্য পর্যালোচনাধীন';
+      targetRoute = `/app/orders/${ord.id}`;
     }
 
     engagements.push({
@@ -707,9 +883,9 @@ export function deriveWorkspaceOnboarding(
   if (materialsStatus === 'ACTION_REQUIRED') {
     secondaryActions.push({
       id: 'sec_materials',
-      label_en: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'Add Storefront SKUs' : 'Upload Brand Assets',
-      label_bn: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'পণ্য তালিকা যুক্ত করুন' : 'ব্র্যান্ড অ্যাসেট আপলোড',
-      target_route: scopeReqs.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets',
+      label_en: materialsCtaEn,
+      label_bn: materialsCtaBn,
+      target_route: materialsRoute,
       status: 'ACTION_REQUIRED',
     });
   }
@@ -836,17 +1012,25 @@ export function deriveWorkspaceOnboarding(
   } else if (materialsStatus === 'ACTION_REQUIRED') {
     nextAction = {
       id: 'upload_assets',
-      title_en: scopeReqs.requiresProductCatalog && productsCount === 0
-        ? 'Add starter products & brand assets'
-        : 'Upload brand assets for active execution',
-      title_bn: scopeReqs.requiresProductCatalog && productsCount === 0
-        ? 'পণ্য তালিকা ও ব্র্যান্ড অ্যাসেট যুক্ত করুন'
-        : 'চলমান কাজের জন্য ব্র্যান্ড অ্যাসেট আপলোড করুন',
-      description_en: 'Provide your logo, reference files, or product SKUs in the workspace to keep delivery on track.',
-      description_bn: 'দ্রুত ডেলিভারির জন্য ওয়ার্কস্পেসে লোগো, ডকুমেন্ট বা পণ্য তালিকা সংরক্ষণ করুন।',
-      cta_label_en: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'Manage Products' : 'Upload Brand Assets',
-      cta_label_bn: scopeReqs.requiresProductCatalog && productsCount === 0 ? 'পণ্য পরিচালনা' : 'অ্যাসেট আপলোড করুন',
-      target_route: scopeReqs.requiresProductCatalog && productsCount === 0 ? '/app/products' : '/app/assets',
+      title_en: firstOrderNeedingInput?.eval.hasRejectedOrBlocked
+        ? `Revise rejected onboarding requirement (${firstOrderNeedingInput.ord.order_code})`
+        : scopeReqs.requiresProductCatalog && productsCount === 0
+          ? 'Add starter products & brand assets'
+          : firstOrderNeedingInput?.eval.hasPersisted
+            ? `Complete engagement onboarding inputs (${firstOrderNeedingInput.ord.order_code})`
+            : 'Upload brand assets for active execution',
+      title_bn: firstOrderNeedingInput?.eval.hasRejectedOrBlocked
+        ? `প্রত্যাখ্যাত অনবোর্ডিং তথ্য সংশোধন করুন (${firstOrderNeedingInput.ord.order_code})`
+        : scopeReqs.requiresProductCatalog && productsCount === 0
+          ? 'পণ্য তালিকা ও ব্র্যান্ড অ্যাসেট যুক্ত করুন'
+          : firstOrderNeedingInput?.eval.hasPersisted
+            ? `এনগেজমেন্ট অনবোর্ডিং তথ্য জমা দিন (${firstOrderNeedingInput.ord.order_code})`
+            : 'চলমান কাজের জন্য ব্র্যান্ড অ্যাসেট আপলোড করুন',
+      description_en: materialsDetailEn,
+      description_bn: materialsDetailBn,
+      cta_label_en: materialsCtaEn,
+      cta_label_bn: materialsCtaBn,
+      target_route: materialsRoute,
       urgency: 'ACTION_REQUIRED',
     };
   } else if (paymentReviewOrder) {
@@ -918,7 +1102,7 @@ export function deriveWorkspaceOnboarding(
       underfundedSub ||
       pendingRenewalSub?.pending_renewal_order_id ||
       materialsStatus === 'ACTION_REQUIRED' ||
-      activeOrders.some(ord => ord.state !== 'COMPLETED' && ord.requirements !== undefined && !engagements.find(e => e.id === ord.id && e.kind === 'ORDER')?.ready_for_execution),
+      materialsStatus === 'WAITING_FOR_REVIEW',
   );
 
   return {
@@ -935,194 +1119,195 @@ export function deriveWorkspaceOnboarding(
   };
 }
 
+function makeRequirementDraft(
+  order: OrderRecord,
+  suffix: string,
+  now: string,
+  spec: {
+    requirement_key: string;
+    category: EngagementRequirementRecord['category'];
+    title_en: string;
+    title_bn: string;
+    guidance_en: string;
+    guidance_bn: string;
+    required: boolean;
+    status?: EngagementRequirementRecord['status'];
+    submission_note?: string;
+    review_note?: string;
+    submitted_at_utc?: string | null;
+    reviewed_at_utc?: string | null;
+    reviewed_by?: string | null;
+  },
+): EngagementRequirementRecord {
+  return {
+    id: `req_${order.id}_${suffix}`,
+    owner_id: order.owner_id,
+    order_id: order.id,
+    quote_id: null,
+    requirement_key: spec.requirement_key,
+    category: spec.category,
+    title_en: spec.title_en,
+    title_bn: spec.title_bn,
+    guidance_en: spec.guidance_en,
+    guidance_bn: spec.guidance_bn,
+    required: spec.required,
+    status: spec.status ?? (spec.required ? 'REQUIRED' : 'NOT_REQUIRED'),
+    linked_asset_id: null,
+    linked_product_ids: [],
+    submission_note: spec.submission_note ?? '',
+    review_note: spec.review_note ?? '',
+    submitted_at_utc: spec.submitted_at_utc ?? null,
+    reviewed_at_utc: spec.reviewed_at_utc ?? null,
+    reviewed_by: spec.reviewed_by ?? null,
+    created_at_utc: now,
+    updated_at_utc: now,
+  };
+}
+
 export function provisionRequirementsForOrder(
   order: OrderRecord,
   profileDone: boolean,
   now: string,
 ): EngagementRequirementRecord[] {
-  const isStorefrontOrW03 =
-    order.lines.some(
-      (l) =>
-        l.rate_id.toUpperCase().startsWith('W03') ||
-        l.rate_id.toUpperCase().includes('LAUNCHSITE') ||
-        l.rate_id.toUpperCase().includes('STOREFRONT') ||
-        l.rate_id.toUpperCase().includes('ECOM'),
-    ) ||
-    order.commercial_context?.service_id === 'W03' ||
-    Boolean(order.commercial_context?.rate_id?.includes('LAUNCHSITE')) ||
-    order.brief_summary.toLowerCase().includes('storefront');
+  const tokens = [
+    ...order.lines.map((l) => `${l.rate_id} ${l.name_en}`),
+    order.commercial_context?.dept ?? '',
+    order.commercial_context?.service_id ?? '',
+    order.commercial_context?.rate_id ?? '',
+    order.commercial_context?.solution_id ?? '',
+    order.commercial_context?.plan_id ?? '',
+    order.brief_summary,
+  ]
+    .join(' ')
+    .toUpperCase();
 
-  const baseRequirements: EngagementRequirementRecord[] = [];
+  const requirements: EngagementRequirementRecord[] = [
+    makeRequirementDraft(order, 'profile', now, {
+      requirement_key: 'BUSINESS_PROFILE',
+      category: 'PROFILE',
+      title_en: 'Business Identity & Contact Profile',
+      title_bn: 'ব্যবসার পরিচয় ও যোগাযোগ প্রোফাইল',
+      guidance_en: 'Confirm official business name, sector, and delivery overview in Business Profile.',
+      guidance_bn: 'বিজনেস প্রোফাইলে প্রতিষ্ঠানের নাম, খাত ও সংক্ষিপ্ত বিবরণ নিশ্চিত করুন।',
+      required: true,
+      status: profileDone ? 'APPROVED' : 'REQUIRED',
+      submission_note: profileDone ? 'Profile verified from business account.' : '',
+      review_note: profileDone ? 'Auto-approved from completed business profile.' : '',
+      submitted_at_utc: profileDone ? now : null,
+      reviewed_at_utc: profileDone ? now : null,
+      reviewed_by: profileDone ? 'SYSTEM' : null,
+    }),
+  ];
 
-  if (isStorefrontOrW03) {
-    baseRequirements.push(
-      {
-        id: `req_${order.id}_logo`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
+  if (/(W03|K01|K02|LAUNCHSITE|STOREFRONT|COMMERCE|ECOM)/.test(tokens)) {
+    requirements.push(
+      makeRequirementDraft(order, 'logo', now, {
         requirement_key: 'STOREFRONT_BRAND_LOGO',
         category: 'BRAND_LOGO',
-        title_en: 'Official Brand Vector Logo',
-        title_bn: 'অফিসিয়াল ব্র্যান্ড লোগো',
-        guidance_en: 'Upload your vector SVG or high-resolution PNG transparent logo for storefront headers and invoices.',
-        guidance_bn: 'স্টোরফ্রন্ট হেডার ও রসিদের জন্য স্বচ্ছ ব্যাকগ্রাউন্ডের হাই-রেজোলিউশন লোগো আপলোড করুন।',
+        title_en: 'Storefront Brand Logo & Palette',
+        title_bn: 'স্টোরফ্রন্ট ব্র্যান্ড লোগো ও রঙ',
+        guidance_en: 'Upload your primary logo in Business Assets and link it here (or describe palette notes).',
+        guidance_bn: 'বিজনেস অ্যাসেটসে আপনার লোগো আপলোড করে এখানে সংযুক্ত করুন।',
         required: true,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
-      {
-        id: `req_${order.id}_skus`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'INITIAL_PRODUCT_CATALOG',
+      }),
+      makeRequirementDraft(order, 'skus', now, {
+        requirement_key: 'STOREFRONT_CATALOG_SKUS',
         category: 'PRODUCT_SKU',
-        title_en: 'Starter Product Catalog or SKU List',
-        title_bn: 'প্রাথমিক পণ্য তালিকা ও বিবরণ',
-        guidance_en: 'Link at least 1-5 products from your business workspace or specify item details for initial staging.',
-        guidance_bn: 'প্রাথমিক স্টোরফ্রন্ট সেটআপের জন্য ওয়ার্কস্পেস থেকে ১-৫টি পণ্য যুক্ত করুন।',
+        title_en: 'Starter Product SKUs (BDT)',
+        title_bn: 'প্রাথমিক পণ্য তালিকা (SKU ও BDT মূল্য)',
+        guidance_en: 'Add initial products in Workspace Products and select them here for storefront staging.',
+        guidance_bn: 'পণ্য তালিকায় প্রাথমিক পণ্য যোগ করে এখান থেকে সিলেক্ট করুন।',
         required: true,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
-      {
-        id: `req_${order.id}_domain`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'TECHNICAL_DOMAIN_DNS',
-        category: 'DOMAIN_ACCESS',
-        title_en: 'Custom Domain & Hosting Preferences',
-        title_bn: 'ডোমেইন ও হোস্টিং তথ্য',
-        guidance_en: 'Provide your custom domain registrar details or preferred staging subdomain.',
-        guidance_bn: 'আপনার কাঙ্ক্ষিত ডোমেইন বা স্টোরফ্রন্ট সাবডোমেইনের নাম উল্লেখ করুন।',
+      }),
+      makeRequirementDraft(order, 'launch_brief', now, {
+        requirement_key: 'STOREFRONT_LAUNCH_BRIEF',
+        category: 'GOAL_BRIEF',
+        title_en: 'Domain & Fulfillment Notes',
+        title_bn: 'ডোমেইন ও ডেলিভারি নির্দেশনা',
+        guidance_en: 'Confirm preferred domain/subdomain, delivery zones, and storefront sections.',
+        guidance_bn: 'পছন্দের ডোমেইন, ডেলিভারি এলাকা ও স্টোরফ্রন্ট সেকশন উল্লেখ করুন।',
         required: true,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
-      {
-        id: `req_${order.id}_profile`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'BUSINESS_IDENTITY_CONTACT',
-        category: 'PROFILE',
-        title_en: 'Business Bio & Contact Details',
-        title_bn: 'ব্যবসার বিবরণ ও যোগাযোগ',
-        guidance_en: 'Verify official phone number, support email, and physical/registered address.',
-        guidance_bn: 'ব্যবসার অফিসিয়াল ফোন, ইমেইল ও নিবন্ধিত ঠিকানা যাচাই করুন।',
+      }),
+    );
+  } else if (/(W01|W02|W04|P06|WEBSITE|LANDING|BOOKING)/.test(tokens)) {
+    requirements.push(
+      makeRequirementDraft(order, 'web_assets', now, {
+        requirement_key: 'WEB_BRAND_ASSETS',
+        category: 'BRAND_LOGO',
+        title_en: 'Website Brand Logo & Visuals',
+        title_bn: 'ওয়েবসাইট লোগো ও ব্র্যান্ড ফাইল',
+        guidance_en: 'Upload logo or reference visuals to Business Assets and attach them here.',
+        guidance_bn: 'লোগো বা ভিজ্যুয়াল ফাইল আপলোড করে সংযুক্ত করুন।',
+        required: true,
+      }),
+      makeRequirementDraft(order, 'web_copy', now, {
+        requirement_key: 'WEB_COPY_GOAL_BRIEF',
+        category: 'COPY_DECK',
+        title_en: 'Section Copy & Lead Routing Notes',
+        title_bn: 'সেকশন কপি ও লিড রাউটিং তথ্য',
+        guidance_en: 'Share key messaging, target action, and booking/lead destination preferences.',
+        guidance_bn: 'মূল বার্তা, লক্ষ্য ও বুকিং/লিড ফর্মের গন্তব্য উল্লেখ করুন।',
+        required: true,
+      }),
+    );
+  } else if (/(B0[1-6]|D0[1-4]|K08|K09|\bBRAND\b|\bLOGO\b|\bPITCH\b|\bDECK\b|\bSLIDE\b)/.test(tokens)) {
+    requirements.push(
+      makeRequirementDraft(order, 'creative_assets', now, {
+        requirement_key: 'CREATIVE_SOURCE_ASSETS',
+        category: 'BRAND_LOGO',
+        title_en: 'Reference Files & Existing Logo',
+        title_bn: 'রেফারেন্স ফাইল ও বর্তমান লোগো',
+        guidance_en: 'Attach source assets or style references from your Business Assets library.',
+        guidance_bn: 'বিজনেস অ্যাসেটস থেকে রেফারেন্স ফাইল সংযুক্ত করুন।',
         required: false,
-        status: profileDone ? 'APPROVED' : 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: profileDone ? 'Profile information pre-verified from business account' : '',
-        review_note: profileDone ? 'Auto-approved from completed business profile' : '',
-        submitted_at_utc: profileDone ? now : null,
-        reviewed_at_utc: profileDone ? now : null,
-        reviewed_by: profileDone ? 'SYSTEM' : null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
+        status: 'REQUIRED',
+      }),
+      makeRequirementDraft(order, 'creative_outline', now, {
+        requirement_key: 'CREATIVE_COPY_OUTLINE',
+        category: 'COPY_DECK',
+        title_en: 'Audience, Tone & Key Content',
+        title_bn: 'টার্গেট অডিয়েন্স, টোন ও মূল কন্টেন্ট',
+        guidance_en: 'Provide required messaging, target audience, language preference, and constraints.',
+        guidance_bn: 'মূল বক্তব্য, ভাষা পছন্দ ও টার্গেট অডিয়েন্সের বিবরণ দিন।',
+        required: true,
+      }),
+    );
+  } else if (/(G0[1-6]|AD011|P0[1-5]|PIXEL|\bSEO\b|GROWTH|TRACKING)/.test(tokens)) {
+    requirements.push(
+      makeRequirementDraft(order, 'growth_access', now, {
+        requirement_key: 'GROWTH_TRACKING_ACCESS',
+        category: 'TRACKING_CONSENT',
+        title_en: 'Property URL & Tracking Consent',
+        title_bn: 'প্রপার্টি URL ও ট্র্যাকিং সম্মতি',
+        guidance_en: 'Confirm the site URL, target regions, and tracking authorization without sharing raw passwords.',
+        guidance_bn: 'পাসওয়ার্ড শেয়ার না করে সাইট URL ও ট্র্যাকিং অনুমোদনের তথ্য নিশ্চিত করুন।',
+        required: true,
+      }),
     );
   } else {
-    baseRequirements.push(
-      {
-        id: `req_${order.id}_brief`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'PRIMARY_TECHNICAL_BRIEF',
+    requirements.push(
+      makeRequirementDraft(order, 'scope_brief', now, {
+        requirement_key: 'SCOPE_REQUIREMENTS_BRIEF',
         category: 'GOAL_BRIEF',
-        title_en: 'Technical Brief & Workflow Specification',
-        title_bn: 'টেকনিক্যাল ব্রিফ ও স্পেসিফিকেশন',
-        guidance_en: 'Provide detailed project specifications, workflows, and desired milestones.',
-        guidance_bn: 'প্রজেক্টের বিস্তারিত কাজের বিবরণ ও প্রত্যাশিত মাইলস্টোন উল্লেখ করুন।',
+        title_en: 'Acceptance Criteria & Inputs',
+        title_bn: 'প্রজেক্টের লক্ষ্য ও অনুমোদন শর্ত',
+        guidance_en: 'Confirm delivery milestones, system boundaries, and key stakeholders.',
+        guidance_bn: 'ডেলিভারির লক্ষ্য, সীমারেখা ও মূল দায়িত্বশীলদের তথ্য নিশ্চিত করুন।',
         required: true,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
-      {
-        id: `req_${order.id}_assets`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'BRAND_IDENTITY_ASSET',
-        category: 'BRAND_LOGO',
-        title_en: 'Brand Assets & Guidelines',
-        title_bn: 'ব্র্যান্ড অ্যাসেট ও গাইডলাইন',
-        guidance_en: 'Upload logo or brand guidelines relevant to this engagement.',
-        guidance_bn: 'প্রজেক্টের প্রয়োজনে লোগো বা ব্র্যান্ড গাইডলাইন আপলোড করুন।',
-        required: false,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
-      {
-        id: `req_${order.id}_credentials`,
-        owner_id: order.owner_id,
-        order_id: order.id,
-        quote_id: null,
-        requirement_key: 'CREDENTIALS_AND_ACCESS',
+      }),
+      makeRequirementDraft(order, 'optional_files', now, {
+        requirement_key: 'OPTIONAL_SUPPORTING_FILES',
         category: 'CUSTOM',
-        title_en: 'Integration Credentials & API Keys',
-        title_bn: 'ইন্টিগ্রেশন ক্রেডেনশিয়াল ও এক্সেস',
-        guidance_en: 'Provide staging or sandboxed access credentials required for implementation.',
-        guidance_bn: 'বাস্তবায়নের জন্য প্রয়োজনীয় টেস্ট এনভায়রনমেন্ট ক্রেডেনশিয়াল প্রদান করুন।',
+        title_en: 'Supporting Reference Files (Optional)',
+        title_bn: 'সহায়ক রেফারেন্স ফাইল (ঐচ্ছিক)',
+        guidance_en: 'Optionally attach reference docs or logos from Business Assets.',
+        guidance_bn: 'প্রয়োজনে সহায়ক ফাইল বা লোগো সংযুক্ত করতে পারেন।',
         required: false,
-        status: 'REQUIRED',
-        linked_asset_id: null,
-        linked_product_ids: [],
-        submission_note: '',
-        review_note: '',
-        submitted_at_utc: null,
-        reviewed_at_utc: null,
-        reviewed_by: null,
-        created_at_utc: now,
-        updated_at_utc: now,
-      },
+        status: 'NOT_REQUIRED',
+      }),
     );
   }
 
-  return baseRequirements;
+  return requirements;
 }
 

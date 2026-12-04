@@ -33,6 +33,14 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
   const [callbackLoading, setCallbackLoading] = useState(mode === 'callback');
 
   useEffect(() => {
+    setPassword('');
+    setNewPassword('');
+    setShowPassword(false);
+    setFormMsg(null);
+    setSuccessMsg(null);
+  }, [mode, session?.user_id]);
+
+  useEffect(() => {
     if (mode !== 'callback') return;
     let active = true;
     (async () => {

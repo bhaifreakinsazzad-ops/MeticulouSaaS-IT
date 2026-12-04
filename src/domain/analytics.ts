@@ -160,16 +160,13 @@ export function scrubAnalyticsProps(
 export function normalizeAnalyticsRoute(rawRoute: string): string {
   const withoutQuery = (rawRoute.split('?')[0] || '/').split('#')[0] || '/';
   const trimmed = withoutQuery.length > 1 && withoutQuery.endsWith('/') ? withoutQuery.slice(0, -1) : withoutQuery;
-  if (/^\/app\/orders\/[^/]+$/i.test(trimmed)) {
-    return '/app/orders/:id';
-  }
-  if (/^\/app\/quotes\/[^/]+$/i.test(trimmed)) {
-    return '/app/quotes/:id';
+  if (/^\/app\/(?:orders|quotes|support|notifications)\/[^/]+$/i.test(trimmed)) {
+    return trimmed.replace(/\/[^/]+$/, '/:id');
   }
   if (/^\/checkout\/[^/]+$/i.test(trimmed)) {
     return '/checkout/:id';
   }
-  if (/^\/admin\/(?:orders|payments|quotes|deliveries)\/[^/]+$/i.test(trimmed)) {
+  if (/^\/admin\/(?:orders|payments|quotes|deliveries|users|support)\/[^/]+$/i.test(trimmed)) {
     return trimmed.replace(/\/[^/]+$/, '/:id');
   }
   return trimmed.replace(UUID_RE, ':uuid').replace(MSIT_DOC_CODE_RE, ':code');

@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveWorkspaceOnboarding } from './onboarding';
-import type { BusinessProfileRecord, OrderRecord, PricedLineBreakdown, QuoteRecord, UserSession } from './types';
+import { deriveWorkspaceOnboarding, provisionRequirementsForOrder } from './onboarding';
+import type {
+  BusinessProfileRecord,
+  EngagementRequirementRecord,
+  OrderRecord,
+  PricedLineBreakdown,
+  QuoteRecord,
+  UserSession,
+} from './types';
 
 const BASE_SESSION: UserSession = {
   user_id: 'usr-1',
@@ -344,28 +351,146 @@ test('deriveWorkspaceOnboarding handles expired quotes and fails closed on parti
   assert.equal(partialRes.checklist.find((c) => c.id === 'payment_verification')?.status, 'BLOCKED');
 });
 
-
-
-test('persisted requirements override workspace asset counts and block readiness until reviewed', () => {
-  const order = makeOrder('CONFIRMED', { id: 'ord-scoped', lines: [makeLine('W03-TEST', 'Storefront')] });
-  const requirement = {
-    id: 'req-scoped', owner_id: BASE_SESSION.user_id, order_id: order.id,
-    requirement_key: 'STOREFRONT_BRAND_LOGO', category: 'BRAND_LOGO' as const,
-    title_en: 'Brand logo', title_bn: 'লোগো', guidance_en: '', guidance_bn: '',
-    required: true, status: 'REVIEW_PENDING' as const, linked_product_ids: [],
-    submission_note: 'Logo supplied', review_note: '',
-    created_at_utc: '2026-01-01T00:00:00Z', updated_at_utc: '2026-01-01T00:00:00Z',
+function makePersistedReq(overrides: Partial<EngagementRequirementRecord>): EngagementRequirementRecord {
+  return {
+    id: 'req-1',
+    owner_id: 'usr-1',
+    order_id: 'ord-req',
+    quote_id: null,
+    requirement_key: 'STOREFRONT_LAUNCH_BRIEF',
+    category: 'GOAL_BRIEF',
+    title_en: 'Domain & Fulfillment Notes',
+    title_bn: 'ডোমেইন ও ডেলিভারি নির্দেশনা',
+    guidance_en: 'Confirm domain preferences.',
+    guidance_bn: 'ডোমেইন পছন্দ উল্লেখ করুন।',
+    required: true,
+    status: 'REQUIRED',
+    linked_asset_id: null,
+    linked_product_ids: [],
+    submission_note: '',
+    review_note: '',
+    submitted_at_utc: null,
+    reviewed_at_utc: null,
+    reviewed_by: null,
+    created_at_utc: '2026-01-01T00:00:00.000Z',
+    updated_at_utc: '2026-01-01T00:00:00.000Z',
+    ...overrides,
   };
-  const assess = (ord: OrderRecord) => deriveWorkspaceOnboarding({
-    session: BASE_SESSION, profile: COMPLETE_PROFILE, productsCount: 12, assetsCount: 10,
-    orders: [ord], quotes: [], subscriptions: [], supportThreads: [],
+}
+
+test('deriveWorkspaceOnboarding evaluates persisted engagement requirements for REJECTED, REVIEW_PENDING, and APPROVED states', () => {
+  const rejectedOrder = makeOrder('IN_PROGRESS', {
+    id: 'ord-req',
+    order_code: 'ORD-REQ-1',
+    lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite E-Commerce Storefront')],
+    requirements: [makePersistedReq({ status: 'REJECTED', review_note: 'Need HTTPS custom domain name' })],
   });
-  const pending = assess({ ...order, requirements: [requirement] });
-  assert.equal(pending.readyForExecution, false);
-  assert.equal(pending.engagements[0]?.ready_for_execution, false);
-  assert.equal(pending.nextAction.target_route, '/app/orders/ord-scoped');
-  assert.equal(assess({ ...order, requirements: [] }).readyForExecution, false);
-  const approved: OrderRecord = { ...order, requirements: [{ ...requirement, status: 'APPROVED' }] };
-  assert.equal(assess(approved).readyForExecution, true);
-  assert.equal(assess({ ...approved, balance_due_minor: 100 }).readyForExecution, false);
+  const rejectedRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 2,
+    assetsCount: 1,
+    orders: [rejectedOrder],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(rejectedRes.readyForExecution, false);
+  assert.equal(rejectedRes.checklist.find((c) => c.id === 'brand_materials')?.status, 'ACTION_REQUIRED');
+  assert.equal(rejectedRes.nextAction.id, 'upload_assets');
+  assert.equal(rejectedRes.nextAction.target_route, '/app/orders/ord-req');
+
+  const pendingOrder = makeOrder('IN_PROGRESS', {
+    id: 'ord-req',
+    order_code: 'ORD-REQ-1',
+    lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite E-Commerce Storefront')],
+    requirements: [makePersistedReq({ status: 'REVIEW_PENDING', submission_note: 'Submitted shop.example.com' })],
+  });
+  const pendingRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 2,
+    assetsCount: 1,
+    orders: [pendingOrder],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(pendingRes.readyForExecution, false);
+  assert.equal(pendingRes.checklist.find((c) => c.id === 'brand_materials')?.status, 'WAITING_FOR_REVIEW');
+  assert.equal(pendingRes.engagements[0]?.ready_for_execution, false);
+
+  const approvedOrder = makeOrder('IN_PROGRESS', {
+    id: 'ord-req',
+    order_code: 'ORD-REQ-1',
+    lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite E-Commerce Storefront')],
+    requirements: [makePersistedReq({ status: 'APPROVED', submission_note: 'Verified domain' })],
+  });
+  const approvedRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 2,
+    assetsCount: 1,
+    orders: [approvedOrder],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(approvedRes.readyForExecution, true);
+  assert.equal(approvedRes.checklist.find((c) => c.id === 'brand_materials')?.status, 'COMPLETED');
 });
+
+test('provisionRequirementsForOrder aligns deterministic categories with 0019 SQL service branches', () => {
+  const now = '2026-01-01T00:00:00.000Z';
+  const w03 = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', { lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite Storefront')] }),
+    true,
+    now,
+  );
+  assert.deepEqual(
+    w03.map((r) => r.requirement_key),
+    ['BUSINESS_PROFILE', 'STOREFRONT_BRAND_LOGO', 'STOREFRONT_CATALOG_SKUS', 'STOREFRONT_LAUNCH_BRIEF'],
+  );
+  assert.equal(w03[0].status, 'APPROVED');
+
+  const w04 = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Booking portal with calendar intake workflow',
+      lines: [makeLine('W04-BOOKING', 'Booking Forms')],
+    }),
+    false,
+    now,
+  );
+  assert.deepEqual(w04.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'WEB_BRAND_ASSETS', 'WEB_COPY_GOAL_BRIEF']);
+
+  const brand = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Logo identity system and brand typography guide',
+      lines: [makeLine('B01-LOGO', 'Brand Logo System')],
+    }),
+    true,
+    now,
+  );
+  assert.deepEqual(brand.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'CREATIVE_SOURCE_ASSETS', 'CREATIVE_COPY_OUTLINE']);
+
+  const growth = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Technical search optimization and analytics setup',
+      lines: [makeLine('G01-SEO', 'Search Growth Foundation')],
+    }),
+    true,
+    now,
+  );
+  assert.deepEqual(growth.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'GROWTH_TRACKING_ACCESS']);
+
+  const generic = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Bespoke multi-tenant SaaS engineering sprint',
+      lines: [makeLine('T01-MVP', 'Custom SaaS MVP')],
+    }),
+    true,
+    now,
+  );
+  assert.deepEqual(generic.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'SCOPE_REQUIREMENTS_BRIEF', 'OPTIONAL_SUPPORTING_FILES']);
+});
+

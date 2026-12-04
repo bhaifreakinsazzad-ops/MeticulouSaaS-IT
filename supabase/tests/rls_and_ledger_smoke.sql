@@ -30,6 +30,21 @@ BEGIN
   IF to_regprocedure('public.msit_normalize_payment_reference(text, text)') IS NULL THEN
     RAISE EXCEPTION 'missing msit_normalize_payment_reference';
   END IF;
+  IF to_regclass('public.published_content_settings') IS NULL THEN
+    RAISE EXCEPTION 'missing published_content_settings (0018)';
+  END IF;
+  IF to_regclass('public.engagement_requirements') IS NULL THEN
+    RAISE EXCEPTION 'missing engagement_requirements (0019)';
+  END IF;
+  IF to_regprocedure('public.rpc_admin_get_content()') IS NULL THEN
+    RAISE EXCEPTION 'missing rpc_admin_get_content() (0018)';
+  END IF;
+  IF to_regprocedure('public.rpc_submit_engagement_requirement(uuid, text, uuid, uuid[])') IS NULL THEN
+    RAISE EXCEPTION 'missing rpc_submit_engagement_requirement (0019)';
+  END IF;
+  IF to_regprocedure('public.rpc_admin_review_engagement_requirement(uuid, text, text)') IS NULL THEN
+    RAISE EXCEPTION 'missing rpc_admin_review_engagement_requirement (0019)';
+  END IF;
 END $$;
 
 -- 2. Explicit anon RLS read verification (C7-008: split anon vs founder policies)
@@ -66,6 +81,21 @@ BEGIN
   IF NOT v_denied THEN
     RAISE EXCEPTION 'anon must not read raw rate_options table directly (must read rate_options_public_view)';
   END IF;
+
+  v_denied := false;
+  BEGIN
+    PERFORM count(*) FROM public.content_settings;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'anon must not read raw content_settings table directly (0018)';
+  END IF;
+
+  SELECT count(*) INTO v_cnt FROM public.content_settings_public_view;
+  IF v_cnt < 1 THEN
+    RAISE EXCEPTION 'anon must be able to read sanitized content_settings_public_view (0018)';
+  END IF;
 END $$;
 
 RESET ROLE;
@@ -75,12 +105,14 @@ DO $$
 DECLARE
   v_founder_id uuid := '00000000-0000-0000-0000-000000000101';
   v_customer_id uuid := '00000000-0000-0000-0000-000000000102';
+  v_customer2_id uuid := '00000000-0000-0000-0000-000000000103';
   v_policy_ver text;
 BEGIN
   INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
   VALUES
     (v_founder_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-founder@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
-    (v_customer_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-customer@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
+    (v_customer_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-customer@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
+    (v_customer2_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-customer2@example.invalid', 'smoke-encrypted-pw', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
   ON CONFLICT (id) DO NOTHING;
 
   UPDATE public.founder_roles SET active = false WHERE active = true AND user_id <> v_founder_id;
@@ -104,9 +136,13 @@ BEGIN
   IF v_cnt > 0 THEN
     RAISE EXCEPTION 'Customer must not read any rows from sealed public.rate_options table (got %)', v_cnt;
   END IF;
+  SELECT count(*) INTO v_cnt FROM public.content_settings;
+  IF v_cnt > 0 THEN
+    RAISE EXCEPTION 'Customer must not read any rows from sealed public.content_settings table (got %)', v_cnt;
+  END IF;
 END $$;
 
--- Founder AAL1 (without AAL2 MFA): must see 0 rows from raw rate_options
+-- Founder AAL1 (without AAL2 MFA): must see 0 rows from raw rate_options and raw content_settings
 SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal1"}', true);
 DO $$
 DECLARE
@@ -115,6 +151,10 @@ BEGIN
   SELECT count(*) INTO v_cnt FROM public.rate_options;
   IF v_cnt > 0 THEN
     RAISE EXCEPTION 'Founder without AAL2 MFA must not read rows from sealed public.rate_options (got %)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.content_settings;
+  IF v_cnt > 0 THEN
+    RAISE EXCEPTION 'Founder without AAL2 MFA must not read rows from sealed public.content_settings (got %)', v_cnt;
   END IF;
 END $$;
 
@@ -343,6 +383,198 @@ BEGIN
   );
   IF (v_reconciled ->> 'entitlement_status') <> 'EXCEPTION_APPROVED' THEN
     RAISE EXCEPTION 'Founder entitlement reconciliation must set EXCEPTION_APPROVED, got %', (v_reconciled ->> 'entitlement_status');
+  END IF;
+END $$;
+
+-- 9. 0018 content_settings projection masking + 0019 engagement_requirements & commercial_context isolation
+DO $$
+DECLARE
+  v_saved jsonb;
+  v_admin_content jsonb;
+  v_pub_email text;
+BEGIN
+  v_saved := public.rpc_admin_save_content(jsonb_build_object(
+    'public_contact_enabled', false,
+    'public_contact_email', 'smoke-draft@example.invalid',
+    'public_contact_whatsapp_url', 'https://wa.me/8801700000000',
+    'public_contact_hours', 'Sun-Thu 10:00-18:00 Asia/Dhaka'
+  ));
+  v_admin_content := public.rpc_admin_get_content();
+  IF (v_admin_content ->> 'public_contact_email') <> 'smoke-draft@example.invalid' THEN
+    RAISE EXCEPTION 'Founder AAL2 rpc_admin_get_content must preserve unmasked draft contact metadata';
+  END IF;
+
+  SELECT public_contact_email INTO v_pub_email FROM public.content_settings_public_view LIMIT 1;
+  IF v_pub_email IS NOT NULL THEN
+    RAISE EXCEPTION 'content_settings_public_view must mask draft contact email to NULL when public_contact_enabled=false';
+  END IF;
+END $$;
+
+-- Customer #2 creates an asset to test cross-tenant requirement attachment rejection
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000103","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_other_asset_id uuid;
+BEGIN
+  INSERT INTO public.business_assets (owner_id, kind, file_name, storage_key, mime_type, size_bytes)
+  VALUES (
+    '00000000-0000-0000-0000-000000000103',
+    'LOGO',
+    'other-tenant-logo.png',
+    'assets/00000000-0000-0000-0000-000000000103/other-tenant-logo.png',
+    'image/png',
+    128
+  )
+  RETURNING id INTO v_other_asset_id;
+  PERFORM set_config('msit.smoke_other_asset_id', v_other_asset_id::text, true);
+END $$;
+
+-- Customer #1 requests a W03 quote with structured commercial_context
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000102","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_qt jsonb;
+BEGIN
+  v_qt := public.rpc_request_quote(
+    jsonb_build_array(jsonb_build_object(
+      'item_id', '1',
+      'rate_id', 'W03-LAUNCHSITE',
+      'parent_id', 'W03',
+      'requested_qty', 1,
+      'addons', '[]'::jsonb,
+      'snapshot_price_version', 'source-v1',
+      'snapshot_unit_price_minor', NULL
+    )),
+    'Smoke W03 LaunchSite custom scope brief',
+    '{"dept":"W","service_id":"W03","rate_id":"W03-LAUNCHSITE","objective":"LAUNCH_PRESENCE","complexity":"STARTER","source_route":"/quotes/new"}'::jsonb
+  );
+  IF (v_qt -> 'commercial_context' ->> 'service_id') <> 'W03' THEN
+    RAISE EXCEPTION 'rpc_request_quote must persist structured commercial_context';
+  END IF;
+  PERFORM set_config('msit.smoke_w03_quote_id', v_qt ->> 'id', true);
+END $$;
+
+-- Founder AAL2 offers the quote
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal2"}', true);
+DO $$
+BEGIN
+  PERFORM public.rpc_admin_offer_quote(
+    current_setting('msit.smoke_w03_quote_id')::uuid,
+    250000,
+    'Smoke LaunchSite offer',
+    7
+  );
+END $$;
+
+-- Customer #1 accepts quote -> verifies order commercial_context, requirement provisioning, cross-tenant block & submission
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000102","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_ord jsonb;
+  v_logo_req_id uuid;
+  v_cross_blocked boolean := false;
+  v_self_review_blocked boolean := false;
+  v_submitted jsonb;
+BEGIN
+  v_ord := public.rpc_accept_quote(
+    current_setting('msit.smoke_w03_quote_id')::uuid,
+    true,
+    current_setting('msit.smoke_policy_ver'),
+    1,
+    250000,
+    'smoke-accept-w03-1'
+  );
+  IF (v_ord -> 'commercial_context' ->> 'service_id') <> 'W03' THEN
+    RAISE EXCEPTION 'rpc_accept_quote must preserve commercial_context onto created order';
+  END IF;
+
+  SELECT id INTO v_logo_req_id
+  FROM public.engagement_requirements
+  WHERE order_id = (v_ord ->> 'id')::uuid
+    AND requirement_key = 'STOREFRONT_BRAND_LOGO';
+  IF v_logo_req_id IS NULL THEN
+    RAISE EXCEPTION 'W03 order must auto-provision STOREFRONT_BRAND_LOGO requirement (0019)';
+  END IF;
+  PERFORM set_config('msit.smoke_logo_req_id', v_logo_req_id::text, true);
+
+  BEGIN
+    PERFORM public.rpc_submit_engagement_requirement(
+      v_logo_req_id,
+      'Attempt cross-tenant asset attach',
+      current_setting('msit.smoke_other_asset_id')::uuid,
+      ARRAY[]::uuid[]
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN
+      v_cross_blocked := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_cross_blocked THEN
+    RAISE EXCEPTION 'Cross-tenant asset binding on engagement_requirements must raise FORBIDDEN';
+  END IF;
+
+  v_submitted := public.rpc_submit_engagement_requirement(
+    v_logo_req_id,
+    'Provided smoke logo orientation guidelines.',
+    NULL,
+    ARRAY[]::uuid[]
+  );
+  IF (v_submitted ->> 'status') <> 'REVIEW_PENDING' THEN
+    RAISE EXCEPTION 'Submitted required engagement requirement must enter REVIEW_PENDING, got %', (v_submitted ->> 'status');
+  END IF;
+
+  BEGIN
+    PERFORM public.rpc_admin_review_engagement_requirement(v_logo_req_id, 'APPROVED', 'Customer self approve');
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN
+      v_self_review_blocked := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_self_review_blocked THEN
+    RAISE EXCEPTION 'Customer must not be able to review engagement requirements';
+  END IF;
+END $$;
+
+-- Founder AAL1 must be blocked; Founder AAL2 approves requirement cleanly
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_aal1_blocked boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.rpc_admin_review_engagement_requirement(
+      current_setting('msit.smoke_logo_req_id')::uuid,
+      'APPROVED',
+      'Founder AAL1 attempt'
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN
+      v_aal1_blocked := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_aal1_blocked THEN
+    RAISE EXCEPTION 'Founder without AAL2 MFA must not review engagement requirements';
+  END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal2"}', true);
+DO $$
+DECLARE
+  v_reviewed jsonb;
+BEGIN
+  v_reviewed := public.rpc_admin_review_engagement_requirement(
+    current_setting('msit.smoke_logo_req_id')::uuid,
+    'APPROVED',
+    'Verified smoke brand asset submission.'
+  );
+  IF (v_reviewed ->> 'status') <> 'APPROVED' THEN
+    RAISE EXCEPTION 'Founder AAL2 review must approve requirement, got %', (v_reviewed ->> 'status');
   END IF;
 END $$;
 

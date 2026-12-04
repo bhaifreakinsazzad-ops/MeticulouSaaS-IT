@@ -1,11 +1,13 @@
 import type {
   AddonDTO,
+  CartItemInput,
   CatalogSummary,
   DepartmentDTO,
   ManagedPlanDTO,
   RateOptionDTO,
   ServiceFamilyDTO,
   SolutionDTO,
+  StructuredCommercialContext,
 } from './types';
 import type {
   FinderBudgetBand,
@@ -439,6 +441,63 @@ export function buildQuoteContextUrl(
   if (opts.timeline && opts.timeline !== 'ANY') qs.set('timeline', opts.timeline);
   const str = qs.toString();
   return str ? `${basePath}?${str}` : basePath;
+}
+
+export function toStructuredCommercialContext(
+  ctx: TrustedQuoteContext,
+  overrides?: {
+    departmentId?: DeptBriefId;
+    scopeTrack?: ScopeTrack;
+    scopeFocus?: string;
+    sourceRoute?: string;
+  },
+): StructuredCommercialContext {
+  const addonIds = ctx.addons.map((a) => a.id).slice(0, 20);
+  return {
+    dept: overrides?.departmentId ?? ctx.departmentId,
+    ...(ctx.service ? { service_id: ctx.service.id } : {}),
+    ...(ctx.rate ? { rate_id: ctx.rate.id } : {}),
+    ...(addonIds.length > 0 ? { addon_ids: addonIds } : {}),
+    ...(ctx.solution ? { solution_id: ctx.solution.id } : {}),
+    ...(ctx.plan ? { plan_id: ctx.plan.id } : {}),
+    ...(ctx.objective ? { objective: ctx.objective } : {}),
+    ...(ctx.mode ? { mode: ctx.mode } : {}),
+    ...(ctx.complexity ? { complexity: ctx.complexity } : {}),
+    ...(ctx.budget && ctx.budget !== 'ANY' ? { budget: ctx.budget } : {}),
+    ...(ctx.timeline && ctx.timeline !== 'ANY' ? { timeline: ctx.timeline } : {}),
+    scope_track: overrides?.scopeTrack ?? ctx.scopeTrack,
+    canonical_scope_focus: (overrides?.scopeFocus ?? ctx.canonicalScopeFocus).slice(0, 160),
+    context_signature: ctx.contextSignature,
+    ...(overrides?.sourceRoute ? { source_route: overrides.sourceRoute } : {}),
+  };
+}
+
+export function buildOrderCommercialContext(
+  items: CartItemInput[],
+  catalog: CatalogSummary | null | undefined,
+  sourceRoute = '/checkout',
+): StructuredCommercialContext {
+  const primary = items[0];
+  if (!primary) {
+    return { source_route: sourceRoute };
+  }
+  const addonIds = items.flatMap((i) => i.addons.map((a) => a.addon_id)).slice(0, 20);
+  const service = catalog?.services.find((s) => s.id === primary.parent_id);
+  const solution = catalog?.solutions.find((s) => s.id === primary.rate_id);
+  const plan = catalog?.managed_plan_tiers.find((p) => p.id === primary.rate_id);
+  const planDept = plan ? PLAN_FAMILY_TO_DEPT[plan.parent_id] : undefined;
+  const dept = service?.department_id ?? planDept ?? (isDeptBriefId(primary.parent_id.slice(0, 1)) ? primary.parent_id.slice(0, 1) : undefined);
+
+  return {
+    ...(dept ? { dept } : {}),
+    ...(service ? { service_id: service.id } : {}),
+    rate_id: primary.rate_id,
+    ...(addonIds.length > 0 ? { addon_ids: addonIds } : {}),
+    ...(solution ? { solution_id: solution.id } : {}),
+    ...(plan ? { plan_id: plan.id } : {}),
+    canonical_scope_focus: service?.name_en ?? solution?.name_en ?? plan?.name_en ?? primary.rate_id,
+    source_route: sourceRoute,
+  };
 }
 
 /**

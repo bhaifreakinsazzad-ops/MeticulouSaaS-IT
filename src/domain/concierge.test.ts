@@ -307,9 +307,11 @@ test('43: Managed plan P09-CARE resolves', () => {
 });
 
 // --- Live Pricing, Zero Double-Billing & Policy Guidance ---
-test('44: Price query avoids fabricated BDT prices and fixed 7-day validity promises', () => {
+test('44: Price query avoids fabricated BDT prices, raw DB columns, and fixed 7-day validity promises', () => {
   const price = answerConciergeQuery('How much does it cost in BDT?', PUBLIC_CATALOG, 'en');
-  assert.match(price.answer_en, /PRE_RELEASE|PILOT_GATE|price_minor = null/i);
+  assert.match(price.answer_en, /PRE_RELEASE|PILOT_GATE/i);
+  assert.equal(/price_minor/i.test(price.answer_en), false);
+  assert.equal(/price_minor/i.test(price.answer_bn), false);
   assert.equal(/valid 7 days/i.test(price.answer_en), false);
   assert.equal(/\b(?:5,000|10,000|25,000)\s*BDT/i.test(price.answer_en), false);
 });

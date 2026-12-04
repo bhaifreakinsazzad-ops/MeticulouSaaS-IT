@@ -119,11 +119,12 @@ export const BusinessConcierge: React.FC = () => {
         aria-expanded={open}
         aria-controls="msit-concierge-panel"
         aria-label={locale === 'bn' ? 'বিজনেস কনসিয়ার্জ খুলুন' : 'Open Business Concierge'}
+        title={locale === 'bn' ? 'ক্যাটালগ কনসিয়ার্জ' : 'Catalog Concierge'}
         onClick={() => setOpen((v) => !v)}
-        className={`fixed ${hasMobileActionBar ? 'bottom-20' : 'bottom-4'} lg:bottom-5 right-4 z-40 inline-flex h-11 w-11 sm:h-auto sm:w-auto items-center justify-center gap-2 rounded-full sm:rounded-lg border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg hover:border-[var(--accent-primary)] transition-colors`}
+        className={`fixed ${hasMobileActionBar ? 'bottom-20' : 'bottom-4'} lg:bottom-5 right-4 z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-lg hover:border-[var(--accent-primary)] transition-colors`}
       >
-        <Bot className="w-4 h-4 text-[var(--accent-gold)] shrink-0" aria-hidden="true" />
-        <span className="hidden sm:inline">{locale === 'bn' ? 'ক্যাটালগ কনসিয়ার্জ' : 'Catalog Concierge'}</span>
+        <Bot className="w-5 h-5 text-[var(--accent-gold)] shrink-0" aria-hidden="true" />
+        <span className="sr-only">{locale === 'bn' ? 'ক্যাটালগ কনসিয়ার্জ' : 'Catalog Concierge'}</span>
       </button>
 
       {open && (

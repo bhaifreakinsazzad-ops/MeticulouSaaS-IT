@@ -3,7 +3,16 @@ import { ArrowLeft, Check, CheckCircle2, Download, MessageSquareWarning } from '
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
-import type { OrderRecord, OrderState, PaymentSubmissionRecord, ReceiptRecord } from '../../domain/types';
+import type {
+  BusinessAssetRecord,
+  BusinessProductRecord,
+  EngagementRequirementRecord,
+  EngagementRequirementStatus,
+  OrderRecord,
+  OrderState,
+  PaymentSubmissionRecord,
+  ReceiptRecord,
+} from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
@@ -29,12 +38,32 @@ function resolveMilestoneIndex(state: OrderState): number {
   return -1;
 }
 
+const REQ_STATUS_META: Record<
+  EngagementRequirementStatus,
+  { en: string; bn: string; tone: 'emerald' | 'rose' | 'blue' | 'gold' | 'neutral' }
+> = {
+  NOT_REQUIRED: { en: 'OPTIONAL', bn: 'ঐচ্ছিক', tone: 'neutral' },
+  REQUIRED: { en: 'REQUIRED', bn: 'আবশ্যক', tone: 'gold' },
+  SUBMITTED: { en: 'SUBMITTED', bn: 'জমা হয়েছে', tone: 'blue' },
+  REVIEW_PENDING: { en: 'REVIEW PENDING', bn: 'পর্যালোচনাধীন', tone: 'blue' },
+  APPROVED: { en: 'APPROVED', bn: 'অনুমোদিত', tone: 'emerald' },
+  REJECTED: { en: 'REVISION NEEDED', bn: 'সংশোধন প্রয়োজন', tone: 'rose' },
+  COMPLETED: { en: 'COMPLETED', bn: 'সম্পন্ন', tone: 'emerald' },
+  BLOCKED: { en: 'BLOCKED', bn: 'স্থগিত', tone: 'rose' },
+};
+
 export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   const { repo, session, locale, t, toast } = useApp();
   const [loading, setLoading] = useState(true);
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [payments, setPayments] = useState<PaymentSubmissionRecord[]>([]);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [assets, setAssets] = useState<BusinessAssetRecord[]>([]);
+  const [products, setProducts] = useState<BusinessProductRecord[]>([]);
+  const [reqNotes, setReqNotes] = useState<Record<string, string>>({});
+  const [reqAssetIds, setReqAssetIds] = useState<Record<string, string>>({});
+  const [reqProductIds, setReqProductIds] = useState<Record<string, string[]>>({});
+  const [submittingReqId, setSubmittingReqId] = useState<string | null>(null);
   const [feedbackText, setFeedbackText] = useState('');
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
   const [downloadReady, setDownloadReady] = useState<{
@@ -53,19 +82,40 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
     const seq = ++seqRef.current;
     setLoading(true);
     setErrorMsg(null);
-    const res = await repo.getOrder(orderId);
+    const [res, assetsRes, productsRes] = await Promise.all([
+      repo.getOrder(orderId),
+      repo.listAssets(),
+      repo.listProducts(),
+    ]);
     if (seqRef.current !== seq) return;
     if (res.error || !res.data) {
       setOrder(null);
       setPayments([]);
       setReceipts([]);
+      setAssets([]);
+      setProducts([]);
       setErrorMsg(res.error?.message ?? 'Order could not be loaded.');
       setLoading(false);
       return;
     }
-    setOrder(res.data.order);
+    const ord = res.data.order;
+    setOrder(ord);
     setPayments(res.data.payments);
     setReceipts(res.data.receipts);
+    setAssets(assetsRes.data ?? []);
+    setProducts(productsRes.data ?? []);
+
+    const nextNotes: Record<string, string> = {};
+    const nextAssetIds: Record<string, string> = {};
+    const nextProductIds: Record<string, string[]> = {};
+    for (const req of ord.requirements ?? []) {
+      nextNotes[req.id] = req.submission_note ?? '';
+      nextAssetIds[req.id] = req.linked_asset_id ?? '';
+      nextProductIds[req.id] = Array.isArray(req.linked_product_ids) ? [...req.linked_product_ids] : [];
+    }
+    setReqNotes(nextNotes);
+    setReqAssetIds(nextAssetIds);
+    setReqProductIds(nextProductIds);
     setLoading(false);
   }, [repo, orderId, session]);
 
@@ -78,10 +128,50 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
     setOrder(null);
     setPayments([]);
     setReceipts([]);
+    setAssets([]);
+    setProducts([]);
     setErrorMsg(null);
     if (session) loadOrder();
     else setLoading(false);
   }, [orderId, session?.user_id, loadOrder]);
+
+  const handleSubmitRequirement = async (req: EngagementRequirementRecord) => {
+    if (!order) return;
+    setErrorMsg(null);
+    setSubmittingReqId(req.id);
+    const note = (reqNotes[req.id] ?? '').trim();
+    const linkedAssetId = reqAssetIds[req.id] ? reqAssetIds[req.id] : null;
+    const linkedProductIds = reqProductIds[req.id] ?? [];
+
+    const res = await repo.submitEngagementRequirement({
+      requirement_id: req.id,
+      submission_note: note,
+      linked_asset_id: linkedAssetId,
+      linked_product_ids: linkedProductIds,
+    });
+    setSubmittingReqId(null);
+    if (res.error) {
+      const msg = locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message;
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+    toast.success(
+      locale === 'bn'
+        ? `${req.title_bn} জমা হয়েছে এবং পর্যালোচনায় রয়েছে।`
+        : `${req.title_en} submitted for review.`,
+    );
+    await loadOrder();
+  };
+
+  const toggleRequirementProduct = (reqId: string, productId: string) => {
+    setReqProductIds((prev) => {
+      const current = prev[reqId] ?? [];
+      const exists = current.includes(productId);
+      const updated = exists ? current.filter((id) => id !== productId) : [...current, productId];
+      return { ...prev, [reqId]: updated };
+    });
+  };
 
   const handleDownload = async (deliveryId: string) => {
     if (!order) return;
@@ -200,7 +290,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               />
             </div>
 
-            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-1.5">
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
                 {locale === 'bn' ? 'প্রজেক্ট ব্রিফ ও স্কোপ' : 'Project Brief & Purchased Scope'}
               </p>
@@ -210,6 +300,25 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   ? `আইটেম: ${order.lines.length} · ডেলিভারি ভার্সন: ${order.deliveries.length}`
                   : `Scoped Items: ${order.lines.length} · Deliverable Versions: ${order.deliveries.length}`}
               </p>
+              {order.commercial_context && Object.keys(order.commercial_context).length > 0 && (
+                <div
+                  data-testid="order-commercial-context"
+                  className="pt-2 border-t border-[var(--border-hairline)] text-xs font-tabular text-[var(--text-muted)] flex flex-wrap gap-x-4 gap-y-1"
+                >
+                  {order.commercial_context.dept && <span>Dept: {order.commercial_context.dept}</span>}
+                  {order.commercial_context.service_id && <span>Service: {order.commercial_context.service_id}</span>}
+                  {order.commercial_context.rate_id && <span>Rate: {order.commercial_context.rate_id}</span>}
+                  {order.commercial_context.solution_id && <span>Solution: {order.commercial_context.solution_id}</span>}
+                  {order.commercial_context.plan_id && <span>Plan: {order.commercial_context.plan_id}</span>}
+                  {order.commercial_context.scope_track && <span>Track: {order.commercial_context.scope_track}</span>}
+                  {order.commercial_context.objective && <span>Objective: {order.commercial_context.objective}</span>}
+                  {order.commercial_context.complexity && <span>Complexity: {order.commercial_context.complexity}</span>}
+                  {order.commercial_context.timeline && <span>Timeline: {order.commercial_context.timeline}</span>}
+                  {order.commercial_context.canonical_scope_focus && (
+                    <span>Focus: {order.commercial_context.canonical_scope_focus}</span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Visual Milestone Stepper */}
@@ -301,7 +410,199 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
             )}
           </div>
 
-          <OrderRequirements key={`${session?.user_id}:${order.id}`} order={order} onSaved={loadOrder} />
+          {/* Persisted Engagement Onboarding Requirements */}
+          <section data-testid="order-requirements-section" className="atelier-card rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                {locale === 'bn' ? 'এনগেজমেন্ট অনবোর্ডিং চাহিদাসমূহ' : 'Engagement Onboarding Requirements'} (
+                {(order.requirements ?? []).length})
+              </h2>
+              <div className="flex flex-wrap gap-3 text-xs">
+                <AppLink to="/app/assets" className="text-[var(--semantic-blue)] hover:underline">
+                  {locale === 'bn' ? 'ব্র্যান্ড অ্যাসেট' : 'Manage Assets'}
+                </AppLink>
+                <AppLink to="/app/products" className="text-[var(--semantic-blue)] hover:underline">
+                  {locale === 'bn' ? 'পণ্য তালিকা' : 'Manage Products'}
+                </AppLink>
+              </div>
+            </div>
+
+            {(order.requirements ?? []).length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">
+                {locale === 'bn'
+                  ? 'এই অর্ডারের জন্য কোনো পৃথক অনবোর্ডিং ইনপুট তালিকা সংযুক্ত নেই।'
+                  : 'No separate onboarding requirements provisioned for this order.'}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {(order.requirements ?? []).map((req) => {
+                  const statusMeta = REQ_STATUS_META[req.status] ?? REQ_STATUS_META.REQUIRED;
+                  const canEdit = order.state !== 'CANCELLED' && order.state !== 'COMPLETED';
+                  const showAssetPicker =
+                    req.category === 'BRAND_LOGO' || req.category === 'COPY_DECK' || req.category === 'CUSTOM';
+                  const showProductPicker = req.category === 'PRODUCT_SKU';
+                  const linkedAsset = req.linked_asset_id
+                    ? assets.find((a) => a.id === req.linked_asset_id)
+                    : undefined;
+
+                  return (
+                    <div
+                      key={req.id}
+                      data-testid={`order-req-${req.requirement_key}`}
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-tabular text-[11px] font-semibold text-[var(--accent-gold)]">
+                              {req.requirement_key}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {req.required
+                                ? locale === 'bn'
+                                  ? '· আবশ্যক'
+                                  : '· Required'
+                                : locale === 'bn'
+                                  ? '· ঐচ্ছিক'
+                                  : '· Optional'}
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-[var(--text-primary)]">
+                            {locale === 'bn' ? req.title_bn : req.title_en}
+                          </p>
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            {locale === 'bn' ? req.guidance_bn : req.guidance_en}
+                          </p>
+                        </div>
+                        <StatusLabel
+                          bordered
+                          tone={statusMeta.tone}
+                          label={locale === 'bn' ? statusMeta.bn : statusMeta.en}
+                        />
+                      </div>
+
+                      {req.review_note && (
+                        <p className="text-xs font-medium text-[var(--accent-gold)]">
+                          {locale === 'bn' ? 'ফাউন্ডার পর্যালোচনা:' : 'Founder review note:'} {req.review_note}
+                        </p>
+                      )}
+
+                      {(linkedAsset || req.linked_product_ids.length > 0) && (
+                        <p className="text-[11px] font-tabular text-[var(--text-muted)]">
+                          {linkedAsset ? `${locale === 'bn' ? 'সংযুক্ত ফাইল:' : 'Linked asset:'} ${linkedAsset.file_name}` : ''}
+                          {linkedAsset && req.linked_product_ids.length > 0 ? ' · ' : ''}
+                          {req.linked_product_ids.length > 0
+                            ? `${locale === 'bn' ? 'সংযুক্ত পণ্য:' : 'Linked SKUs:'} ${req.linked_product_ids.length}`
+                            : ''}
+                        </p>
+                      )}
+
+                      {canEdit && (
+                        <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2.5">
+                          <input
+                            type="text"
+                            data-testid={`req-note-${req.requirement_key}`}
+                            value={reqNotes[req.id] ?? ''}
+                            onChange={(e) => setReqNotes({ ...reqNotes, [req.id]: e.target.value })}
+                            placeholder={
+                              locale === 'bn'
+                                ? 'তথ্য, ডোমেইন নাম বা নির্দেশনা লিখুন (কমপক্ষে ৩ অক্ষর)...'
+                                : 'Provide onboarding note, URL, or delivery instructions (min 3 chars)...'
+                            }
+                            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                          />
+
+                          {showAssetPicker && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <label className="text-[var(--text-secondary)]">
+                                {locale === 'bn' ? 'অ্যাসেট সংযুক্ত করুন:' : 'Attach workspace asset:'}
+                              </label>
+                              {assets.length > 0 ? (
+                                <select
+                                  data-testid={`req-asset-${req.requirement_key}`}
+                                  value={reqAssetIds[req.id] ?? ''}
+                                  onChange={(e) => setReqAssetIds({ ...reqAssetIds, [req.id]: e.target.value })}
+                                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                                >
+                                  <option value="">
+                                    {locale === 'bn' ? 'কোনো ফাইল নির্বাচিত নয়' : 'None selected'}
+                                  </option>
+                                  {assets.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {a.file_name} ({a.category})
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <AppLink to="/app/assets" className="text-[var(--semantic-blue)] hover:underline">
+                                  {locale === 'bn' ? 'প্রথমে অ্যাসেট আপলোড করুন' : 'Upload asset in workspace'}
+                                </AppLink>
+                              )}
+                            </div>
+                          )}
+
+                          {showProductPicker && (
+                            <div className="space-y-1.5 text-xs">
+                              <span className="text-[var(--text-secondary)] block">
+                                {locale === 'bn' ? 'পণ্য তালিকা নির্বাচন করুন:' : 'Link starter SKUs from workspace:'}
+                              </span>
+                              {products.length > 0 ? (
+                                <div className="flex flex-wrap gap-2">
+                                  {products.map((p) => {
+                                    const checked = (reqProductIds[req.id] ?? []).includes(p.id);
+                                    return (
+                                      <label
+                                        key={p.id}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-1 cursor-pointer"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() => toggleRequirementProduct(req.id, p.id)}
+                                          className="accent-[var(--accent-primary)]"
+                                        />
+                                        <span className="font-tabular">
+                                          {p.sku} · {p.name}
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <AppLink to="/app/products" className="text-[var(--semantic-blue)] hover:underline">
+                                  {locale === 'bn' ? 'প্রথমে পণ্য যুক্ত করুন' : 'Add products in workspace'}
+                                </AppLink>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              data-testid={`req-submit-${req.requirement_key}`}
+                              disabled={submittingReqId === req.id}
+                              onClick={() => handleSubmitRequirement(req)}
+                              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                            >
+                              {submittingReqId === req.id
+                                ? t.common.loading
+                                : req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED'
+                                  ? locale === 'bn'
+                                    ? 'তথ্য হালনাগাদ করুন'
+                                    : 'Update Submission'
+                                  : locale === 'bn'
+                                    ? 'জমা দিন'
+                                    : 'Submit Input'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
           {/* Deliveries & Review Actions */}
           <section className="atelier-card rounded-xl p-6 space-y-4">

@@ -401,8 +401,8 @@ function describeRateCommercialSummary(
     };
   }
   return {
-    en: `Live catalog check: 0 founder-approved active prices right now; all ${inspection.totalCanonicalRates} non-archived canonical rates are PRE_RELEASE (${inspection.preReleaseCount}) or PILOT_GATE (${inspection.pilotGateCount}) with price_minor = null pending founder approval.`,
-    bn: `লাইভ ক্যাটালগ যাচাই: বর্তমানে ০টি সক্রিয় অনুমোদিত মূল্য রয়েছে; প্রকাশিত ${inspection.totalCanonicalRates}টি canonical রেটের সবগুলোই PRE_RELEASE (${inspection.preReleaseCount}) বা PILOT_GATE (${inspection.pilotGateCount}) এবং price_minor = null অবস্থায় ফাউন্ডারের অনুমোদনের অপেক্ষায় আছে।`,
+    en: `Live catalog check: 0 founder-approved active prices right now; all ${inspection.totalCanonicalRates} non-archived canonical rates are PRE_RELEASE (${inspection.preReleaseCount}) or PILOT_GATE (${inspection.pilotGateCount}) without published BDT prices yet.`,
+    bn: `লাইভ ক্যাটালগ যাচাই: বর্তমানে ০টি সক্রিয় অনুমোদিত মূল্য রয়েছে; প্রকাশিত ${inspection.totalCanonicalRates}টি canonical রেটের সবগুলোই PRE_RELEASE (${inspection.preReleaseCount}) বা PILOT_GATE (${inspection.pilotGateCount}) এবং এখনো কোনো নির্ধারিত BDT মূল্য প্রকাশিত হয়নি।`,
   };
 }
 
