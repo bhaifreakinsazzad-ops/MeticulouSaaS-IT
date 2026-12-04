@@ -72,7 +72,7 @@ const OBJECTIVE_DEPT_MAP: Record<
       'ওয়ার্কফ্লো অটোমেশন, এআই অ্যাসিস্ট্যান্ট ও সিআরএম পাইপলাইনের জন্য সিন্থেটিক ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
   },
   BRAND_CREATIVE: {
-    primaryDepts: ['B', 'C'],
+    primaryDepts: ['B', 'D'],
     preferredServiceIds: ['B01', 'B02', 'B03', 'B04', 'B05'],
     planPrefixes: ['P06', 'P07'],
     rationale_en:
@@ -81,8 +81,8 @@ const OBJECTIVE_DEPT_MAP: Record<
       'সমন্বিত ব্র্যান্ড আইডেন্টিটি, ডিজাইন সিস্টেম ও ক্যাম্পেইন অ্যাসেটের জন্য ব্র্যান্ডিং ও ক্রিয়েটিভ সেবা নির্বাচন করা হয়েছে।',
   },
   GROWTH_MARKETING: {
-    primaryDepts: ['M', 'S'],
-    preferredServiceIds: ['M01', 'M02', 'M03', 'S01', 'S03'],
+    primaryDepts: ['G', 'S'],
+    preferredServiceIds: ['G01', 'G02', 'G03', 'G04', 'G05', 'G06', 'S01', 'S03'],
     planPrefixes: ['P07', 'P08'],
     rationale_en:
       'Matched to Marketing, Sales & Growth and Business Strategy families for measurable acquisition and conversion.',
@@ -90,7 +90,7 @@ const OBJECTIVE_DEPT_MAP: Record<
       'পরিমাপযোগ্য গ্রোথ, মার্কেটিং ও কৌশলগত পরিকল্পনার জন্য গ্রোথ ও স্ট্র্যাটেজি সেবা নির্বাচন করা হয়েছে।',
   },
   STRATEGY_INTEL: {
-    primaryDepts: ['S', 'M'],
+    primaryDepts: ['S', 'G'],
     preferredServiceIds: ['S01', 'S02', 'S03', 'S04'],
     planPrefixes: ['P08', 'P09'],
     rationale_en:
@@ -99,8 +99,8 @@ const OBJECTIVE_DEPT_MAP: Record<
       'বিজনেস অডিট, বাজার গবেষণা ও ৯০ দিনের রোডম্যাপের জন্য বিজনেস স্ট্র্যাটেজি ও ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
   },
   DOCS_PITCH: {
-    primaryDepts: ['C', 'S'],
-    preferredServiceIds: ['C01', 'C02', 'C03', 'C04', 'S02'],
+    primaryDepts: ['D', 'S'],
+    preferredServiceIds: ['D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'S02'],
     planPrefixes: ['P06', 'P08'],
     rationale_en:
       'Matched to Business Communication & Documentation families for executive pitch decks, proposals, and company profiles.',
