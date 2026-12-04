@@ -278,34 +278,62 @@ function runSuite(): void {
 
     // Persisted engagement onboarding requirement submission & structured context check
     pw('goto', `${BASE_URL}/app/orders/ord-demo-1001`);
-    sleepSync(600);
-    const reqSubmitCheck = evalJson<{ hasReqs: boolean; hasContext: boolean }>(`
-      const reqSection = document.querySelector('[data-testid="order-requirements-section"]');
-      const ctxBadge = document.querySelector('[data-testid="order-commercial-context"]');
-      const noteInput = document.querySelector('[data-testid="req-note-STOREFRONT_BRAND_LOGO"]');
-      const submitBtn = document.querySelector('[data-testid="req-submit-STOREFRONT_BRAND_LOGO"]');
-      if (noteInput && submitBtn) {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(noteInput, 'E2E verified storefront logo briefing');
-        noteInput.dispatchEvent(new Event('input', { bubbles: true }));
-        submitBtn.click();
-      }
-      return {
-        hasReqs: Boolean(reqSection),
-        hasContext: Boolean(ctxBadge),
-      };
+    const reqSelector = '[data-testid="order-req-STOREFRONT_BRAND_LOGO"]';
+    const noteSelector = '[data-testid="req-note-STOREFRONT_BRAND_LOGO"]';
+    const submitSelector = '[data-testid="req-submit-STOREFRONT_BRAND_LOGO"]';
+    const reviewMarker = 'E2E verified storefront logo briefing';
+    let reqReady = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      reqReady = evalJson<boolean>(`
+        const btn = document.querySelector(${JSON.stringify(submitSelector)});
+        return Boolean(document.querySelector('[data-testid="order-requirements-section"]')) &&
+          Boolean(document.querySelector('[data-testid="order-commercial-context"]')) &&
+          Boolean(document.querySelector(${JSON.stringify(noteSelector)})) && Boolean(btn && !btn.disabled);
+      `);
+      if (reqReady) break;
+      sleepSync(300);
+    }
+    assert(reqReady, 'Order detail missing persisted requirements, context or enabled submission');
+    evalJson(`
+      const noteInput = document.querySelector(${JSON.stringify(noteSelector)});
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(noteInput, ${JSON.stringify(reviewMarker)});
+      noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+      noteInput.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
     `);
-    sleepSync(450);
-    const afterReqSubmit = evalJson<{ statusText: string }>(`
-      const card = document.querySelector('[data-testid="order-req-STOREFRONT_BRAND_LOGO"]');
-      return { statusText: card ? card.innerText : '' };
+    sleepSync(200);
+    evalJson(`
+      const btn = document.querySelector(${JSON.stringify(submitSelector)});
+      if (!btn || btn.disabled) throw new Error('Requirement submit unavailable');
+      btn.click();
+      return true;
     `);
-    assert(reqSubmitCheck.hasReqs && reqSubmitCheck.hasContext, 'Order detail missing persisted requirements or commercial context');
-    assert(
-      afterReqSubmit.statusText.includes('REVIEW PENDING') || afterReqSubmit.statusText.includes('পর্যালোচনাধীন'),
-      `Requirement status did not update to REVIEW_PENDING: ${afterReqSubmit.statusText}`,
-    );
-    record('Engagement Onboarding Submission', 'Order requirements, context badge, and customer submission verified');
+    let persisted = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      persisted = evalJson<boolean>(`
+        const card = document.querySelector(${JSON.stringify(reqSelector)});
+        return Boolean(card && (card.innerText.includes('REVIEW PENDING') || card.innerText.includes('পর্যালোচনাধীন')));
+      `);
+      if (persisted) break;
+      sleepSync(300);
+    }
+    assert(persisted, 'Requirement status did not update to REVIEW_PENDING');
+    // Reload and confirm the updated note and review status originate from the repository.
+    pw('goto', `${BASE_URL}/app/orders/ord-demo-1001`);
+    let reloaded = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      reloaded = evalJson<boolean>(`
+        const card = document.querySelector(${JSON.stringify(reqSelector)});
+        const note = document.querySelector(${JSON.stringify(noteSelector)});
+        return Boolean(card && note && note.value === ${JSON.stringify(reviewMarker)} &&
+          (card.innerText.includes('REVIEW PENDING') || card.innerText.includes('পর্যালোচনাধীন')));
+      `);
+      if (reloaded) break;
+      sleepSync(300);
+    }
+    assert(reloaded, 'Requirement submission did not survive reload');
+    record('Engagement Onboarding Submission', 'Customer submitted a requirement and reloaded persisted review state');
 
     // Quote draft tenant isolation: Customer #1 saves brief, Customer #2 must NOT inherit it or view Customer #1 order
     pw('goto', `${BASE_URL}/quotes/new?service=W03&rate=DEMO-R011`);
