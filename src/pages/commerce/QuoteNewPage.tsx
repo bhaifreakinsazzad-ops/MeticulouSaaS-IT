@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, Lock, ShieldCheck } from 'lucide-re
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
 import {
+  buildQuoteContextUrl,
   parseTrustedQuoteContext,
   toStructuredCommercialContext,
   VALID_SCOPE_TRACKS,

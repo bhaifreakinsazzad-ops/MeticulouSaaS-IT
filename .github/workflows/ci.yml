@@ -107,6 +107,14 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           npm run test:db:concurrency
 
+      - name: Verify live PostgREST & RPC access-control policies for published_content_settings (CONTACT)
+        run: |
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_ANON_KEY="$ANON_KEY" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          npm run test:contact
+
       - name: Serve & verify live Edge Functions (catalog-import & private-file-access)
         run: |
           eval "$(supabase status -o env)"

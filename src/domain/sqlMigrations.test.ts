@@ -1,16 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { scanBundleContent } from '../../scripts/verify-assets';
+import {
+  buildPostUpgradeAssertionSql,
+  buildSyntheticBaselineSeedSql,
+  discoverMigrations,
+  excludeNewerMigrationsTemporarily,
+  planUpgradeBaselines,
+} from '../../scripts/verify-migration-upgrades';
 
 const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
+const CI_WORKFLOW_PATH = path.resolve('.github/workflows/ci.yml');
 
-test('All forward-only SQL migrations 0001 through 0019 exist in monotonic sequence', () => {
-  const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
-  assert.deepEqual(files, [
+test('All forward-only SQL migrations exist in strict monotonic sequence from 0001 onward without hardcoded upper ceiling', () => {
+  const discovered = discoverMigrations(MIGRATIONS_DIR);
+  assert.ok(discovered.length >= 19, `Expected at least 19 baseline migrations, found ${discovered.length}`);
+
+  const baselinePrefixes = [
     '0001_core_identity_and_businesses.sql',
     '0002_catalog_versioning_and_imports.sql',
     '0003_commerce_ledger_and_subscriptions.sql',
@@ -30,7 +41,15 @@ test('All forward-only SQL migrations 0001 through 0019 exist in monotonic seque
     '0017_public_contact_settings.sql',
     '0018_public_contact_security_boundary.sql',
     '0019_engagement_requirements_and_structured_context.sql',
-  ]);
+  ];
+
+  assert.deepEqual(
+    discovered.slice(0, baselinePrefixes.length).map((m) => m.fileName),
+    baselinePrefixes,
+  );
+  for (let i = 0; i < discovered.length; i += 1) {
+    assert.equal(discovered[i].version, i + 1);
+  }
 });
 
 test('Migration 0019 persists engagement onboarding requirements, structured commercial context, and cross-tenant isolation RPCs', () => {
@@ -341,4 +360,108 @@ test('Bundle scanner rejects service_role, session, and unrecognized JWTs while 
   assert.ok(
     scanBundleContent('const s="sb_secret_1234567890abcdef"', 'app.js', { demoMode: false }).length > 0,
   );
+});
+
+test('discoverMigrations rejects invalid identifiers, duplicate numbers, and gapped sequences', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msit-mig-validate-'));
+  try {
+    const badNameDir = path.join(tmpRoot, 'bad-name');
+    fs.mkdirSync(badNameDir);
+    fs.writeFileSync(path.join(badNameDir, '0001_init.sql'), '-- ok');
+    fs.writeFileSync(path.join(badNameDir, 'invalid-migration.sql'), '-- bad');
+    assert.throws(() => discoverMigrations(badNameDir), /Invalid migration filename format/);
+
+    const dupDir = path.join(tmpRoot, 'dup');
+    fs.mkdirSync(dupDir);
+    fs.writeFileSync(path.join(dupDir, '0001_init.sql'), '-- ok');
+    fs.writeFileSync(path.join(dupDir, '0002_first.sql'), '-- ok');
+    fs.writeFileSync(path.join(dupDir, '0002_second.sql'), '-- dup');
+    assert.throws(() => discoverMigrations(dupDir), /Duplicate migration sequence number: 0002/);
+
+    const gapDir = path.join(tmpRoot, 'gap');
+    fs.mkdirSync(gapDir);
+    fs.writeFileSync(path.join(gapDir, '0001_init.sql'), '-- ok');
+    fs.writeFileSync(path.join(gapDir, '0003_skip.sql'), '-- gap');
+    assert.throws(() => discoverMigrations(gapDir), /Non-monotonic or gapped migration sequence/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('planUpgradeBaselines scales dynamically beyond 0019 and excludeNewerMigrationsTemporarily restores chronologically', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msit-mig-stash-'));
+  try {
+    const migDir = path.join(tmpRoot, 'migrations');
+    fs.mkdirSync(migDir);
+    for (let i = 1; i <= 22; i += 1) {
+      const tag = String(i).padStart(4, '0');
+      fs.writeFileSync(path.join(migDir, `${tag}_step_${i}.sql`), `-- migration ${tag}`);
+    }
+
+    const discovered = discoverMigrations(migDir);
+    assert.equal(discovered.length, 22);
+
+    const plans = planUpgradeBaselines(discovered);
+    assert.deepEqual(
+      plans.map((p) => p.baselineLabel),
+      ['0001..0005 -> 0022', '0001..0016 -> 0022', '0001..0017 -> 0022', '0001..0021 -> 0022'],
+    );
+    const nMinusOnePlan = plans[plans.length - 1];
+    assert.equal(nMinusOnePlan.baselineVersion, 21);
+    assert.deepEqual(
+      nMinusOnePlan.heldBackMigrations.map((m) => m.versionTag),
+      ['0022'],
+    );
+
+    const plan17 = plans.find((p) => p.baselineVersion === 17)!;
+    const stash = excludeNewerMigrationsTemporarily(plan17);
+    try {
+      const remainingAtBaseline = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
+      assert.equal(remainingAtBaseline.length, 17);
+      assert.equal(remainingAtBaseline[remainingAtBaseline.length - 1], '0017_step_17.sql');
+
+      const restoredTags: string[] = [];
+      let next = stash.restoreOneChronological();
+      while (next) {
+        restoredTags.push(next.versionTag);
+        next = stash.restoreOneChronological();
+      }
+      assert.deepEqual(restoredTags, ['0018', '0019', '0020', '0021', '0022']);
+
+      const restoredAll = discoverMigrations(migDir);
+      assert.equal(restoredAll.length, 22);
+    } finally {
+      stash.restoreAll();
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Upgrade seed and post-upgrade assertions verify ledger balance, receipts, payment locks, and dynamic schema_migrations', () => {
+  const seed5 = buildSyntheticBaselineSeedSql(5);
+  assert.ok(seed5.includes('MSIT-UPGRADE-PAID-901'));
+  assert.ok(seed5.includes('verified_ledger_entries'));
+  assert.ok(seed5.includes('RCPT-UPGRADE-901'));
+  assert.equal(seed5.includes('INSERT INTO public.verified_payment_references'), false);
+
+  const seed17 = buildSyntheticBaselineSeedSql(17);
+  assert.ok(seed17.includes('INSERT INTO public.verified_payment_references'));
+  assert.ok(seed17.includes('draft-contact-before-upgrade@example.invalid'));
+
+  const postSql = buildPostUpgradeAssertionSql(17, ['0001', '0017', '0018', '0019', '0020']);
+  assert.ok(postSql.includes("ARRAY['0001', '0017', '0018', '0019', '0020']"));
+  assert.ok(postSql.includes('verified_paid_minor + balance_due_minor - COALESCE(overpayment_minor, 0) <> total_payable_minor'));
+  assert.ok(postSql.includes('verified_ledger_entries'));
+  assert.ok(postSql.includes('RCPT-UPGRADE-901'));
+  assert.ok(postSql.includes('verified_payment_references'));
+  assert.ok(postSql.includes('published_content_settings'));
+  assert.ok(postSql.includes('engagement_requirements'));
+});
+
+test('CI workflow runs version-aware migration upgrade and contact access-control suites without hardcoded upper bounds', () => {
+  const ci = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
+  assert.ok(ci.includes('npm run test:db:upgrades'));
+  assert.ok(ci.includes('npm run test:contact'));
+  assert.equal(/\b0019\b/.test(ci), false, 'CI workflow must not hardcode migration 0019 as an upper boundary');
 });

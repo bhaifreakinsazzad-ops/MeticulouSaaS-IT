@@ -783,11 +783,6 @@ export function deriveWorkspaceOnboarding(
     } else if (ord.state === 'COMPLETED') {
       nextEn = 'Delivered & accepted';
       nextBn = 'সম্পন্ন ও অনুমোদিত';
-    } else if (ordNeedsMaterials && persisted !== undefined) {
-      nextEn = pendingRequirements.some(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED') && pendingRequirements.every(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED')
-        ? 'Awaiting requirements review' : 'Complete this project’s requirements';
-      nextBn = nextEn === 'Awaiting requirements review' ? 'তথ্য পর্যালোচনার অপেক্ষায়' : 'এই প্রজেক্টের প্রয়োজনীয় তথ্য পূরণ করুন';
-      targetRoute = `/app/orders/${ord.id}`;
     } else if (ordNeedsMaterials) {
       nextEn = ordReqEval.hasRejectedOrBlocked ? 'Revise rejected onboarding input' : ordReqEval.ctaEn;
       nextBn = ordReqEval.hasRejectedOrBlocked ? 'সংশোধিত তথ্য জমা দিন' : ordReqEval.ctaBn;
