@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
 import {
   parseTrustedQuoteContext,
+  buildQuoteContextUrl,
   VALID_SCOPE_TRACKS,
   type DeptBriefId,
   type ScopeTrack,
@@ -101,6 +102,7 @@ interface GuestQuoteDraft {
   draftId: string;
   ownerId: string | null;
   contextSignature: string;
+  contextUrl?: string;
   briefNotes: string;
   scopeTrack: ScopeTrack;
   scopeFocus: string;
@@ -162,6 +164,7 @@ function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | nu
       ownerId,
       contextSignature:
         typeof parsed.contextSignature === 'string' && parsed.contextSignature ? parsed.contextSignature : 'DEFAULT',
+      contextUrl: typeof parsed.contextUrl === 'string' && (parsed.contextUrl === '/quotes/new' || parsed.contextUrl.startsWith('/quotes/new?')) && parsed.contextUrl.length <= 2048 ? parsed.contextUrl : undefined,
       briefNotes: typeof parsed.briefNotes === 'string' ? parsed.briefNotes.slice(0, 2000) : '',
       scopeTrack,
       scopeFocus: typeof parsed.scopeFocus === 'string' ? parsed.scopeFocus.slice(0, 200) : '',
@@ -175,6 +178,13 @@ function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | nu
 }
 
 export const QuoteNewPage: React.FC = () => {
+  const { session, sessionLoading, catalog, locale } = useApp();
+  const { search } = useRouter();
+  if (sessionLoading || !catalog) return <LoadingView label={locale === 'bn' ? 'কোটেশন প্রস্তুত হচ্ছে...' : 'Preparing quote desk...'} />;
+  return <QuoteDesk key={`${session?.user_id ?? 'guest'}:${search}`} />;
+};
+
+const QuoteDesk: React.FC = () => {
   const { cart, catalog, demoRates, session, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate, search } = useRouter();
 
@@ -203,7 +213,7 @@ export const QuoteNewPage: React.FC = () => {
 
   const [initialDraft] = useState<GuestQuoteDraft | null>(() => readGuestQuoteDraft(session?.user_id ?? null));
   const draftMatchesContext = Boolean(
-    initialDraft &&
+    initialDraft && (!session || initialDraft.ownerId === session.user_id) &&
       (!hasExplicitSelection ||
         initialDraft.contextSignature === contextSignature ||
         initialDraft.contextSignature === 'DEFAULT'),
@@ -271,10 +281,6 @@ export const QuoteNewPage: React.FC = () => {
   useEffect(() => {
     if (session) {
       // Enforce owner isolation on stored drafts across user switches
-      const stored = readGuestQuoteDraft(session.user_id);
-      if (!stored && conflictingDraft?.ownerId && conflictingDraft.ownerId !== session.user_id) {
-        setConflictingDraft(null);
-      }
       loadQuotes();
     } else {
       setQuotes([]);
@@ -294,7 +300,7 @@ export const QuoteNewPage: React.FC = () => {
 
   useEffect(() => {
     const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim().length > 0;
-    if (!hasContent || conflictingDraft) return;
+    if (!hasContent || conflictingDraft || !catalog) return;
     try {
       sessionStorage.setItem(
         GUEST_QUOTE_DRAFT_KEY,
@@ -303,6 +309,12 @@ export const QuoteNewPage: React.FC = () => {
           draftId,
           ownerId: session?.user_id ?? null,
           contextSignature,
+          contextUrl: buildQuoteContextUrl({
+            dept: derivedDept, service: finderServiceId || undefined, rate: recommendedRate?.id,
+            addons: recommendedAddons.map(a => a.id), solution: recommendedSolution?.id, plan: recommendedPlan?.id,
+            objective: finderObjective || undefined, mode: finderMode || undefined, complexity: finderComplexity || undefined,
+            budget: finderBudget || undefined, timeline: finderTimeline || undefined,
+          }),
           briefNotes: briefNotes.slice(0, 2000),
           scopeTrack,
           scopeFocus: scopeFocus.slice(0, 200),
@@ -325,7 +337,7 @@ export const QuoteNewPage: React.FC = () => {
   ]);
 
   const canSubmit = canSubmitQuoteRequest({
-    submitting,
+    submitting: submitting || Boolean(conflictingDraft),
     isOnline,
     cartLength: cart.length,
     briefNotes,
@@ -333,6 +345,20 @@ export const QuoteNewPage: React.FC = () => {
 
   const handleRestoreConflictingDraft = () => {
     if (!conflictingDraft) return;
+    if (conflictingDraft.contextSignature !== contextSignature && conflictingDraft.contextUrl) {
+      const restored = parseTrustedQuoteContext(conflictingDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates);
+      if (restored.contextSignature !== conflictingDraft.contextSignature) {
+        setErrorMsg(locale === 'bn' ? 'পুরোনো সেবা নির্বাচন আর বৈধ নয়। বর্তমান নির্বাচন রাখুন।' : 'The saved selection is no longer valid. Keep the current selection.');
+        return;
+      }
+      sessionStorage.setItem(GUEST_QUOTE_DRAFT_KEY, JSON.stringify({ ...conflictingDraft, ownerId: session?.user_id ?? null }));
+      navigate(conflictingDraft.contextUrl);
+      return;
+    }
+    if (conflictingDraft.contextSignature !== contextSignature && conflictingDraft.contextSignature !== 'DEFAULT') {
+      setErrorMsg(locale === 'bn' ? 'পুরোনো নির্বাচন পুনরুদ্ধার করা যাচ্ছে না।' : 'The original selection cannot be safely restored.');
+      return;
+    }
     setDepartmentId(conflictingDraft.departmentId);
     setScopeTrack(conflictingDraft.scopeTrack);
     setScopeFocus(conflictingDraft.scopeFocus);
@@ -384,7 +410,13 @@ export const QuoteNewPage: React.FC = () => {
       .join(' | ');
     const structuredPrefix = `[${scopeTrack}]${scopeFocus.trim() ? ` ${scopeFocus.trim()}` : ''}${discoveryMeta ? ` (${discoveryMeta})` : ''} — `;
     const finalBrief = `${structuredPrefix}${briefNotes.trim() || 'Scoped quote inquiry submitted from storefront.'}`;
-    const res = await repo.requestQuote(cart, finalBrief);
+    const res = await repo.requestQuote(cart, finalBrief, {
+      dept: departmentId, service_id: finderServiceId || undefined, rate_id: recommendedRate?.id,
+      addon_ids: recommendedAddons.map(a => a.id), solution_id: recommendedSolution?.id, plan_id: recommendedPlan?.id,
+      objective: finderObjective || undefined, mode: finderMode || undefined, complexity: finderComplexity || undefined,
+      budget: finderBudget || undefined, timeline: finderTimeline || undefined, scope_track: scopeTrack,
+      canonical_scope_focus: canonicalScopeFocus, context_signature: contextSignature, source_route: '/quotes/new',
+    });
     setSubmitting(false);
     if (res.error) {
       setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
@@ -510,8 +542,8 @@ export const QuoteNewPage: React.FC = () => {
               </p>
               <p className="text-[var(--text-secondary)]">
                 {locale === 'bn'
-                  ? `পূর্বের খসড়া (${conflictingDraft.scopeFocus || conflictingDraft.departmentId}) বর্তমান নির্বাচনের সাথে মিলছে না। আপনি পুরোনো খসড়া ফিরিয়ে আনতে পারেন অথবা বর্তমান নির্বাচন দিয়ে নতুনভাবে শুরু করতে পারেন।`
-                  : `Your saved draft (${conflictingDraft.scopeFocus || conflictingDraft.departmentId}) differs from the current selection. Restore it or discard it to keep this context clean.`}
+                  ? `পূর্বের খসড়া পাওয়া গেছে। এই অ্যাকাউন্টে মূল নির্বাচনসহ খসড়া ফিরিয়ে আনুন অথবা বর্তমান নির্বাচন দিয়ে নতুনভাবে শুরু করুন।`
+                  : `A saved draft is available. Restore it to this account and its original selection, or discard it to continue with the current selection.`}
               </p>
             </div>
           </div>
@@ -700,7 +732,7 @@ export const QuoteNewPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={session ? !canSubmit : false}
+            disabled={Boolean(conflictingDraft) || (session ? !canSubmit : false)}
             data-testid="quote-submit-btn"
             className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
           >
