@@ -164,8 +164,13 @@ export const CheckoutPage: React.FC = () => {
       return;
     }
     setSubmitting(true);
+    const primaryItem = cart.length === 1 ? cart[0] : undefined;
     const res = await repo.createOrder({
       items: cart,
+      commercial_context: {
+        source_route: '/checkout',
+        ...(primaryItem ? { rate_id: primaryItem.rate_id, addon_ids: primaryItem.addons.map(a => a.addon_id) } : {}),
+      },
       brief_summary: cleanBrief,
       policy_accepted: policyAccepted,
       policy_version: activePolicyVersion,
