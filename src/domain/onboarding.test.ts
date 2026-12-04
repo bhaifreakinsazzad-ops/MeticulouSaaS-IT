@@ -344,3 +344,28 @@ test('deriveWorkspaceOnboarding handles expired quotes and fails closed on parti
   assert.equal(partialRes.checklist.find((c) => c.id === 'payment_verification')?.status, 'BLOCKED');
 });
 
+
+
+test('persisted requirements override workspace asset counts and block readiness until reviewed', () => {
+  const order = makeOrder('CONFIRMED', { id: 'ord-scoped', lines: [makeLine('W03-TEST', 'Storefront')] });
+  const requirement = {
+    id: 'req-scoped', owner_id: BASE_SESSION.user_id, order_id: order.id,
+    requirement_key: 'STOREFRONT_BRAND_LOGO', category: 'BRAND_LOGO' as const,
+    title_en: 'Brand logo', title_bn: 'লোগো', guidance_en: '', guidance_bn: '',
+    required: true, status: 'REVIEW_PENDING' as const, linked_product_ids: [],
+    submission_note: 'Logo supplied', review_note: '',
+    created_at_utc: '2026-01-01T00:00:00Z', updated_at_utc: '2026-01-01T00:00:00Z',
+  };
+  const assess = (ord: OrderRecord) => deriveWorkspaceOnboarding({
+    session: BASE_SESSION, profile: COMPLETE_PROFILE, productsCount: 12, assetsCount: 10,
+    orders: [ord], quotes: [], subscriptions: [], supportThreads: [],
+  });
+  const pending = assess({ ...order, requirements: [requirement] });
+  assert.equal(pending.readyForExecution, false);
+  assert.equal(pending.engagements[0]?.ready_for_execution, false);
+  assert.equal(pending.nextAction.target_route, '/app/orders/ord-scoped');
+  assert.equal(assess({ ...order, requirements: [] }).readyForExecution, false);
+  const approved: OrderRecord = { ...order, requirements: [{ ...requirement, status: 'APPROVED' }] };
+  assert.equal(assess(approved).readyForExecution, true);
+  assert.equal(assess({ ...approved, balance_due_minor: 100 }).readyForExecution, false);
+});
