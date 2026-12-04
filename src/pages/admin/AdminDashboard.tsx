@@ -34,6 +34,24 @@ export const AdminDashboardPage: React.FC = () => {
     queues?.subscriptions.filter((s) => s.entitlement_status === 'UNDERFUNDED_REVIEW').length ?? 0;
   const openSupportCount = queues?.support_threads.filter((th) => th.status !== 'CLOSED').length ?? 0;
 
+  const nowMs = Date.now();
+  const expiringQuotes =
+    queues?.quotes.filter((q) => {
+      if (q.state !== 'OFFERED') return false;
+      const diff = new Date(q.expires_at_utc).getTime() - nowMs;
+      return diff > 0 && diff <= 48 * 3600 * 1000;
+    }) ?? [];
+  const rejectedOrderIds = new Set(
+    queues?.payments.filter((p) => p.status === 'REJECTED').map((p) => p.order_id) ?? [],
+  );
+  const resubmissionOrders =
+    queues?.orders.filter((o) => o.state === 'AWAITING_PAYMENT' && rejectedOrderIds.has(o.id)) ?? [];
+  const prioritySubscriptions =
+    queues?.subscriptions.filter(
+      (s) => s.entitlement_status === 'UNDERFUNDED_REVIEW' || s.renewal_requested,
+    ) ?? [];
+  const urgentSupportThreads = queues?.support_threads.filter((th) => th.status === 'OPEN') ?? [];
+
   return (
     <AdminLayout>
       {loading ? (
@@ -48,11 +66,11 @@ export const AdminDashboardPage: React.FC = () => {
             </h1>
             <StatusLabel
               bordered
-              tone={pendingPaymentsCount > 0 || openQuotesCount > 0 ? 'gold' : 'emerald'}
+              tone={pendingPaymentsCount > 0 || openQuotesCount > 0 || underfundedSubsCount > 0 ? 'gold' : 'emerald'}
               label={
                 locale === 'bn'
-                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount}`
-                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount} pending`
+                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length}`
+                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length} pending`
               }
             />
           </div>
@@ -256,6 +274,25 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 ))}
 
+              {resubmissionOrders.slice(0, 3).map((ord) => (
+                <div
+                  key={`resub-${ord.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--semantic-rose-border)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--semantic-rose)] mr-2">
+                      {locale === 'bn' ? 'পুনঃপেমেন্ট সতর্কতা' : 'RESUBMISSION WATCH'} · {ord.order_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {ord.business_name} · {formatBDTMinor(ord.balance_due_minor, locale)}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/payments" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'পেমেন্ট ইতিহাস দেখুন →' : 'Review Payments →'}
+                  </AppLink>
+                </div>
+              ))}
+
               {queues.quotes
                 .filter((q) => q.state === 'REQUESTED')
                 .slice(0, 3)
@@ -273,6 +310,25 @@ export const AdminDashboardPage: React.FC = () => {
                     </AppLink>
                   </div>
                 ))}
+
+              {expiringQuotes.slice(0, 3).map((qt) => (
+                <div
+                  key={`exp-${qt.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-tabular font-semibold text-[var(--semantic-amber)] mr-2">
+                      {locale === 'bn' ? 'মেয়াদ শেষ হচ্ছে' : 'EXPIRING OFFER'} · {qt.quote_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {formatBDTMinor(qt.offered_amount_minor, locale)} · {new Date(qt.expires_at_utc).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'কোটেশন দেখুন →' : 'Review Quote →'}
+                  </AppLink>
+                </div>
+              ))}
 
               {queues.orders
                 .filter((o) => o.state === 'CONFIRMED' || o.state === 'IN_PROGRESS' || o.state === 'REVISION_REQUESTED')
@@ -293,6 +349,44 @@ export const AdminDashboardPage: React.FC = () => {
                     </AppLink>
                   </div>
                 ))}
+
+              {prioritySubscriptions.slice(0, 3).map((sub) => (
+                <div
+                  key={`sub-${sub.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--semantic-amber)] mr-2">
+                      {sub.entitlement_status === 'UNDERFUNDED_REVIEW'
+                        ? 'UNDERFUNDED REVIEW'
+                        : 'RENEWAL REQUESTED'}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {locale === 'bn' ? sub.plan_name_bn : sub.plan_name_en}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/subscriptions" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'প্ল্যান পরিচালনা →' : 'Manage Plan →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {urgentSupportThreads.slice(0, 3).map((th) => (
+                <div
+                  key={`sup-${th.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--semantic-blue-border)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-tabular font-semibold text-[var(--semantic-blue)] mr-2">
+                      {locale === 'bn' ? 'খোলা সাপোর্ট' : 'OPEN SUPPORT'}
+                    </span>
+                    <span className="text-[var(--text-primary)] truncate">{th.subject}</span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'উত্তর দিন →' : 'Reply Thread →'}
+                  </AppLink>
+                </div>
+              ))}
 
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]">
                 <span>

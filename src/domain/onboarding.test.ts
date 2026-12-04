@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveWorkspaceOnboarding } from './onboarding';
-import type { BusinessProfileRecord, OrderRecord, QuoteRecord, UserSession } from './types';
+import type { BusinessProfileRecord, OrderRecord, PricedLineBreakdown, QuoteRecord, UserSession } from './types';
 
 const BASE_SESSION: UserSession = {
   user_id: 'usr-1',
@@ -25,6 +25,30 @@ const COMPLETE_PROFILE: BusinessProfileRecord = {
   updated_at_utc: '2026-01-01T00:00:00.000Z',
 };
 
+function makeLine(rate_id: string, name_en: string): PricedLineBreakdown {
+  return {
+    rate_id,
+    name_en,
+    mode: 'fixed',
+    unit: 'project',
+    requested_qty: 1,
+    included_qty: 0,
+    billable_qty: 1,
+    unit_price_minor: 500000,
+    discount_minor: 0,
+    service_amount_minor: 500000,
+    external_cost_minor: 0,
+    tax_minor: 0,
+    line_total_minor: 500000,
+    is_recurring: false,
+    instant_checkout_eligible: true,
+    requires_quote: false,
+    price_version: 'v1',
+    stale_price_detected: false,
+    warnings: [],
+  };
+}
+
 function makeOrder(state: OrderRecord['state'], overrides?: Partial<OrderRecord>): OrderRecord {
   return {
     id: `ord-${state}`,
@@ -34,7 +58,7 @@ function makeOrder(state: OrderRecord['state'], overrides?: Partial<OrderRecord>
     state,
     one_time_total_minor: 500000,
     recurring_monthly_total_minor: 0,
-    brief_summary: 'Launch storefront baseline',
+    brief_summary: 'Launch storefront baseline setup with verified scope',
     total_payable_minor: 500000,
     verified_paid_minor: state === 'AWAITING_PAYMENT' ? 0 : 500000,
     balance_due_minor: state === 'AWAITING_PAYMENT' ? 500000 : 0,
@@ -70,7 +94,7 @@ test('deriveWorkspaceOnboarding prompts sign-in when unauthenticated', () => {
   assert.equal(res.checklist[0].status, 'ACTION_REQUIRED');
 });
 
-test('deriveWorkspaceOnboarding prioritizes AWAITING_PAYMENT over profile/assets', () => {
+test('deriveWorkspaceOnboarding prioritizes AWAITING_PAYMENT over profile/assets and distinguishes partial deposit', () => {
   const res = deriveWorkspaceOnboarding({
     session: BASE_SESSION,
     profile: null,
@@ -84,9 +108,82 @@ test('deriveWorkspaceOnboarding prioritizes AWAITING_PAYMENT over profile/assets
   assert.equal(res.nextAction.id, 'submit_payment');
   assert.equal(res.nextAction.target_route, '/checkout/ord-AWAITING_PAYMENT');
   assert.equal(res.checklist.find((c) => c.id === 'payment_verification')?.status, 'ACTION_REQUIRED');
+
+  const partialRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 1,
+    assetsCount: 1,
+    orders: [
+      makeOrder('AWAITING_PAYMENT', {
+        verified_paid_minor: 200000,
+        balance_due_minor: 300000,
+      }),
+    ],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.match(partialRes.nextAction.title_en, /remaining balance/i);
+  assert.match(partialRes.checklist.find((c) => c.id === 'payment_verification')?.detail_en ?? '', /Deposit verified/i);
 });
 
-test('deriveWorkspaceOnboarding prioritizes active OFFERED quote', () => {
+test('deriveWorkspaceOnboarding scopes asset & SKU requirements by department and ignores CANCELLED orders', () => {
+  // Strategy audit (S01) should NOT mark brand_materials ACTION_REQUIRED for missing SKUs or logos
+  const auditRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 0,
+    assetsCount: 0,
+    orders: [
+      makeOrder('IN_PROGRESS', {
+        brief_summary: 'Operational audit and strategy roadmap review',
+        lines: [makeLine('S01-AUDIT', 'Business Strategy & Operations Audit')],
+      }),
+    ],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(auditRes.checklist.find((c) => c.id === 'brand_materials')?.status, 'OPTIONAL');
+  assert.equal(auditRes.nextAction.id, 'track_execution');
+
+  // E-commerce Storefront (W03) active order with 0 products MUST mark brand_materials ACTION_REQUIRED
+  const storefrontRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 0,
+    assetsCount: 1,
+    orders: [
+      makeOrder('IN_PROGRESS', {
+        lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite E-Commerce Storefront')],
+      }),
+    ],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(storefrontRes.checklist.find((c) => c.id === 'brand_materials')?.status, 'ACTION_REQUIRED');
+  assert.equal(storefrontRes.nextAction.id, 'upload_assets');
+  assert.equal(storefrontRes.nextAction.target_route, '/app/products');
+
+  // Cancelled-only orders must not unlock execution or count as active scope completion
+  const cancelledOnly = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 0,
+    assetsCount: 0,
+    orders: [makeOrder('CANCELLED')],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(cancelledOnly.checklist.find((c) => c.id === 'scope_order')?.status, 'ACTION_REQUIRED');
+  assert.equal(cancelledOnly.checklist.find((c) => c.id === 'brand_materials')?.status, 'OPTIONAL');
+  assert.equal(cancelledOnly.nextAction.id, 'start_first_quote');
+});
+
+test('deriveWorkspaceOnboarding prioritizes active OFFERED quote and handles REVISION_REQUESTED', () => {
   const offeredQuote: QuoteRecord = {
     id: 'q-1',
     quote_code: 'QTE-901',
@@ -113,9 +210,22 @@ test('deriveWorkspaceOnboarding prioritizes active OFFERED quote', () => {
   });
   assert.equal(res.nextAction.id, 'accept_quote_offer');
   assert.equal(res.nextAction.target_route, '/quotes/new');
+
+  const revisionRes = deriveWorkspaceOnboarding({
+    session: BASE_SESSION,
+    profile: COMPLETE_PROFILE,
+    productsCount: 2,
+    assetsCount: 1,
+    orders: [makeOrder('REVISION_REQUESTED')],
+    quotes: [],
+    subscriptions: [],
+    supportThreads: [],
+  });
+  assert.equal(revisionRes.checklist.find((c) => c.id === 'delivery_acceptance')?.status, 'WAITING_FOR_REVIEW');
+  assert.match(revisionRes.checklist.find((c) => c.id === 'delivery_acceptance')?.detail_en ?? '', /Revision feedback submitted/i);
 });
 
-test('deriveWorkspaceOnboarding highlights CLIENT_REVIEW delivery inspection and marks completed readiness', () => {
+test('deriveWorkspaceOnboarding highlights CLIENT_REVIEW delivery inspection and marks completed readiness without percentages', () => {
   const reviewRes = deriveWorkspaceOnboarding({
     session: BASE_SESSION,
     profile: COMPLETE_PROFILE,

@@ -246,3 +246,50 @@ export function canSubmitQuoteRequest(opts: {
   if (opts.submitting || !opts.isOnline) return false;
   return opts.cartLength > 0 || opts.briefNotes.trim().length >= 5;
 }
+
+export function validatePublicContactSettings(input: {
+  public_contact_enabled?: boolean;
+  public_contact_email?: string | null;
+  public_contact_whatsapp_url?: string | null;
+  public_contact_hours?: string | null;
+}):
+  | {
+      ok: true;
+      enabled: boolean;
+      email: string | null;
+      whatsappUrl: string | null;
+      hours: string | null;
+    }
+  | { ok: false; error: string; errorBn: string } {
+  const enabled = Boolean(input.public_contact_enabled);
+  const email = input.public_contact_email?.trim() || null;
+  const whatsappUrl = input.public_contact_whatsapp_url?.trim() || null;
+  const hours = input.public_contact_hours?.trim() || null;
+
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return {
+      ok: false,
+      error: 'Enter a valid public contact email address.',
+      errorBn: 'সঠিক পাবলিক যোগাযোগের ইমেইল দিন।',
+    };
+  }
+
+  if (whatsappUrl && !/^https:\/\/(wa\.me\/\d{7,15}|api\.whatsapp\.com\/send\?phone=\d{7,15})([&#?].*)?$/i.test(whatsappUrl)) {
+    return {
+      ok: false,
+      error: 'WhatsApp link must use HTTPS wa.me/<digits> or api.whatsapp.com/send?phone=<digits>.',
+      errorBn: 'হোয়াটসঅ্যাপ লিংকটি অবশ্যই https://wa.me/ বা https://api.whatsapp.com/ ফরম্যাটে হতে হবে।',
+    };
+  }
+
+  if (hours && hours.length > 120) {
+    return {
+      ok: false,
+      error: 'Operating hours note must be 120 characters or fewer.',
+      errorBn: 'কর্মঘণ্টার বিবরণ সর্বোচ্চ ১২০ অক্ষরের মধ্যে হতে হবে।',
+    };
+  }
+
+  return { ok: true, enabled, email, whatsappUrl, hours };
+}
+

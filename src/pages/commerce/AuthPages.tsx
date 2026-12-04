@@ -14,11 +14,11 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
   const params = new URLSearchParams(search);
   const rawRedirect = params.get('redirect');
   const isRecovery = params.get('type') === 'recovery';
-  // Preserve a validated customer destination when switching auth forms.
-  // Final navigation still validates against the authenticated role.
-  const customerReturnQuery = rawRedirect
-    ? `?redirect=${encodeURIComponent(sanitizeRedirectPath(rawRedirect, 'CUSTOMER'))}`
-    : '';
+  const customerReturnPath = rawRedirect ? sanitizeRedirectPath(rawRedirect, 'CUSTOMER') : '';
+  const customerReturnQuery =
+    rawRedirect && mode !== 'reset' && customerReturnPath !== '/reset'
+      ? `?redirect=${encodeURIComponent(customerReturnPath)}`
+      : '';
 
   const capabilities = repo.getAuthCapabilities();
 
@@ -37,15 +37,21 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
     let active = true;
     (async () => {
       setCallbackLoading(true);
+      setFormMsg(null);
       const res = await repo.exchangeAuthCallback(window.location.href);
       if (!active) return;
       if (res.error) {
-        setFormMsg(res.error.message);
+        setFormMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
         setCallbackLoading(false);
         return;
       }
       const sess = await refreshSession();
+      if (!active) return;
       setCallbackLoading(false);
+      if (isRecovery && sess) {
+        navigate('/reset?type=recovery');
+        return;
+      }
       if (sess) {
         trackConversionEvent('account_verified', {
           locale,
@@ -53,12 +59,18 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
           props: { auth_mode: 'callback' },
         });
         navigate(sanitizeRedirectPath(rawRedirect, sess.role));
+      } else {
+        setFormMsg(
+          locale === 'bn'
+            ? 'ইমেইল যাচাইকরণ লিংকের সেশন পাওয়া যায়নি বা মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় সাইন ইন করুন।'
+            : 'Verification session could not be restored or the link expired. Please sign in or request a new link.',
+        );
       }
     })();
     return () => {
       active = false;
     };
-  }, [mode, repo, refreshSession, navigate, rawRedirect]);
+  }, [mode, repo, refreshSession, navigate, rawRedirect, isRecovery, locale]);
 
   const handleDemoAccount = async (type: 'CUSTOMER' | 'CUSTOMER_SECOND' | 'FOUNDER_ADMIN') => {
     setSubmitting(true);
@@ -145,10 +157,19 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
         setFormMsg(locale === 'bn' ? 'অনুগ্রহ করে আপনার নাম লিখুন।' : 'Enter your display name (at least 2 characters).');
         return;
       }
-      const res = await repo.register(email.trim(), password, displayName.trim());
+      const res = await repo.register(
+        email.trim(),
+        password,
+        displayName.trim(),
+        customerReturnPath || undefined,
+      );
       setSubmitting(false);
       if (res.error || !res.data) {
-        setFormMsg(res.error?.message ?? 'Registration failed.');
+        setFormMsg(
+          locale === 'bn' && res.error?.messageBn
+            ? res.error.messageBn
+            : res.error?.message ?? 'Registration failed.',
+        );
         return;
       }
       trackConversionEvent('account_created', {
@@ -159,8 +180,8 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
       if (res.data.emailConfirmationRequired || !res.data.session) {
         setSuccessMsg(
           locale === 'bn'
-            ? 'অ্যাকাউন্ট তৈরি হয়েছে। আপনার ইমেইল ইনবক্স যাচাই করে নিশ্চিতকরণ লিংকে ক্লিক করুন।'
-            : 'Account created. Please check your inbox and verify your email address before signing in.',
+            ? 'অ্যাকাউন্ট তৈরি হয়েছে। আপনার ইমেইল ইনবক্স যাচাই করে নিশ্চিতকরণ লিংকে ক্লিক করুন — যাচাইয়ের পর স্বয়ংক্রিয়ভাবে নির্ধারিত ধাপে ফিরে আসবেন।'
+            : 'Account created. Check your inbox and verify your email link — verification will return you directly to your pending step.',
         );
         return;
       }
@@ -190,7 +211,7 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
   if (mode === 'callback') {
     if (callbackLoading) return <LoadingView label={locale === 'bn' ? 'অথেনটিকেশন যাচাই হচ্ছে...' : 'Completing authentication...'} />;
     return (
-      <PageTransition className="mx-auto max-w-xl px-4 py-16 text-center space-y-4">
+      <PageTransition className="mx-auto max-w-xl px-4 py-16 text-center space-y-5">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
           {locale === 'bn' ? 'অথেনটিকেশন কলব্যাক' : 'Authentication Callback'}
         </h1>
@@ -203,12 +224,26 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
               : 'If you were not redirected automatically, return to sign in.'}
           </p>
         )}
-        <AppLink
-          to="/login"
-          className="inline-flex rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-sm text-white"
-        >
-          {t.common.back}
-        </AppLink>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <AppLink
+            to={`/login${customerReturnQuery}`}
+            className="inline-flex rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-sm font-medium text-white"
+          >
+            {t.nav.signIn}
+          </AppLink>
+          <AppLink
+            to="/reset"
+            className="inline-flex rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)]"
+          >
+            {locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset Password'}
+          </AppLink>
+          <AppLink
+            to="/quotes/new"
+            className="inline-flex rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {t.cart.submitQuote}
+          </AppLink>
+        </div>
       </PageTransition>
     );
   }
@@ -258,6 +293,19 @@ export const LoginPage: React.FC<{ mode?: 'login' | 'register' | 'reset' | 'call
           <OfficialLogoTile variant="atelier" sizeClassName="w-24 sm:w-28" />
         </div>
       </div>
+
+      {customerReturnPath && mode !== 'reset' && customerReturnPath !== '/app' && (
+        <div
+          data-testid="auth-return-continuity"
+          className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            {locale === 'bn'
+              ? `সাইন-ইন বা ইমেইল যাচাইয়ের পর আপনাকে স্বয়ংক্রিয়ভাবে "${customerReturnPath}" ধাপে ফিরিয়ে নেওয়া হবে — আপনার কার্ট বা কোটেশন খসড়া সংরক্ষিত থাকবে।`
+              : `After sign-in or verification, you will return directly to "${customerReturnPath}" with your cart or quote draft preserved.`}
+          </span>
+        </div>
+      )}
 
       {session && (
         <div

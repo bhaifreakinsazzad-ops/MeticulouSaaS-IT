@@ -127,12 +127,24 @@ export const SolutionsPage: React.FC = () => {
                     {t.nav.cart} →
                   </AppLink>
                 )}
-                <AppLink
-                  to={`/quotes/new?service=${encodeURIComponent(sol.component_rate_ids[0] ?? sol.id)}`}
-                  className="text-xs font-medium text-[var(--accent-gold)] hover:underline whitespace-nowrap"
-                >
-                  {locale === 'bn' ? 'স্কোপড কোট' : 'Scoped Quote'}
-                </AppLink>
+                {(() => {
+                  const firstRateId = sol.component_rate_ids[0] ?? '';
+                  const parentSvcId =
+                    catalog.core_rate_options.find((r) => r.id === firstRateId)?.parent_id ??
+                    catalog.services.find((s) => firstRateId === s.id || firstRateId.startsWith(`${s.id}-`))?.id ??
+                    '';
+                  const quoteHref = parentSvcId
+                    ? `/quotes/new?service=${encodeURIComponent(parentSvcId)}&solution=${encodeURIComponent(sol.id)}`
+                    : `/quotes/new?solution=${encodeURIComponent(sol.id)}`;
+                  return (
+                    <AppLink
+                      to={quoteHref}
+                      className="text-xs font-medium text-[var(--accent-gold)] hover:underline whitespace-nowrap"
+                    >
+                      {locale === 'bn' ? 'স্কোপড কোট' : 'Scoped Quote'}
+                    </AppLink>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => addSolutionQuote(sol.id, sol.price_version, sol.price_minor, sol.scope_keys[0])}

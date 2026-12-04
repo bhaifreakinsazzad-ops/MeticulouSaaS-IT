@@ -1,11 +1,40 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import {
+  getAnalyticsConsent,
+  resetConsentAndClearData,
+  setAnalyticsConsent,
+} from '../../domain/analytics';
 import { AppLink } from '../../router';
 import { OfficialLogoTile } from '../brand/OfficialLogoTile';
 
 export const Footer: React.FC = () => {
-  const { t, locale, isDemoMode, backendConfigured } = useApp();
+  const { t, locale, isDemoMode, backendConfigured, contentSettings } = useApp();
+  const [analyticsEnabled, setAnalyticsEnabled] = useState<boolean>(() => getAnalyticsConsent());
+
+  const handleToggleAnalytics = () => {
+    if (analyticsEnabled) {
+      resetConsentAndClearData();
+      setAnalyticsEnabled(false);
+    } else {
+      setAnalyticsConsent(true);
+      setAnalyticsEnabled(true);
+    }
+  };
+
+  const contactEnabled = Boolean(contentSettings?.public_contact_enabled);
+  const publicEmail =
+    contactEnabled && contentSettings?.public_contact_email
+      ? contentSettings.public_contact_email
+      : 'meticulousaas@gmail.com';
+  const publicWhatsappUrl =
+    contactEnabled &&
+    contentSettings?.public_contact_whatsapp_url &&
+    /^https:\/\/(wa\.me|api\.whatsapp\.com)\//i.test(contentSettings.public_contact_whatsapp_url)
+      ? contentSettings.public_contact_whatsapp_url
+      : null;
+  const publicHours = contactEnabled && contentSettings?.public_contact_hours ? contentSettings.public_contact_hours : null;
 
   return (
     <footer className="border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)] mt-20">
@@ -25,8 +54,8 @@ export const Footer: React.FC = () => {
             <p className="leading-relaxed">
               {isDemoMode
                 ? locale === 'bn'
-                  ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও সরাসরি ফোন/হোয়াটসঅ্যাপ চ্যানেল প্রোডাকশন অনবোর্ডিংয়ে যুক্ত হবে।'
-                  : 'Release status: FRONTEND DEMO / BACKEND INTEGRATION PENDING. Verified legal registration and direct phone/WhatsApp channels are governed in production onboarding.'
+                  ? 'স্থিতি: FRONTEND DEMO / BACKEND INTEGRATION PENDING। যাচাইকৃত আইনগত ঠিকানা ও সরাসরি চ্যানেল ফাউন্ডার-নিয়ন্ত্রিত প্রোডাকশন সেটিংস থেকে চালু হয়।'
+                  : 'Release status: FRONTEND DEMO / BACKEND INTEGRATION PENDING. Direct commercial contact channels are governed by founder content settings.'
                 : backendConfigured
                   ? locale === 'bn'
                     ? 'স্থিতি: স্টেজিং প্রোডাকশন সংযুক্ত — সকল মূল্য, অর্ডার ও রসিদ সার্ভার দ্বারা নিয়ন্ত্রিত।'
@@ -36,9 +65,23 @@ export const Footer: React.FC = () => {
                     : 'Environment: Production backend pending environment configuration — public catalog discovery active.'}
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-tabular text-[var(--text-secondary)]">
-              <a href="mailto:meticulousaas@gmail.com" className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
-                meticulousaas@gmail.com
+              <a href={`mailto:${publicEmail}`} className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
+                {publicEmail}
               </a>
+              {publicWhatsappUrl && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={publicWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 hover:text-[var(--accent-gold)] underline-offset-4 hover:underline"
+                  >
+                    <span>WhatsApp</span>
+                    <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <AppLink to="/quotes/new" className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
                 {locale === 'bn' ? 'স্কোপড কোটেশন ডেস্ক' : 'Scoped Quote Desk'}
@@ -48,6 +91,11 @@ export const Footer: React.FC = () => {
                 {locale === 'bn' ? 'ওয়ার্কস্পেস সাপোর্ট' : 'Workspace Support'}
               </AppLink>
             </div>
+            {publicHours && (
+              <p className="text-[11px] font-tabular text-[var(--text-muted)]">
+                {locale === 'bn' ? 'অফিস সময়:' : 'Operating hours:'} {publicHours}
+              </p>
+            )}
           </div>
         </div>
 
@@ -120,17 +168,34 @@ export const Footer: React.FC = () => {
       </div>
 
       <div className="border-t border-[var(--border-hairline)]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
           <span>
             © {new Date().getFullYear()} {t.brandName}. {t.marketStrategy}
           </span>
-          <span className="font-tabular tracking-wide">
-            {isDemoMode
-              ? 'DEMO-ADAPTER · NO REAL PAYMENTS'
-              : backendConfigured
-                ? 'SUPABASE BACKEND ADAPTER'
-                : 'BACKEND UNCONFIGURED · FAIL-CLOSED'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              data-testid="analytics-consent-toggle"
+              aria-pressed={analyticsEnabled}
+              onClick={handleToggleAnalytics}
+              className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-gold)] hover:text-[var(--text-primary)] transition-colors"
+            >
+              {locale === 'bn'
+                ? analyticsEnabled
+                  ? 'সেশন অ্যানালিটিক্স: চালু (বন্ধ ও মুছুন)'
+                  : 'সেশন অ্যানালিটিক্স: বন্ধ (অপ্ট-ইন)'
+                : analyticsEnabled
+                  ? 'Session Analytics: On (Opt out & clear)'
+                  : 'Session Analytics: Off (Opt in)'}
+            </button>
+            <span className="font-tabular tracking-wide">
+              {isDemoMode
+                ? 'DEMO-ADAPTER · NO REAL PAYMENTS'
+                : backendConfigured
+                  ? 'SUPABASE BACKEND ADAPTER'
+                  : 'BACKEND UNCONFIGURED · FAIL-CLOSED'}
+            </span>
+          </div>
         </div>
       </div>
     </footer>

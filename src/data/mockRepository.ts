@@ -8,7 +8,11 @@ import {
   normalizePaymentReference,
   reconcileLedgerTotals,
 } from '../domain/stateMachines';
-import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
+import {
+  validatePrivateUploadFile,
+  validatePublicContactSettings,
+  validateQrImageMagicBytes,
+} from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -494,8 +498,9 @@ export class MockRepository implements IRepository {
     return ok(deepClone(created));
   }
 
-  async register(email: string, password: string, displayName: string) {
-    if (!email.includes('@') || password.length < 8 || displayName.trim().length < 2) {
+  async register(email: string, password: string, displayName: string, _redirectTo?: string) {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || password.length < 8 || displayName.trim().length < 2) {
       return err<{ session: UserSession | null; emailConfirmationRequired: boolean }>(
         'VALIDATION',
         'Valid name, email, and 8+ char password required.',
@@ -503,8 +508,8 @@ export class MockRepository implements IRepository {
       );
     }
     const created: UserSession = {
-      user_id: `demo-user-${email.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
-      email: email.trim().toLowerCase(),
+      user_id: `demo-user-${trimmedEmail.replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
+      email: trimmedEmail,
       display_name: displayName.trim(),
       role: 'CUSTOMER',
       is_demo_account: true,
@@ -1425,7 +1430,14 @@ export class MockRepository implements IRepository {
   }
 
   async getContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>> {
-    return ok(deepClone(this.contentSettings));
+    const raw = deepClone(this.contentSettings);
+    const isFounder = this.session?.role === 'FOUNDER_ADMIN';
+    if (!isFounder && !raw.public_contact_enabled) {
+      raw.public_contact_email = null;
+      raw.public_contact_whatsapp_url = null;
+      raw.public_contact_hours = null;
+    }
+    return ok(raw);
   }
 
   // --- FOUNDER ADMIN ---
@@ -2205,8 +2217,24 @@ export class MockRepository implements IRepository {
   async adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
-    this.contentSettings = deepClone(settings);
-    this.appendAudit(admin, 'CONTENT_UPDATED', 'CONTENT', 'global', 'Updated homepage content settings.');
+    const check = validatePublicContactSettings(settings);
+    if (check.ok === false) {
+      return err('VALIDATION', check.error, check.errorBn);
+    }
+    this.contentSettings = {
+      ...deepClone(settings),
+      public_contact_enabled: check.enabled,
+      public_contact_email: check.email,
+      public_contact_whatsapp_url: check.whatsappUrl,
+      public_contact_hours: check.hours,
+    };
+    this.appendAudit(
+      admin,
+      'CONTENT_UPDATED',
+      'CONTENT',
+      'global',
+      `Updated homepage content settings (public_contact_enabled=${String(check.enabled)}).`,
+    );
     return ok(deepClone(this.contentSettings));
   }
 

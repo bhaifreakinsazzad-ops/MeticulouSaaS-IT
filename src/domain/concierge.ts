@@ -54,12 +54,124 @@ const KEYWORD_SYNONYMS: Array<{ tokens: string[]; targetIds: string[]; label_en:
   { tokens: ['retainer', 'monthly', 'care', 'plan', 'subscription', 'প্ল্যান', 'মাসিক'], targetIds: ['P01', 'P02', 'P04', 'P07'], label_en: 'Managed Care Plans', label_bn: 'ম্যানেজড প্ল্যান' },
 ];
 
+const STOPWORDS = new Set([
+  'the',
+  'for',
+  'and',
+  'with',
+  'how',
+  'what',
+  'can',
+  'our',
+  'your',
+  'my',
+  'you',
+  'need',
+  'want',
+  'does',
+  'work',
+  'about',
+  'tell',
+  'show',
+  'please',
+  'into',
+  'from',
+  'that',
+  'this',
+  'have',
+  'are',
+]);
+
+function escapeRegExp(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tokenizeQuery(lower: string): string[] {
+  return lower
+    .split(/[^a-z0-9\u0980-\u09FF-]+/i)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+}
+
+function scoreCatalogItem(
+  id: string,
+  nameEn: string,
+  nameBn: string,
+  summaryEn: string,
+  lowerQuery: string,
+  tokens: string[],
+  synonymHits: Set<string>,
+): number {
+  const idLower = id.toLowerCase();
+  const nameEnLower = nameEn.toLowerCase();
+  const nameBnLower = nameBn.toLowerCase();
+  const summaryLower = summaryEn.toLowerCase();
+
+  let score = 0;
+
+  if (idLower === lowerQuery) {
+    score += 120;
+  } else if (new RegExp(`\\b${escapeRegExp(idLower)}\\b`, 'i').test(lowerQuery)) {
+    score += 90;
+  } else if (lowerQuery.includes(idLower)) {
+    score += 55;
+  }
+
+  if (nameEnLower === lowerQuery || nameBnLower === lowerQuery) {
+    score += 60;
+  } else if (lowerQuery.length >= 3 && (nameEnLower.includes(lowerQuery) || nameBnLower.includes(lowerQuery))) {
+    score += 36;
+  } else if (lowerQuery.length >= 4 && summaryLower.includes(lowerQuery)) {
+    score += 24;
+  }
+
+  for (const tok of tokens) {
+    if (tok === idLower) {
+      score += 40;
+      continue;
+    }
+    if (nameEnLower.includes(tok) || nameBnLower.includes(tok)) {
+      score += 14;
+    } else if (summaryLower.includes(tok)) {
+      score += 7;
+    }
+  }
+
+  if (synonymHits.has(id) || Array.from(synonymHits).some((hit) => id.startsWith(hit))) {
+    score += 20;
+  }
+
+  return score;
+}
+
+function resolveSolutionParentServiceId(solutionId: string, catalog: CatalogSummary): string | null {
+  const sol = catalog.solutions.find((s) => s.id === solutionId);
+  if (sol) {
+    for (const compId of sol.component_rate_ids) {
+      const rate = catalog.core_rate_options.find((r) => r.id === compId);
+      if (rate?.parent_id && catalog.services.some((s) => s.id === rate.parent_id)) {
+        return rate.parent_id;
+      }
+      const prefix = compId.split('-')[0];
+      if (prefix && catalog.services.some((s) => s.id === prefix)) {
+        return prefix;
+      }
+    }
+  }
+  return catalog.services[0]?.id ?? null;
+}
+
 export function answerConciergeQuery(
   rawQuery: string,
   catalog: CatalogSummary | null | undefined,
   _locale: Locale = 'en',
 ): ConciergeReply {
   const query = rawQuery.trim();
+  const svcCount = catalog?.counts.services ?? 39;
+  const deptCount = catalog?.counts.departments ?? 7;
+  const solCount = catalog?.counts.solutions ?? 14;
+  const uniqueRatesCount = catalog?.counts.unique_rates ?? 145;
+
   if (!query) {
     return {
       answer_en:
@@ -67,7 +179,7 @@ export function answerConciergeQuery(
       answer_bn:
         'MeticulouSaaS IT-এর সেবা, প্যাকেজ, Zero Double-Billing নিয়ম, কোটেশন বা ম্যানুয়াল পেমেন্ট যাচাই সম্পর্কে প্রশ্ন করুন।',
       citations: [
-        { code: 'SERVICES', label_en: 'Browse 39 Services', label_bn: '৩৯টি সেবা দেখুন', route: '/services', kind: 'ACTION' },
+        { code: 'SERVICES', label_en: `Browse ${svcCount} Services`, label_bn: `${svcCount}টি সেবা দেখুন`, route: '/services', kind: 'ACTION' },
         { code: 'QUOTE', label_en: 'Scoped Quote Desk', label_bn: 'কোটেশন ডেস্ক', route: '/quotes/new', kind: 'ACTION' },
       ],
       escalateRecommended: false,
@@ -122,8 +234,9 @@ export function answerConciergeQuery(
 
   const lower = query.toLowerCase();
 
-  // 4. Policy / Zero Double-Billing / Payment / Quote FAQ guidance
-  if (/(double.?bill|overlap|duplicate\s*charge|alias|w03-launchsite|k01)/i.test(lower)) {
+  // 4. Policy / Zero Double-Billing / Payment / Quote FAQ guidance (never hijacks standalone K01 bundle queries)
+  const isZdbPolicyQuery = /(double.?bill|overlap|duplicate\s*charge|single-?line\s*accounting|\balias\b|w03-launchsite)/i.test(lower);
+  if (isZdbPolicyQuery) {
     return {
       answer_en:
         'Zero Double-Billing Architecture prevents charging twice for the same scope: canonical Solution Bundles exclude overlapping standalone rates when bundled, linked add-ons apply only to compatible parent services, and alias links such as LaunchSite (W03 / K01) preserve single-line accounting.',
@@ -131,7 +244,7 @@ export function answerConciergeQuery(
         'Zero Double-Billing নীতিমালার মাধ্যমে একই কাজের জন্য দুবার বিল করা হয় না: সমাধান প্যাকেজ নিলে ভেতরের একক সেবা আলাদাভাবে বিল হয় না, অ্যাড-অন শুধুমাত্র সামঞ্জস্যপূর্ণ মূল সেবার সাথে যুক্ত হয় এবং LaunchSite (W03 / K01) অ্যালায়াস একক হিসাব বজায় রাখে।',
       citations: [
         { code: 'W03', label_en: 'W03 · Digital Storefront', label_bn: 'W03 · ডিজিটাল স্টোরফ্রন্ট', route: '/services/w03-e-commerce-digital-storefront', kind: 'SERVICE' },
-        { code: 'K01', label_en: 'Solution Bundles (14)', label_bn: 'সমাধান প্যাকেজ (১৪)', route: '/solutions', kind: 'SOLUTION' },
+        { code: 'K01', label_en: `Solution Bundles (${solCount})`, label_bn: `সমাধান প্যাকেজ (${solCount})`, route: '/solutions', kind: 'SOLUTION' },
       ],
       escalateRecommended: false,
     };
@@ -140,12 +253,12 @@ export function answerConciergeQuery(
   if (/(price|cost|bdt|taka|rate|how\s+much|দাম|মূল্য|খরচ|টাকা)/i.test(lower)) {
     return {
       answer_en:
-        'All 145 canonical catalog rates currently have price_minor = null and status PRE_RELEASE or PILOT_GATE pending founder commercial approval. You can inspect scope breakdowns, test synthetic DEMO- rates in demo mode, or request a founder-priced scoped quote (valid 7 days once offered).',
+        `All ${uniqueRatesCount} canonical catalog rates currently have price_minor = null and status PRE_RELEASE or PILOT_GATE pending founder commercial approval. You can inspect scope breakdowns, test synthetic DEMO- rates in demo mode, or request a founder-priced scoped quote with an explicit validity window set on the founder offer.`,
       answer_bn:
-        'ক্যাটালগের ১৪৫টি উৎস রেটের মূল্য বর্তমানে অনুমোদনাধীন (PRE_RELEASE বা PILOT_GATE)। আপনি প্রতিটি সেবার স্কোপ দেখতে পারেন, ডেমো মোডে DEMO- সিন্থেটিক হিসাব পরীক্ষা করতে পারেন, অথবা কোটেশন ডেস্কে প্রস্তাবিত মূল্যের অনুরোধ করতে পারেন।',
+        `ক্যাটালগের ${uniqueRatesCount}টি উৎস রেটের মূল্য বর্তমানে অনুমোদনাধীন (PRE_RELEASE বা PILOT_GATE)। আপনি প্রতিটি সেবার স্কোপ দেখতে পারেন, ডেমো মোডে DEMO- সিন্থেটিক হিসাব পরীক্ষা করতে পারেন, অথবা কোটেশন ডেস্কে ফাউন্ডার-নির্ধারিত মেয়াদসহ প্রস্তাবিত মূল্যের অনুরোধ করতে পারেন।`,
       citations: [
         { code: 'QUOTE', label_en: 'Request Scoped Quote', label_bn: 'কোটেশন অনুরোধ', route: '/quotes/new', kind: 'ACTION' },
-        { code: 'SERVICES', label_en: 'Explore 39 Services', label_bn: '৩৯টি সেবা দেখুন', route: '/services', kind: 'ACTION' },
+        { code: 'SERVICES', label_en: `Explore ${svcCount} Services`, label_bn: `${svcCount}টি সেবা দেখুন`, route: '/services', kind: 'ACTION' },
       ],
       escalateRecommended: false,
     };
@@ -176,34 +289,8 @@ export function answerConciergeQuery(
     };
   }
 
-  // 5. Catalog match against canonical codes, names, summaries, and curated keyword synonyms
-  const matchedServices = catalog.services.filter((s) => {
-    if (s.publication === 'ARCHIVED') return false;
-    return (
-      s.id.toLowerCase() === lower ||
-      lower.includes(s.id.toLowerCase()) ||
-      s.name_en.toLowerCase().includes(lower) ||
-      s.name_bn.toLowerCase().includes(lower) ||
-      s.summary_en.toLowerCase().includes(lower)
-    );
-  });
-
-  const matchedSolutions = catalog.solutions.filter(
-    (sol) =>
-      sol.id.toLowerCase() === lower ||
-      lower.includes(sol.id.toLowerCase()) ||
-      sol.name_en.toLowerCase().includes(lower) ||
-      sol.scope_en.toLowerCase().includes(lower),
-  );
-
-  const matchedPlans = catalog.managed_plan_tiers.filter(
-    (p) =>
-      p.id.toLowerCase() === lower ||
-      lower.includes(p.id.toLowerCase()) ||
-      p.name_en.toLowerCase().includes(lower) ||
-      p.allowance_summary_en.toLowerCase().includes(lower),
-  );
-
+  // 5. Score-ranked catalog match across canonical codes, names, summaries, and curated synonyms
+  const tokens = tokenizeQuery(lower);
   const synonymHits = new Set<string>();
   for (const group of KEYWORD_SYNONYMS) {
     if (group.tokens.some((tok) => lower.includes(tok))) {
@@ -211,14 +298,33 @@ export function answerConciergeQuery(
     }
   }
 
-  for (const id of synonymHits) {
-    const svc = catalog.services.find((s) => s.id === id && s.publication !== 'ARCHIVED');
-    if (svc && !matchedServices.some((m) => m.id === svc.id)) matchedServices.push(svc);
-    const sol = catalog.solutions.find((s) => s.id === id);
-    if (sol && !matchedSolutions.some((m) => m.id === sol.id)) matchedSolutions.push(sol);
-    const plan = catalog.managed_plan_tiers.find((p) => p.parent_id.startsWith(id) || p.id.startsWith(id));
-    if (plan && !matchedPlans.some((m) => m.id === plan.id)) matchedPlans.push(plan);
-  }
+  const matchedServices = catalog.services
+    .filter((s) => s.publication !== 'ARCHIVED')
+    .map((s) => ({
+      item: s,
+      score: scoreCatalogItem(s.id, s.name_en, s.name_bn, s.summary_en, lower, tokens, synonymHits),
+    }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id))
+    .map((x) => x.item);
+
+  const matchedSolutions = catalog.solutions
+    .map((sol) => ({
+      item: sol,
+      score: scoreCatalogItem(sol.id, sol.name_en, sol.name_bn, sol.scope_en, lower, tokens, synonymHits),
+    }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id))
+    .map((x) => x.item);
+
+  const matchedPlans = catalog.managed_plan_tiers
+    .map((p) => ({
+      item: p,
+      score: scoreCatalogItem(p.id, p.name_en, p.name_bn, p.allowance_summary_en, lower, tokens, synonymHits),
+    }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id))
+    .map((x) => x.item);
 
   const citations: ConciergeCitation[] = [];
   for (const svc of matchedServices.slice(0, 3)) {
@@ -250,9 +356,18 @@ export function answerConciergeQuery(
   }
 
   if (citations.length > 0) {
-    const primarySvc = matchedServices[0];
+    const primarySol = matchedSolutions[0];
+    const primarySvcId =
+      matchedServices[0]?.id ??
+      (primarySol ? resolveSolutionParentServiceId(primarySol.id, catalog) : null);
+    const quoteParams = new URLSearchParams();
+    if (primarySvcId) quoteParams.set('service', primarySvcId);
+    if (primarySol && (lower.includes(primarySol.id.toLowerCase()) || matchedServices.length === 0)) {
+      quoteParams.set('solution', primarySol.id);
+    }
+    const quoteTarget = quoteParams.toString() ? `/quotes/new?${quoteParams.toString()}` : '/quotes/new';
+
     const codesList = citations.map((c) => c.code).join(', ');
-    const quoteTarget = primarySvc ? `/quotes/new?service=${primarySvc.id}` : '/quotes/new';
     citations.push({
       code: 'QUOTE',
       label_en: 'Request Scoped Quote',
@@ -261,9 +376,16 @@ export function answerConciergeQuery(
       kind: 'ACTION',
     });
 
+    const zdbNoteEn = matchedSolutions.some((s) => s.id === 'K01') || matchedServices.some((s) => s.id === 'W03')
+      ? ' Zero Double-Billing ensures bundled K01 / W03 LaunchSite scope is never billed twice.'
+      : '';
+    const zdbNoteBn = matchedSolutions.some((s) => s.id === 'K01') || matchedServices.some((s) => s.id === 'W03')
+      ? ' Zero Double-Billing নীতির আওতায় K01 / W03 LaunchSite স্কোপ কখনো দুবার বিল হয় না।'
+      : '';
+
     return {
-      answer_en: `Found canonical catalog matches (${codesList}). Source rates are currently PRE_RELEASE / Pending founder confirmation; inspect the full scope breakdown or submit a scoped quote brief directly.`,
-      answer_bn: `ক্যাটালগ থেকে প্রাসঙ্গিক সেবা পাওয়া গেছে (${codesList})। উৎস রেটগুলো বর্তমানে PRE_RELEASE / অনুমোদনাধীন — বিস্তারিত স্কোপ দেখুন বা কোটেশন ডেস্কে অনুরোধ পাঠান।`,
+      answer_en: `Found canonical catalog matches (${codesList}). Source rates are currently PRE_RELEASE / Pending founder confirmation; inspect the full scope breakdown or submit a scoped quote brief directly.${zdbNoteEn}`,
+      answer_bn: `ক্যাটালগ থেকে প্রাসঙ্গিক সেবা পাওয়া গেছে (${codesList})। উৎস রেটগুলো বর্তমানে PRE_RELEASE / অনুমোদনাধীন — বিস্তারিত স্কোপ দেখুন বা কোটেশন ডেস্কে অনুরোধ পাঠান।${zdbNoteBn}`,
       citations,
       escalateRecommended: false,
     };
@@ -272,9 +394,9 @@ export function answerConciergeQuery(
   // 6. Out-of-catalog / Human escalation fallback
   return {
     answer_en:
-      'I could not match an exact canonical service code from that query. MeticulouSaaS IT offers 7 departments across software, AI, web/commerce, strategy, branding, documentation, and growth — submit a scoped quote brief or open workspace support for human founder review.',
+      `I could not match an exact canonical service code from that query. MeticulouSaaS IT offers ${deptCount} departments (${svcCount} services, ${solCount} solution bundles) across software, AI, web/commerce, strategy, branding, documentation, and growth — submit a scoped quote brief or open workspace support for human founder review.`,
     answer_bn:
-      'আপনার প্রশ্নের সাথে সরাসরি মিলে এমন নির্দিষ্ট সেবা কোড পাওয়া যায়নি। ৭টি বিভাগের ৩৯টি সেবার জন্য কোটেশন ডেস্কে আপনার প্রয়োজন লিখুন বা সাপোর্টে যোগাযোগ করুন।',
+      `আপনার প্রশ্নের সাথে সরাসরি মিলে এমন নির্দিষ্ট সেবা কোড পাওয়া যায়নি। ${deptCount}টি বিভাগের ${svcCount}টি সেবা ও ${solCount}টি সমাধান প্যাকেজের জন্য কোটেশন ডেস্কে আপনার প্রয়োজন লিখুন বা সাপোর্টে যোগাযোগ করুন।`,
     citations: [
       { code: 'QUOTE', label_en: 'Open Scoped Quote Desk', label_bn: 'কোটেশন ডেস্ক খুলুন', route: '/quotes/new', kind: 'ACTION' },
       { code: 'SEARCH', label_en: 'Search Full Catalog', label_bn: 'ক্যাটালগ অনুসন্ধান', route: '/search', kind: 'ACTION' },

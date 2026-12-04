@@ -531,6 +531,10 @@ export interface ContentSettingsRecord {
   universal_policy_version: string;
   universal_policy_summary_en: string;
   universal_policy_summary_bn: string;
+  public_contact_enabled?: boolean;
+  public_contact_email?: string | null;
+  public_contact_whatsapp_url?: string | null;
+  public_contact_hours?: string | null;
 }
 
 export interface AdminRateDraftInput {

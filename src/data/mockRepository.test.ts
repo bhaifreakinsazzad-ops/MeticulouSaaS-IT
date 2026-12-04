@@ -567,4 +567,29 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   const validQr = await repo.adminUploadPaymentQr('pathao_pay_qr', fakePng);
   assert.equal(validQr.error, null);
   assert.ok(validQr.data!.object_key.startsWith('payment-qr/pathao_pay_qr-'));
+
+  // Governed public contact metadata validation & fail-closed gating (WP-10)
+  const currentContent = await repo.getContentSettings();
+  assert.equal(currentContent.data?.public_contact_enabled, false);
+
+  const badWhatsapp = await repo.adminSaveContent({
+    ...currentContent.data!,
+    public_contact_enabled: true,
+    public_contact_whatsapp_url: 'http://evil.example.com/phish',
+  });
+  assert.equal(badWhatsapp.error?.code, 'VALIDATION');
+
+  const validContactSave = await repo.adminSaveContent({
+    ...currentContent.data!,
+    public_contact_enabled: false,
+    public_contact_email: 'desk@example.com',
+    public_contact_whatsapp_url: 'https://wa.me/8801000000000',
+    public_contact_hours: 'Sun-Thu 10:00-18:00 Asia/Dhaka',
+  });
+  assert.equal(validContactSave.error, null);
+
+  await repo.demoSignIn('CUSTOMER');
+  const guestViewDisabled = await repo.getContentSettings();
+  assert.equal(guestViewDisabled.data?.public_contact_enabled, false);
+  assert.equal(guestViewDisabled.data?.public_contact_whatsapp_url, null);
 });

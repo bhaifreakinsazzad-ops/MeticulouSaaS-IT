@@ -254,7 +254,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     setSubmittingQuote(false);
     if (res.error) {
       if (res.error.code === 'UNAUTHENTICATED') {
-        navigate(`/quotes/new?service=${encodeURIComponent(service.id)}`);
+        navigate(`/quotes/new?service=${encodeURIComponent(service.id)}&rate=${encodeURIComponent(selectedRate.id)}`);
       } else {
         setActionMessage(res.error.message);
         toast.error(res.error.message);
@@ -639,15 +639,21 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-hairline)]">
         <div className="atelier-card rounded-xl p-5 space-y-2.5">
           <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
-            {locale === 'bn' ? 'প্রয়োজনীয় ক্লায়েন্ট ইনপুট ও সীমানা' : 'Client Inputs & Scope Boundaries'}
+            {locale === 'bn' ? 'অন্তর্ভুক্ত ডেলিভারেবল ও ক্লায়েন্ট ইনপুট' : 'Deliverables, Inputs & Exclusions'}
           </p>
+          {selectedRate && (
+            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+              <span className="font-semibold">{selectedRate.id}:</span>{' '}
+              {locale === 'bn' ? selectedRate.scope_bn : selectedRate.scope_en}
+            </p>
+          )}
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {locale === 'bn'
-              ? 'কাজ শুরুর পূর্বে ব্যবসার প্রোফাইল, ব্র্যান্ড লোগো/ফাইল এবং লক্ষ্য বর্ণনা ওয়ার্কস্পেসে জমা দিন। প্রজেক্ট ব্রিফে কখনোই পাসওয়ার্ড বা ওটিপি দেবেন না।'
-              : 'Provide your business profile, brand files, and goals in Workspace after ordering. Third-party domain, cloud, or ad spend costs stay separate unless listed as pass-through. Never paste passwords or OTPs.'}
+              ? 'কাজ শুরুর পূর্বে ব্যবসার প্রোফাইল, ব্র্যান্ড লোগো/ফাইল ও লক্ষ্য ওয়ার্কস্পেসে জমা দিন। তৃতীয় পক্ষের ডোমেইন, ক্লাউড হোস্টিং বা বিজ্ঞাপনের বিল আলাদা। ব্রিফে কখনোই পাসওয়ার্ড বা ওটিপি দেবেন না।'
+              : 'Provide business profile, brand files, and goals in Workspace after ordering. Third-party domain, cloud hosting, and ad-spend bills stay separate unless noted. Never paste passwords or OTPs.'}
           </p>
           <AppLink
-            to={`/quotes/new?service=${encodeURIComponent(service.id)}`}
+            to={`/quotes/new?service=${encodeURIComponent(service.id)}${selectedRate ? `&rate=${encodeURIComponent(selectedRate.id)}` : ''}`}
             className="inline-flex text-xs font-semibold text-[var(--accent-primary)] hover:underline"
           >
             {locale === 'bn' ? '৭-বিভাগ কোটেশন টেমপ্লেট খুলুন →' : 'Open Scoped Brief Template →'}
@@ -662,10 +668,10 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {service.id === 'W03'
               ? locale === 'bn'
-                ? 'W03 LaunchSite ও K01 সমাধান প্যাকেজ একই মূল স্কোপ ব্যবহার করে — বান্ডেল নিলে একক সেবার জন্য দুবার বিল হয় না।'
-                : 'W03 LaunchSite links with K01 solution bundle under single-line accounting — selecting a bundle excludes duplicate standalone billing.'
+                ? 'W03 LaunchSite ও K01 সমাধান প্যাকেজ একই মূল স্কোপ ব্যবহার করে — বান্ডেল নিলে একক সেবার জন্য দুবার বিল হয় না। অর্ডারের নির্ধারিত সীমার মধ্যে রিভিশন পরিচালিত হয়।'
+                : 'W03 LaunchSite links with K01 solution bundle under single-line accounting — selecting a bundle excludes duplicate standalone billing, with bounded revisions per order.'
               : locale === 'bn'
-                ? 'অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় এবং নির্ধারিত রিভিশন সীমার মধ্যে ডেলিভারি অনুমোদন পরিচালিত হয়।'
+                ? 'অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় (Zero Double-Billing) এবং অর্ডার অনুযায়ী নির্ধারিত রিভিশন সীমার মধ্যে ডেলিভারি অনুমোদন পরিচালিত হয়।'
                 : 'Add-ons bind strictly to compatible parent services with zero overlapping charge, and deliverables follow bounded revision allowances per order.'}
           </p>
         </div>

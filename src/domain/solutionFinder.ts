@@ -204,11 +204,11 @@ export function recommendCanonicalSolutions(
   }
 
   if (input.timeline === 'URGENT_7D') {
-    fitNotes_en.push('Upload brand logo, copy, and product inputs immediately in Workspace to accelerate 7-day execution.');
-    fitNotes_bn.push('দ্রুত ৭ দিনে বাস্তবায়নের জন্য ওয়ার্কস্পেসে লোগো, কপি ও পণ্যের তথ্য আগে থেকেই আপলোড করুন।');
+    fitNotes_en.push('Upload brand logo, copy, and product inputs early in Workspace to support fast-track kickoff readiness (final timeline confirmed on founder review).');
+    fitNotes_bn.push('দ্রুত কিকঅফ প্রস্তুতির জন্য ওয়ার্কস্পেসে লোগো, কপি ও পণ্যের তথ্য আগে থেকেই আপলোড করুন (চূড়ান্ত সময়সীমা ফাউন্ডার পর্যালোচনায় নির্ধারিত হবে)।');
   } else if (input.timeline === 'STANDARD_30D') {
-    fitNotes_en.push('Structured for milestone delivery and bounded client review within a 30-day sprint window.');
-    fitNotes_bn.push('৩০ দিনের ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
+    fitNotes_en.push('Structured for milestone delivery and bounded client review within a target 30-day sprint window.');
+    fitNotes_bn.push('৩০ দিনের লক্ষ্যমাত্রায় ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
   }
 
   return {

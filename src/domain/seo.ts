@@ -18,6 +18,12 @@ export function isPrivateNoIndexRoute(pathname: string): boolean {
   return PRIVATE_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
 }
 
+function normalizePrivateCanonicalPath(clean: string): string {
+  if (/^\/app\/orders\/[^/]+$/i.test(clean)) return '/app/orders';
+  if (/^\/checkout\/[^/]+$/i.test(clean)) return '/checkout';
+  return clean;
+}
+
 export function resolveRouteSeo(
   pathname: string,
   catalog: CatalogSummary | null | undefined,
@@ -34,7 +40,7 @@ export function resolveRouteSeo(
           : 'Protected Workspace & Commerce — MeticulouSaaS IT',
       description:
         'Private authenticated customer workspace, checkout, quotation desk, and founder governance console for MeticulouSaaS IT.',
-      canonicalUrl,
+      canonicalUrl: `${CANONICAL_ORIGIN}${normalizePrivateCanonicalPath(clean)}`,
       robots: 'noindex, nofollow',
       ogType: 'website',
       jsonLd: [],
@@ -113,34 +119,42 @@ export function resolveRouteSeo(
   }
 
   if (clean.startsWith('/services/')) {
-    const slug = decodeURIComponent(clean.slice('/services/'.length));
-    const svc = catalog?.services.find((s) => s.slug === slug);
-    if (svc) {
-      const serviceSchema: Record<string, unknown> = {
-        '@context': 'https://schema.org',
-        '@type': 'Service',
-        serviceType: svc.name_en,
-        name: `${svc.id} · ${svc.name_en}`,
-        description: svc.summary_en,
-        provider: {
-          '@type': 'Organization',
-          name: 'MeticulouSaaS IT',
-          url: CANONICAL_ORIGIN,
-        },
-        areaServed: 'Bangladesh',
-        url: canonicalUrl,
-      };
-      return {
-        title:
-          locale === 'bn'
-            ? `${svc.id} · ${svc.name_bn} — MeticulouSaaS IT`
-            : `${svc.id} · ${svc.name_en} — MeticulouSaaS IT`,
-        description: locale === 'bn' ? svc.summary_bn : svc.summary_en,
-        canonicalUrl,
-        robots: 'index, follow',
-        ogType: 'product',
-        jsonLd: [orgSchema, serviceSchema],
-      };
+    const rawSlug = clean.slice('/services/'.length);
+    if (!rawSlug.includes('/')) {
+      let slug: string | null = null;
+      try {
+        slug = decodeURIComponent(rawSlug);
+      } catch {
+        slug = null;
+      }
+      const svc = slug ? catalog?.services.find((s) => s.slug === slug && s.publication !== 'ARCHIVED') : undefined;
+      if (svc) {
+        const serviceSchema: Record<string, unknown> = {
+          '@context': 'https://schema.org',
+          '@type': 'Service',
+          serviceType: svc.name_en,
+          name: `${svc.id} · ${svc.name_en}`,
+          description: svc.summary_en,
+          provider: {
+            '@type': 'Organization',
+            name: 'MeticulouSaaS IT',
+            url: CANONICAL_ORIGIN,
+          },
+          areaServed: 'Bangladesh',
+          url: canonicalUrl,
+        };
+        return {
+          title:
+            locale === 'bn'
+              ? `${svc.id} · ${svc.name_bn} — MeticulouSaaS IT`
+              : `${svc.id} · ${svc.name_en} — MeticulouSaaS IT`,
+          description: locale === 'bn' ? svc.summary_bn : svc.summary_en,
+          canonicalUrl,
+          robots: 'index, follow',
+          ogType: 'product',
+          jsonLd: [orgSchema, serviceSchema],
+        };
+      }
     }
   }
 
@@ -214,11 +228,14 @@ export function resolveRouteSeo(
   }
 
   return {
-    title: 'MeticulouSaaS IT — Every Digital Need. One Intelligent Solution.',
-    description: 'Bangladesh-first SI-powered digital solutions platform and SaaS agency.',
-    canonicalUrl,
-    robots: 'index, follow',
+    title:
+      locale === 'bn'
+        ? '404 — পাতা পাওয়া যায়নি — MeticulouSaaS IT'
+        : '404 — Page Not Found — MeticulouSaaS IT',
+    description: 'The requested MeticulouSaaS IT page was not found.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/`,
+    robots: 'noindex, nofollow',
     ogType: 'website',
-    jsonLd: [orgSchema],
+    jsonLd: [],
   };
 }

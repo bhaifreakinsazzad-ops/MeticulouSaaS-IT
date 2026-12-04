@@ -108,6 +108,8 @@ export const BusinessConcierge: React.FC = () => {
     submitQuery(inputValue);
   };
 
+  const hasMobileActionBar = cleanPath.startsWith('/services/') && cleanPath !== '/services';
+
   return (
     <>
       <button
@@ -118,10 +120,10 @@ export const BusinessConcierge: React.FC = () => {
         aria-controls="msit-concierge-panel"
         aria-label={locale === 'bn' ? 'বিজনেস কনসিয়ার্জ খুলুন' : 'Open Business Concierge'}
         onClick={() => setOpen((v) => !v)}
-        className="fixed bottom-20 lg:bottom-5 right-4 z-40 inline-flex items-center gap-2 rounded-lg border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg hover:border-[var(--accent-primary)] transition-colors"
+        className={`fixed ${hasMobileActionBar ? 'bottom-20' : 'bottom-4'} lg:bottom-5 right-4 z-40 inline-flex h-11 w-11 sm:h-auto sm:w-auto items-center justify-center gap-2 rounded-full sm:rounded-lg border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg hover:border-[var(--accent-primary)] transition-colors`}
       >
         <Bot className="w-4 h-4 text-[var(--accent-gold)] shrink-0" aria-hidden="true" />
-        <span>{locale === 'bn' ? 'ক্যাটালগ কনসিয়ার্জ' : 'Catalog Concierge'}</span>
+        <span className="hidden sm:inline">{locale === 'bn' ? 'ক্যাটালগ কনসিয়ার্জ' : 'Catalog Concierge'}</span>
       </button>
 
       {open && (
@@ -131,7 +133,7 @@ export const BusinessConcierge: React.FC = () => {
           role="dialog"
           aria-modal="false"
           aria-label={locale === 'bn' ? 'MeticulouSaaS IT বিজনেস কনসিয়ার্জ' : 'MeticulouSaaS IT Business Concierge'}
-          className="fixed bottom-32 lg:bottom-16 right-4 z-50 w-[min(calc(100vw-2rem),26rem)] max-h-[min(72vh,34rem)] flex flex-col rounded-xl border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] shadow-2xl overflow-hidden"
+          className={`fixed ${hasMobileActionBar ? 'bottom-32' : 'bottom-16'} lg:bottom-16 right-4 z-50 w-[min(calc(100vw-2rem),26rem)] max-h-[min(72vh,34rem)] flex flex-col rounded-xl border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] shadow-2xl overflow-hidden`}
         >
           <header className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-4 py-3">
             <div className="min-w-0">

@@ -102,7 +102,12 @@ export interface IRepository {
   getAuthCapabilities(): AuthCapabilities;
   getSession(): Promise<ResultEnvelope<UserSession | null>>;
   signIn(email: string, password: string): Promise<ResultEnvelope<UserSession>>;
-  register(email: string, password: string, displayName: string): Promise<ResultEnvelope<{ session: UserSession | null; emailConfirmationRequired: boolean }>>;
+  register(
+    email: string,
+    password: string,
+    displayName: string,
+    redirectTo?: string,
+  ): Promise<ResultEnvelope<{ session: UserSession | null; emailConfirmationRequired: boolean }>>;
   requestPasswordReset(email: string): Promise<ResultEnvelope<{ sent: boolean }>>;
   updatePassword(newPassword: string): Promise<ResultEnvelope<null>>;
   exchangeAuthCallback(url: string): Promise<ResultEnvelope<UserSession | null>>;

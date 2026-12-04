@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, RefreshCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type { OrderRecord, OrderState } from '../../domain/types';
 import { AppLink } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
-import { EmptyView, StatusLabel } from '../../components/ui/StateViews';
+import { EmptyView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 export const CustomerOrdersPage: React.FC = () => {
@@ -14,14 +14,34 @@ export const CustomerOrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [filterState, setFilterState] = useState<'ALL' | OrderState>('ALL');
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
+
+  const loadOrders = useCallback(async () => {
+    if (!session) return;
+    const seq = ++reqSeqRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await repo.listOrders();
+    if (reqSeqRef.current !== seq) return;
+    if (res.error) {
+      setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+      setLoading(false);
+      return;
+    }
+    setOrders(res.data ?? []);
+    setLoading(false);
+  }, [repo, session, locale]);
 
   useEffect(() => {
-    if (!session) return;
-    repo.listOrders().then((res) => {
-      if (res.data) setOrders(res.data);
+    setOrders([]);
+    setErrorMsg(null);
+    if (session) {
+      loadOrders();
+    } else {
       setLoading(false);
-    });
-  }, [repo, session]);
+    }
+  }, [session?.user_id, loadOrders]);
 
   const filtered = filterState === 'ALL' ? orders : orders.filter((o) => o.state === filterState);
 
@@ -47,6 +67,20 @@ export const CustomerOrdersPage: React.FC = () => {
 
         {loading ? (
           <ConsoleSkeleton variant="list" rows={4} />
+        ) : errorMsg ? (
+          <ErrorView
+            message={errorMsg}
+            action={
+              <button
+                type="button"
+                onClick={loadOrders}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'পুনরায় লোড' : 'Retry'}</span>
+              </button>
+            }
+          />
         ) : filtered.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো অর্ডার পাওয়া যায়নি' : 'No matching orders found'} />
         ) : (

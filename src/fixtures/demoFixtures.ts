@@ -618,4 +618,8 @@ export const INITIAL_CONTENT_SETTINGS: ContentSettingsRecord = {
     'Scope-based delivery, manual payment verification prior to fulfillment, and clear revision boundaries. Demo environment only.',
   universal_policy_summary_bn:
     'নির্ধারিত স্কোপ অনুযায়ী ডেলিভারি, বাস্তবায়নের আগে ম্যানুয়াল পেমেন্ট যাচাই এবং স্পষ্ট রিভিশন সীমা। এটি শুধুমাত্র ডেমো পরিবেশ।',
+  public_contact_enabled: false,
+  public_contact_email: null,
+  public_contact_whatsapp_url: null,
+  public_contact_hours: null,
 };

@@ -144,4 +144,6 @@ test('optional budgetBand and timeline inputs add bilingual fit notes without br
   assert.equal(constrained.recommendQuoteFallback, true);
   assert.equal(constrained.fitNotes_en.length, 2);
   assert.equal(constrained.fitNotes_bn.length, 2);
+  assert.equal(constrained.fitNotes_en.some((note) => note.includes('accelerate 7-day execution')), false);
+  assert.equal(constrained.fitNotes_en.some((note) => note.includes('founder review')), true);
 });

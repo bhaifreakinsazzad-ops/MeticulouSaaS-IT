@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = path.resolve('supabase/migrations');
 const FUNCTIONS_DIR = path.resolve('supabase/functions');
 const SMOKE_SQL_PATH = path.resolve('supabase/tests/rls_and_ledger_smoke.sql');
 
-test('All forward-only SQL migrations 0001 through 0016 exist in monotonic sequence', () => {
+test('All forward-only SQL migrations 0001 through 0017 exist in monotonic sequence', () => {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   assert.deepEqual(files, [
     '0001_core_identity_and_businesses.sql',
@@ -27,7 +27,17 @@ test('All forward-only SQL migrations 0001 through 0016 exist in monotonic seque
     '0014_uni03_strict_qr_and_occ.sql',
     '0015_uni04_trusted_qr_validation.sql',
     '0016_delivery_revision_supersession.sql',
+    '0017_public_contact_settings.sql',
   ]);
+});
+
+test('Migration 0017 adds fail-closed governed public contact metadata and HTTPS WhatsApp validation', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0017_public_contact_settings.sql'), 'utf8');
+  assert.ok(sql.includes('public_contact_enabled boolean NOT NULL DEFAULT false'));
+  assert.ok(sql.includes('CASE WHEN cs.public_contact_enabled THEN cs.public_contact_whatsapp_url ELSE NULL END'));
+  assert.ok(sql.includes('WITH (security_invoker = true)'));
+  assert.ok(sql.includes('msit_is_founder_aal2()'));
+  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.rpc_admin_save_content(jsonb) FROM PUBLIC, anon;'));
 });
 
 test('Migration 0016 supersedes both pending and revision-requested delivery versions', () => {

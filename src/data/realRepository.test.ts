@@ -96,6 +96,16 @@ test('RealRepository fails closed with NOT_CONFIGURED across auth, workspace, co
     realRepository.adminReconcileSubscriptionEntitlement('sub-1', 'APPROVE_EXCEPTION', 'Founder grace'),
     realRepository.adminUploadPaymentReceiverQr('bkash', new File(['dummy'], 'qr.png', { type: 'image/png' })),
     realRepository.adminListCatalogDrafts(),
+    realRepository.adminSaveContent({
+      hero_headline_bn: 'bn',
+      hero_headline_en: 'en',
+      featured_solution_ids: ['K01'],
+      launchsite_preview_enabled: true,
+      universal_policy_version: 'v1',
+      universal_policy_summary_en: 'en',
+      universal_policy_summary_bn: 'bn',
+      public_contact_enabled: false,
+    }),
   ]);
 
   for (const res of checks) {

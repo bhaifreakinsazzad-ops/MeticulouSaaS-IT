@@ -134,11 +134,22 @@ export const QuoteNewPage: React.FC = () => {
   const rawMode = params.get('mode') ?? '';
   const rawComplexity = params.get('complexity') ?? '';
   const rawServiceId = params.get('service') ?? '';
+  const rawSolutionId = params.get('solution') ?? '';
+  const rawRateId = params.get('rate') ?? '';
 
   const finderObjective = VALID_FINDER_OBJECTIVES.has(rawObjective) ? rawObjective : '';
   const finderMode = VALID_FINDER_MODES.has(rawMode) ? rawMode : '';
   const finderComplexity = VALID_FINDER_COMPLEXITY.has(rawComplexity) ? rawComplexity : '';
-  const recommendedService = catalog?.services.find((s) => s.id === rawServiceId && s.publication !== 'ARCHIVED');
+  const recommendedSolution = catalog?.solutions.find((s) => s.id === rawSolutionId) ?? null;
+  const resolvedServiceId =
+    catalog?.services.find((s) => s.id === rawServiceId && s.publication !== 'ARCHIVED')?.id ??
+    catalog?.core_rate_options.find((r) => r.id === rawServiceId)?.parent_id ??
+    (recommendedSolution?.component_rate_ids[0]
+      ? catalog?.core_rate_options.find((r) => r.id === recommendedSolution.component_rate_ids[0])?.parent_id ?? ''
+      : '');
+  const recommendedService = catalog?.services.find(
+    (s) => s.id === resolvedServiceId && s.publication !== 'ARCHIVED',
+  );
   const finderServiceId = recommendedService ? recommendedService.id : '';
 
   const derivedDept: DeptBriefId = recommendedService?.department_id
@@ -183,20 +194,28 @@ export const QuoteNewPage: React.FC = () => {
   const [scopeFocus, setScopeFocus] = useState(() =>
     typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
       ? initialDraft.scopeFocus
-      : finderServiceId
-        ? `${finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
-        : '',
+      : recommendedSolution
+        ? `${recommendedSolution.id}${finderServiceId ? ` · ${finderServiceId}` : ''}`
+        : finderServiceId
+          ? `${rawRateId || finderServiceId}${finderComplexity ? ` (${finderComplexity})` : ''}`
+          : '',
   );
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [content, setContent] = useState<ContentSettingsRecord | null>(null);
   const [consentMap, setConsentMap] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const loadQuotes = async () => {
     setLoading(true);
+    setLoadError(null);
     const [qRes, cRes] = await Promise.all([repo.listQuotes(), repo.getContentSettings()]);
+    if (qRes.error || cRes.error) {
+      const err = qRes.error ?? cRes.error;
+      setLoadError(locale === 'bn' && err?.messageBn ? err.messageBn : err?.message ?? 'Could not load quote history.');
+    }
     if (qRes.data) setQuotes(qRes.data);
     if (cRes.data) setContent(cRes.data);
     setLoading(false);
@@ -205,20 +224,17 @@ export const QuoteNewPage: React.FC = () => {
   useEffect(() => {
     trackConversionEvent('quote_started', {
       locale,
-      flowKey: finderServiceId || departmentId,
+      flowKey: finderServiceId || recommendedSolution?.id || departmentId,
       props: { department_id: departmentId, has_cart: cart.length > 0 },
     });
-  }, [departmentId, finderServiceId, cart.length, locale]);
+  }, [departmentId, finderServiceId, recommendedSolution?.id, cart.length, locale]);
 
   useEffect(() => {
     if (session) {
       loadQuotes();
-      try {
-        sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
-      } catch {
-        // ignore
-      }
     } else {
+      setQuotes([]);
+      setLoadError(null);
       setLoading(false);
     }
   }, [session?.user_id]);
@@ -283,6 +299,8 @@ export const QuoteNewPage: React.FC = () => {
       finderMode ? `Mode:${finderMode}` : '',
       finderComplexity ? `Complexity:${finderComplexity}` : '',
       finderServiceId ? `Service:${finderServiceId}` : '',
+      rawRateId ? `Rate:${rawRateId}` : '',
+      recommendedSolution ? `Solution:${recommendedSolution.id}` : '',
     ]
       .filter(Boolean)
       .join(' | ');
@@ -302,6 +320,11 @@ export const QuoteNewPage: React.FC = () => {
     toast.success(locale === 'bn' ? 'কোটেশন অনুরোধ জমা হয়েছে।' : 'Quote request submitted.');
     clearCart();
     setBriefNotes('');
+    try {
+      sessionStorage.removeItem(GUEST_QUOTE_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
     await loadQuotes();
   };
 
@@ -353,8 +376,8 @@ export const QuoteNewPage: React.FC = () => {
         <h1 className="font-display text-3xl font-semibold text-[var(--text-primary)]">{t.cart.submitQuote}</h1>
         <p className="text-sm text-[var(--text-secondary)]">
           {locale === 'bn'
-            ? '৭টি বিভাগের ডাইনামিক টেমপ্লেট ব্যবহার করে কোটেশন অনুরোধ পাঠান এবং ফাউন্ডারের ৭-দিনের অফার গ্রহণ করুন।'
-            : 'Complete a department-tailored brief for draft or starting-from services, then accept offered BDT quotes (valid 7 days) into awaiting-payment orders.'}
+            ? '৭টি বিভাগের ডাইনামিক টেমপ্লেট ব্যবহার করে কোটেশন অনুরোধ পাঠান এবং ফাউন্ডার নির্ধারিত মেয়াদের অফার গ্রহণ করুন।'
+            : 'Complete a department-tailored brief for draft or starting-from services, then accept offered BDT quotes within founder-specified validity into awaiting-payment orders.'}
         </p>
       </div>
 
@@ -362,7 +385,7 @@ export const QuoteNewPage: React.FC = () => {
       <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]" aria-label="Quote lifecycle">
         {[
           { num: '01', en: 'Brief Submitted', bn: 'ব্রিফ জমা' },
-          { num: '02', en: 'Founder Offer (7d)', bn: 'ফাউন্ডার অফার (৭ দিন)' },
+          { num: '02', en: 'Founder Offer', bn: 'ফাউন্ডার অফার' },
           { num: '03', en: 'Policy Consent', bn: 'নীতিমালা সম্মতি' },
           { num: '04', en: 'Order Created', bn: 'অর্ডার তৈরি' },
           { num: '05', en: 'Manual Verification', bn: 'পেমেন্ট যাচাই' },
@@ -397,20 +420,34 @@ export const QuoteNewPage: React.FC = () => {
         </div>
       )}
 
-      {recommendedService && (
+      {(recommendedService || recommendedSolution) && (
         <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-semibold text-[var(--accent-gold)] mr-2">
               {locale === 'bn' ? 'ডিসকভারি প্রসঙ্গ:' : 'Discovery Context:'}
             </span>
-            <span className="text-[var(--text-primary)] font-medium">
-              {recommendedService.id} · {locale === 'bn' ? recommendedService.name_bn : recommendedService.name_en}
-            </span>
+            {recommendedSolution && (
+              <span className="text-[var(--text-primary)] font-medium mr-2">
+                {recommendedSolution.id} · {locale === 'bn' ? recommendedSolution.name_bn : recommendedSolution.name_en}
+              </span>
+            )}
+            {recommendedService && (
+              <span className="text-[var(--text-primary)] font-medium">
+                {recommendedService.id} · {locale === 'bn' ? recommendedService.name_bn : recommendedService.name_en}
+              </span>
+            )}
+            {rawRateId && <span className="text-[var(--text-muted)] ml-2">[{rawRateId}]</span>}
             {finderMode && <span className="text-[var(--text-muted)] ml-2">({finderMode})</span>}
           </div>
-          <AppLink to={`/services/${recommendedService.slug}`} className="text-[var(--accent-primary)] hover:underline">
-            {locale === 'bn' ? 'সেবা কনফিগার দেখুন →' : 'Configure Service →'}
-          </AppLink>
+          {recommendedService ? (
+            <AppLink to={`/services/${recommendedService.slug}`} className="text-[var(--accent-primary)] hover:underline">
+              {locale === 'bn' ? 'সেবা কনফিগার দেখুন →' : 'Configure Service →'}
+            </AppLink>
+          ) : (
+            <AppLink to="/solutions" className="text-[var(--accent-primary)] hover:underline">
+              {locale === 'bn' ? 'সমাধান তালিকা দেখুন →' : 'View Solutions →'}
+            </AppLink>
+          )}
         </div>
       )}
 
@@ -528,7 +565,7 @@ export const QuoteNewPage: React.FC = () => {
                 ? 'কোটেশন জমা দিতে লগইন করুন'
                 : 'Sign in to Submit Quote'}
           </button>
-          {!session && (briefNotes.trim().length > 0 || scopeFocus.trim().length > 0) && (
+          {(briefNotes.trim().length > 0 || scopeFocus.trim().length > 0) && (
             <button
               type="button"
               onClick={handleClearDraft}
@@ -545,6 +582,20 @@ export const QuoteNewPage: React.FC = () => {
       ) : (
         session && (
           <section className="space-y-4">
+            {loadError && (
+              <ErrorView
+                message={loadError}
+                action={
+                  <button
+                    type="button"
+                    onClick={loadQuotes}
+                    className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    {locale === 'bn' ? 'পুনরায় চেষ্টা করুন' : 'Retry'}
+                  </button>
+                }
+              />
+            )}
             <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
               {locale === 'bn' ? 'আপনার কোটেশনসমূহ' : 'Your Quotes'} ({quotes.length})
             </h2>

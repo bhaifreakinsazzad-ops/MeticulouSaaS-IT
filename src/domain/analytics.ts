@@ -55,10 +55,20 @@ export const NORTH_STAR_METRIC = {
 export const CORE_KPIS = [
   { id: 'discovery_to_config_rate', label: 'Discovery-to-Configuration Rate', numerator: 'configuration_started', denominator: 'discovery_started' },
   { id: 'quote_submission_rate', label: 'Quote Brief Completion Rate', numerator: 'quote_submitted', denominator: 'quote_started' },
-  { id: 'quote_to_order_conversion', label: 'Offered Quote Acceptance Rate', numerator: 'quotation_accepted', denominator: 'quote_submitted' },
+  {
+    id: 'quote_to_order_conversion',
+    label: 'Offered Quote Acceptance Rate (Client proxy uses quote_submitted; server quote_offered is canonical denominator)',
+    numerator: 'quotation_accepted',
+    denominator: 'quote_submitted',
+  },
   { id: 'payment_verification_rate', label: 'Verified Manual Payment Rate', numerator: 'payment_verified', denominator: 'proof_submitted' },
   { id: 'onboarding_readiness_rate', label: 'Workspace Onboarding Readiness Rate', numerator: 'onboarding_ready', denominator: 'order_created' },
-  { id: 'delivery_acceptance_rate', label: 'First-Cycle Delivery Acceptance Rate', numerator: 'delivery_accepted', denominator: 'onboarding_ready' },
+  {
+    id: 'delivery_acceptance_rate',
+    label: 'First-Cycle Delivery Acceptance Rate (tracks accepted deliveries against client order cycles; never fabricated)',
+    numerator: 'delivery_accepted',
+    denominator: 'order_created',
+  },
 ] as const;
 
 export interface AnalyticsRecordedEvent {
@@ -71,36 +81,48 @@ export interface AnalyticsRecordedEvent {
   props: Record<string, string | number | boolean>;
 }
 
-const FORBIDDEN_PROP_KEYS = new Set([
-  'email',
-  'phone',
-  'mobile',
-  'wallet',
-  'brief',
-  'brief_notes',
-  'brief_summary',
-  'notes',
-  'password',
-  'secret',
-  'token',
-  'trx_id',
-  'reference',
-  'reference_raw',
-  'reference_normalized',
-  'proof_url',
-  'file_name',
-  'user_id',
-  'display_name',
-  'business_name',
-  'message',
-  'body',
-  'query',
+export const ALLOWED_PROP_KEYS = new Set([
+  'service_id',
+  'department_id',
+  'availability',
+  'rate_id',
+  'addon_id',
+  'addons_count',
+  'addon_count',
+  'action',
+  'qty',
+  'quote_code',
+  'scope_track',
+  'has_cart',
+  'objective',
+  'engagement_mode',
+  'complexity',
+  'budget_band',
+  'timeline',
+  'matched_services',
+  'services_count',
+  'primary_service_id',
+  'quote_fallback',
+  'method_id',
+  'has_proof_file',
+  'receipt_number',
+  'order_code',
+  'item_count',
+  'items_count',
+  'orders_count',
+  'auth_mode',
+  'email_confirmation_required',
+  'locale',
+  'source',
+  'plan_id',
+  'solution_id',
 ]);
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const BD_PHONE_RE = /(?:\+?88)?01[3-9]\d{8}/;
 const URL_RE = /https?:\/\/|www\./i;
 const SECRET_KEY_RE = /(?:sb_secret_|eyJ[A-Za-z0-9_-]{8,}\.|AIza[0-9A-Za-z_-]{16,}|sk_live_|sk_test_)/;
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 export function sanitizeAnalyticsValue(raw: unknown): string | number | boolean | null {
   if (typeof raw === 'boolean') return raw;
@@ -123,36 +145,51 @@ export function scrubAnalyticsProps(
   const clean: Record<string, string | number | boolean> = {};
   for (const [key, val] of Object.entries(rawProps)) {
     const lowerKey = key.toLowerCase();
-    if (
-      FORBIDDEN_PROP_KEYS.has(lowerKey) ||
-      lowerKey.includes('email') ||
-      lowerKey.includes('phone') ||
-      lowerKey.includes('secret') ||
-      lowerKey.includes('token') ||
-      lowerKey.includes('password') ||
-      lowerKey.includes('brief') ||
-      lowerKey.includes('reference')
-    ) {
+    if (!ALLOWED_PROP_KEYS.has(lowerKey)) {
       continue;
     }
     const sanitized = sanitizeAnalyticsValue(val);
     if (sanitized !== null) {
-      clean[key] = sanitized;
+      clean[lowerKey] = sanitized;
     }
   }
   return clean;
 }
 
+export function normalizeAnalyticsRoute(rawRoute: string): string {
+  const withoutQuery = (rawRoute.split('?')[0] || '/').split('#')[0] || '/';
+  const trimmed = withoutQuery.length > 1 && withoutQuery.endsWith('/') ? withoutQuery.slice(0, -1) : withoutQuery;
+  if (/^\/app\/orders\/[^/]+$/i.test(trimmed)) {
+    return '/app/orders/:id';
+  }
+  if (/^\/checkout\/[^/]+$/i.test(trimmed)) {
+    return '/checkout/:id';
+  }
+  return trimmed.replace(UUID_RE, ':uuid');
+}
+
+export function sanitizeAnalyticsFlowKey(rawFlowKey?: string): string | undefined {
+  if (!rawFlowKey) return undefined;
+  const trimmed = rawFlowKey.trim();
+  if (!trimmed) return undefined;
+  if (EMAIL_RE.test(trimmed) || BD_PHONE_RE.test(trimmed) || URL_RE.test(trimmed) || SECRET_KEY_RE.test(trimmed)) {
+    return undefined;
+  }
+  const normalized = trimmed.replace(UUID_RE, ':uuid');
+  return normalized.length > 80 ? normalized.slice(0, 80) : normalized;
+}
+
 const sessionBuffer: AnalyticsRecordedEvent[] = [];
 const dedupRegistry = new Map<string, number>();
-let memoryConsent: boolean = true;
+let memoryConsent: boolean = false;
 
 export function getAnalyticsConsent(): boolean {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const stored = window.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY);
-      if (stored === 'false') return false;
       if (stored === 'true') return true;
+      if (stored === 'false') return false;
+      return false;
     }
   } catch {
     // ignore storage restriction
@@ -171,6 +208,18 @@ export function setAnalyticsConsent(granted: boolean): void {
   }
 }
 
+export function resetConsentAndClearData(): void {
+  memoryConsent = false;
+  clearRecordedAnalyticsEvents();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(ANALYTICS_CONSENT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function trackConversionEvent(
   event: CanonicalAnalyticsEventName,
   options?: {
@@ -183,11 +232,12 @@ export function trackConversionEvent(
 ): AnalyticsRecordedEvent | null {
   if (!getAnalyticsConsent()) return null;
 
-  const route =
+  const rawRoute =
     options?.route ??
     (typeof window !== 'undefined' && window.location ? window.location.pathname : '/');
+  const route = normalizeAnalyticsRoute(rawRoute);
   const locale = options?.locale ?? 'en';
-  const flowKey = options?.flowKey;
+  const flowKey = sanitizeAnalyticsFlowKey(options?.flowKey);
   const dedupWindowMs = options?.dedupWindowMs ?? 3000;
 
   if (flowKey) {
@@ -204,7 +254,7 @@ export function trackConversionEvent(
     id: `evt-${Date.now().toString(36)}-${sessionBuffer.length + 1}`,
     event,
     timestamp_utc: new Date().toISOString(),
-    route: route.split('?')[0] || '/',
+    route,
     locale,
     flow_key: flowKey,
     props: scrubAnalyticsProps(options?.props),

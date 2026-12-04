@@ -21,10 +21,11 @@ test('resolveRouteSeo emits index,follow and structured schemas for public route
   assert.ok(svcSeo.jsonLd.some((item) => item['@type'] === 'Service'));
 });
 
-test('resolveRouteSeo enforces noindex,nofollow and suppresses JSON-LD on private routes', () => {
+test('resolveRouteSeo enforces noindex,nofollow and suppresses JSON-LD on private routes and strips dynamic order IDs', () => {
   const privateRoutes = [
     '/app',
     '/app/orders',
+    '/app/orders/ord-999',
     '/admin',
     '/admin/payments',
     '/checkout',
@@ -43,6 +44,24 @@ test('resolveRouteSeo enforces noindex,nofollow and suppresses JSON-LD on privat
     assert.equal(meta.robots, 'noindex, nofollow');
     assert.deepEqual(meta.jsonLd, []);
   }
+
+  assert.equal(resolveRouteSeo('/app/orders/ord-999', PUBLIC_CATALOG, 'en').canonicalUrl, `${CANONICAL_ORIGIN}/app/orders`);
+  assert.equal(resolveRouteSeo('/checkout/ord-1', PUBLIC_CATALOG, 'en').canonicalUrl, `${CANONICAL_ORIGIN}/checkout`);
+});
+
+test('resolveRouteSeo returns 404 noindex on unknown/malformed routes without throwing', () => {
+  const badSlug = resolveRouteSeo('/services/does-not-exist-service', PUBLIC_CATALOG, 'en');
+  assert.equal(badSlug.robots, 'noindex, nofollow');
+  assert.match(badSlug.title, /404/);
+  assert.deepEqual(badSlug.jsonLd, []);
+
+  const malformed = resolveRouteSeo('/services/%E0%A4%A', PUBLIC_CATALOG, 'en');
+  assert.equal(malformed.robots, 'noindex, nofollow');
+  assert.match(malformed.title, /404/);
+
+  const unknownTop = resolveRouteSeo('/unknown-page', PUBLIC_CATALOG, 'bn');
+  assert.equal(unknownTop.robots, 'noindex, nofollow');
+  assert.match(unknownTop.title, /404/);
 });
 
 test('public/robots.txt and public/sitemap.xml stay aligned with canonical catalog and private route protections', () => {

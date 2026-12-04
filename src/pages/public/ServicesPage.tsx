@@ -11,18 +11,47 @@ export const ServicesPage: React.FC = () => {
   const { search, navigate } = useRouter();
   const params = new URLSearchParams(search);
   const activeDept = params.get('dept') ?? 'ALL';
+  const rawStatus = params.get('status');
+  const availabilityFilter: 'ALL' | 'PRE_RELEASE' | 'PILOT_GATE' =
+    rawStatus === 'PRE_RELEASE' || rawStatus === 'PILOT_GATE' ? rawStatus : 'ALL';
+  const rawMode = params.get('mode');
+  const modeFilter: 'ALL' | 'FIXED_UNIT' | 'QUOTE_FROM' | 'MANAGED_LINKED' =
+    rawMode === 'FIXED_UNIT' || rawMode === 'QUOTE_FROM' || rawMode === 'MANAGED_LINKED' ? rawMode : 'ALL';
+  const rawSort = params.get('sort');
+  const sortOrder: 'CANONICAL' | 'NAME' | 'RATES_DESC' =
+    rawSort === 'NAME' || rawSort === 'RATES_DESC' ? rawSort : 'CANONICAL';
   const [filterText, setFilterText] = useState(params.get('q') ?? '');
-  const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'PRE_RELEASE' | 'PILOT_GATE'>('ALL');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
+  const serviceRatesByParent = useMemo(() => {
+    const map = new Map<string, typeof catalog extends null ? never : NonNullable<typeof catalog>['core_rate_options']>();
+    if (!catalog) return map;
+    for (const rate of catalog.core_rate_options) {
+      const list = map.get(rate.parent_id) ?? [];
+      list.push(rate);
+      map.set(rate.parent_id, list);
+    }
+    return map;
+  }, [catalog]);
+
   const filteredServices = useMemo(() => {
     if (!catalog) return [];
     const q = filterText.trim().toLowerCase();
-    return catalog.services.filter((svc) => {
+    const matched = catalog.services.filter((svc) => {
       if (activeDept !== 'ALL' && svc.department_id !== activeDept) return false;
       if (availabilityFilter !== 'ALL' && svc.availability !== availabilityFilter) return false;
+      if (modeFilter !== 'ALL') {
+        const rates = serviceRatesByParent.get(svc.id) ?? [];
+        const hasMatch =
+          modeFilter === 'FIXED_UNIT'
+            ? rates.some((r) => r.mode === 'fixed' || r.mode === 'unit' || r.mode === 'hourly')
+            : modeFilter === 'QUOTE_FROM'
+              ? rates.some((r) => r.mode === 'from' || r.mode === 'quote')
+              : rates.some((r) => r.mode === 'linked' || r.mode === 'pass_through');
+        if (!hasMatch) return false;
+      }
       if (!q) return true;
       return (
         svc.id.toLowerCase().includes(q) ||
@@ -32,7 +61,19 @@ export const ServicesPage: React.FC = () => {
         svc.summary_bn.toLowerCase().includes(q)
       );
     });
-  }, [catalog, activeDept, availabilityFilter, filterText]);
+
+    if (sortOrder === 'NAME') {
+      return [...matched].sort((a, b) =>
+        (locale === 'bn' ? a.name_bn : a.name_en).localeCompare(locale === 'bn' ? b.name_bn : b.name_en),
+      );
+    }
+    if (sortOrder === 'RATES_DESC') {
+      return [...matched].sort(
+        (a, b) => (serviceRatesByParent.get(b.id)?.length ?? 0) - (serviceRatesByParent.get(a.id)?.length ?? 0),
+      );
+    }
+    return matched;
+  }, [catalog, activeDept, availabilityFilter, modeFilter, sortOrder, filterText, locale, serviceRatesByParent]);
 
   const comparedServices = useMemo(() => {
     if (!catalog) return [];
@@ -59,12 +100,31 @@ export const ServicesPage: React.FC = () => {
 
   if (!catalog) return <LoadingView />;
 
-  const selectDept = (deptId: string) => {
+  const updateFilters = (patch: {
+    dept?: string;
+    status?: 'ALL' | 'PRE_RELEASE' | 'PILOT_GATE';
+    mode?: 'ALL' | 'FIXED_UNIT' | 'QUOTE_FROM' | 'MANAGED_LINKED';
+    sort?: 'CANONICAL' | 'NAME' | 'RATES_DESC';
+    q?: string;
+  }) => {
     const nextParams = new URLSearchParams();
-    if (deptId !== 'ALL') nextParams.set('dept', deptId);
-    if (filterText.trim()) nextParams.set('q', filterText.trim());
+    const nextDept = patch.dept ?? activeDept;
+    const nextStatus = patch.status ?? availabilityFilter;
+    const nextMode = patch.mode ?? modeFilter;
+    const nextSort = patch.sort ?? sortOrder;
+    const nextQ = patch.q !== undefined ? patch.q : filterText;
+
+    if (nextDept !== 'ALL') nextParams.set('dept', nextDept);
+    if (nextStatus !== 'ALL') nextParams.set('status', nextStatus);
+    if (nextMode !== 'ALL') nextParams.set('mode', nextMode);
+    if (nextSort !== 'CANONICAL') nextParams.set('sort', nextSort);
+    if (nextQ.trim()) nextParams.set('q', nextQ.trim());
     const qs = nextParams.toString();
     navigate(qs ? `/services?${qs}` : '/services');
+  };
+
+  const selectDept = (deptId: string) => {
+    updateFilters({ dept: deptId });
   };
 
   return (
@@ -124,7 +184,7 @@ export const ServicesPage: React.FC = () => {
               <button
                 key={status}
                 type="button"
-                onClick={() => setAvailabilityFilter(status)}
+                onClick={() => updateFilters({ status })}
                 className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                   availabilityFilter === status
                     ? 'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-gold)]'
@@ -140,6 +200,37 @@ export const ServicesPage: React.FC = () => {
             ))}
           </div>
 
+          <select
+            aria-label={locale === 'bn' ? 'মূল্য মডেল ফিল্টার' : 'Pricing model filter'}
+            value={modeFilter}
+            onChange={(e) =>
+              updateFilters({
+                mode: e.target.value as 'ALL' | 'FIXED_UNIT' | 'QUOTE_FROM' | 'MANAGED_LINKED',
+              })
+            }
+            className="hidden sm:block rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2 text-xs text-[var(--text-primary)]"
+          >
+            <option value="ALL">{locale === 'bn' ? 'সব মূল্য ধরন' : 'All Pricing Models'}</option>
+            <option value="FIXED_UNIT">{locale === 'bn' ? 'নির্ধারিত / ইউনিট' : 'Fixed / Per-Unit'}</option>
+            <option value="QUOTE_FROM">{locale === 'bn' ? 'কোটেশন / প্রারম্ভিক' : 'Starting-From / Quote'}</option>
+            <option value="MANAGED_LINKED">{locale === 'bn' ? 'পাস-থ্রু / লিংকড' : 'Linked / Pass-Through'}</option>
+          </select>
+
+          <select
+            aria-label={locale === 'bn' ? 'সাজানোর ক্রম' : 'Sort services'}
+            value={sortOrder}
+            onChange={(e) =>
+              updateFilters({
+                sort: e.target.value as 'CANONICAL' | 'NAME' | 'RATES_DESC',
+              })
+            }
+            className="hidden sm:block rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2 text-xs text-[var(--text-primary)]"
+          >
+            <option value="CANONICAL">{locale === 'bn' ? 'ক্রম: ক্যানোনিকাল কোড' : 'Sort: Canonical Code'}</option>
+            <option value="NAME">{locale === 'bn' ? 'ক্রম: নাম (A–Z)' : 'Sort: Name (A–Z)'}</option>
+            <option value="RATES_DESC">{locale === 'bn' ? 'ক্রম: সর্বাধিক রেট' : 'Sort: Most Rate Tiers'}</option>
+          </select>
+
           <button
             type="button"
             onClick={() => setMobileFilterOpen((v) => !v)}
@@ -147,9 +238,37 @@ export const ServicesPage: React.FC = () => {
             className="sm:hidden inline-flex items-center gap-1.5 min-h-[44px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0"
           >
             {mobileFilterOpen ? <X className="w-4 h-4" /> : <Filter className="w-4 h-4 text-[var(--accent-gold)]" />}
-            <span>{locale === 'bn' ? 'বিভাগ ফিল্টার' : 'Departments'}</span>
+            <span>{locale === 'bn' ? 'ফিল্টার ও বিভাগ' : 'Filters'}</span>
           </button>
         </div>
+
+        {mobileFilterOpen && (
+          <div className="sm:hidden grid grid-cols-1 gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 text-xs">
+            <select
+              aria-label={locale === 'bn' ? 'অবস্থা ফিল্টার' : 'Status filter'}
+              value={availabilityFilter}
+              onChange={(e) => updateFilters({ status: e.target.value as 'ALL' | 'PRE_RELEASE' | 'PILOT_GATE' })}
+              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
+            >
+              <option value="ALL">{locale === 'bn' ? 'সব অবস্থা' : 'All Statuses'}</option>
+              <option value="PRE_RELEASE">PRE_RELEASE</option>
+              <option value="PILOT_GATE">PILOT_GATE</option>
+            </select>
+            <select
+              aria-label={locale === 'bn' ? 'মূল্য মডেল ফিল্টার' : 'Pricing model filter'}
+              value={modeFilter}
+              onChange={(e) =>
+                updateFilters({ mode: e.target.value as 'ALL' | 'FIXED_UNIT' | 'QUOTE_FROM' | 'MANAGED_LINKED' })
+              }
+              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
+            >
+              <option value="ALL">{locale === 'bn' ? 'সব মূল্য ধরন' : 'All Pricing Models'}</option>
+              <option value="FIXED_UNIT">{locale === 'bn' ? 'নির্ধারিত / ইউনিট' : 'Fixed / Per-Unit'}</option>
+              <option value="QUOTE_FROM">{locale === 'bn' ? 'কোটেশন / প্রারম্ভিক' : 'Starting-From / Quote'}</option>
+              <option value="MANAGED_LINKED">{locale === 'bn' ? 'পাস-থ্রু / লিংকড' : 'Linked / Pass-Through'}</option>
+            </select>
+          </div>
+        )}
 
         {/* Desktop clean hairline tabs + Mobile collapsible filter sheet */}
         <div
@@ -335,7 +454,6 @@ export const ServicesPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setFilterText('');
-                setAvailabilityFilter('ALL');
                 navigate('/services');
               }}
               className="rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)]"

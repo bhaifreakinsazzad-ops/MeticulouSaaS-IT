@@ -4,19 +4,25 @@ import {
   ANALYTICS_EXTERNAL_PROVIDERS_ENABLED,
   CANONICAL_CONVERSION_EVENTS,
   clearRecordedAnalyticsEvents,
+  getAnalyticsConsent,
   getRecordedAnalyticsEvents,
+  normalizeAnalyticsRoute,
+  resetConsentAndClearData,
   scrubAnalyticsProps,
   setAnalyticsConsent,
   trackConversionEvent,
 } from './analytics';
 
-test('analytics defines all 19 canonical conversion events with external providers disabled', () => {
+test('analytics defines all 19 canonical conversion events with external providers disabled and opt-in default false', () => {
+  resetConsentAndClearData();
   assert.equal(ANALYTICS_EXTERNAL_PROVIDERS_ENABLED, false);
   assert.equal(CANONICAL_CONVERSION_EVENTS.length, 19);
   assert.equal(new Set(CANONICAL_CONVERSION_EVENTS).size, 19);
+  assert.equal(getAnalyticsConsent(), false);
+  assert.equal(trackConversionEvent('service_viewed', { flowKey: 'W03' }), null);
 });
 
-test('scrubAnalyticsProps strips PII keys, emails, BD phones, URLs, and long text', () => {
+test('scrubAnalyticsProps enforces strict allowlist and redacts PII, BD phones, URLs, and long text in allowlisted keys', () => {
   const clean = scrubAnalyticsProps({
     service_id: 'W03',
     addon_count: 2,
@@ -29,6 +35,9 @@ test('scrubAnalyticsProps strips PII keys, emails, BD phones, URLs, and long tex
     custom_email_val: 'person@domain.com',
     long_val: 'x'.repeat(120),
     safe_str: 'founder@test.com',
+    action: 'founder@test.com',
+    quote_code: 'x'.repeat(120),
+    source: 'Contact 01711223344 or https://private.example.com',
   });
 
   assert.equal(clean.service_id, 'W03');
@@ -39,13 +48,16 @@ test('scrubAnalyticsProps strips PII keys, emails, BD phones, URLs, and long tex
   assert.equal('brief_notes' in clean, false);
   assert.equal('token' in clean, false);
   assert.equal('custom_email_val' in clean, false);
-  assert.equal(clean.safe_str, '[REDACTED_PII]');
-  assert.equal(clean.long_val, '[REDACTED_LONG_TEXT]');
-  assert.equal(clean.notes_field, '[REDACTED_PII]');
+  assert.equal('safe_str' in clean, false);
+  assert.equal('long_val' in clean, false);
+  assert.equal('notes_field' in clean, false);
+  assert.equal(clean.action, '[REDACTED_PII]');
+  assert.equal(clean.quote_code, '[REDACTED_LONG_TEXT]');
+  assert.equal(clean.source, '[REDACTED_PII]');
 });
 
-test('trackConversionEvent enforces flow deduplication and respects analytics consent', () => {
-  clearRecordedAnalyticsEvents();
+test('trackConversionEvent normalizes dynamic route IDs, enforces flow deduplication, and clears data on consent reset', () => {
+  resetConsentAndClearData();
   setAnalyticsConsent(true);
 
   const first = trackConversionEvent('service_viewed', {
@@ -67,11 +79,19 @@ test('trackConversionEvent enforces flow deduplication and respects analytics co
   assert.equal(duplicate, null);
   assert.equal(getRecordedAnalyticsEvents().length, 1);
 
-  setAnalyticsConsent(false);
+  const dynamicOrderEvt = trackConversionEvent('delivery_accepted', {
+    route: '/app/orders/ord-secret-123?tab=files',
+    flowKey: '550e8400-e29b-41d4-a716-446655440000',
+    props: { order_code: 'MSIT-1001' },
+  });
+  assert.equal(dynamicOrderEvt?.route, '/app/orders/:id');
+  assert.equal(dynamicOrderEvt?.flow_key, ':uuid');
+  assert.equal(normalizeAnalyticsRoute('/checkout/ord-999'), '/checkout/:id');
+
+  resetConsentAndClearData();
+  assert.equal(getAnalyticsConsent(), false);
+  assert.equal(getRecordedAnalyticsEvents().length, 0);
   const suppressed = trackConversionEvent('quote_started', { flowKey: 'q1' });
   assert.equal(suppressed, null);
-  assert.equal(getRecordedAnalyticsEvents().length, 1);
-
-  setAnalyticsConsent(true);
   clearRecordedAnalyticsEvents();
 });

@@ -20,14 +20,31 @@ test('concierge grounds service matching in canonical catalog codes and routes',
   assert.ok(d01.citations.some((c) => c.code === 'D01'));
 });
 
-test('concierge explains Zero Double-Billing and PRE_RELEASE pricing without fabricating BDT prices', () => {
+test('concierge separates K01 bundle queries from Zero Double-Billing policy queries and resolves quote parent service', () => {
+  const k01 = answerConciergeQuery('K01', PUBLIC_CATALOG, 'en');
+  assert.equal(k01.refusalReason, undefined);
+  assert.ok(k01.citations.some((c) => c.code === 'K01' && c.kind === 'SOLUTION' && c.route === '/solutions'));
+  const quoteCitation = k01.citations.find((c) => c.code === 'QUOTE');
+  assert.ok(quoteCitation);
+  assert.match(quoteCitation.route, /^\/quotes\/new\?service=/);
+  assert.match(quoteCitation.route, /solution=K01/);
+  assert.match(k01.answer_en, /Zero Double-Billing/i);
+
   const zdb = answerConciergeQuery('How does Zero Double-Billing work?', PUBLIC_CATALOG, 'en');
   assert.equal(zdb.refusalReason, undefined);
   assert.match(zdb.answer_en, /Zero Double-Billing/i);
+  assert.ok(zdb.citations.some((c) => c.code === 'W03'));
   assert.ok(zdb.citations.some((c) => c.code === 'K01'));
+});
+
+test('concierge ranks natural-language queries and avoids promising fixed quote validity or fabricated BDT prices', () => {
+  const natural = answerConciergeQuery('I need an investor pitch deck for my startup', PUBLIC_CATALOG, 'en');
+  assert.equal(natural.refusalReason, undefined);
+  assert.equal(natural.citations[0]?.code, 'D02');
 
   const price = answerConciergeQuery('How much does it cost in BDT?', PUBLIC_CATALOG, 'en');
   assert.match(price.answer_en, /PRE_RELEASE|PILOT_GATE|price_minor = null/i);
+  assert.equal(/valid 7 days/i.test(price.answer_en), false);
   assert.equal(/\b(?:5,000|10,000|25,000)\s*BDT/i.test(price.answer_en), false);
 });
 

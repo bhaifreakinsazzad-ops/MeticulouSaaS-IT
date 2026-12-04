@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, CheckCircle2, Download, MessageSquareWarning } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
@@ -45,11 +45,19 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   const [confirmApproveDeliveryId, setConfirmApproveDeliveryId] = useState<string | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
-  const loadOrder = async () => {
+  const seqRef = useRef(0);
+
+  const loadOrder = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
     setErrorMsg(null);
     const res = await repo.getOrder(orderId);
+    if (seqRef.current !== seq) return;
     if (res.error || !res.data) {
+      setOrder(null);
+      setPayments([]);
+      setReceipts([]);
       setErrorMsg(res.error?.message ?? 'Order could not be loaded.');
       setLoading(false);
       return;
@@ -58,11 +66,16 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
     setPayments(res.data.payments);
     setReceipts(res.data.receipts);
     setLoading(false);
-  };
+  }, [repo, orderId, session]);
 
   useEffect(() => {
+    setOrder(null);
+    setPayments([]);
+    setReceipts([]);
+    setErrorMsg(null);
     if (session) loadOrder();
-  }, [orderId, session]);
+    else setLoading(false);
+  }, [orderId, session?.user_id, loadOrder]);
 
   const handleDownload = async (deliveryId: string) => {
     if (!order) return;

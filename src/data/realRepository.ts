@@ -1,5 +1,10 @@
 import { calculateAuthoritativePricing, type CatalogLookup } from '../domain/pricing';
-import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
+import {
+  sanitizeRedirectPath,
+  validatePrivateUploadFile,
+  validatePublicContactSettings,
+  validateQrImageMagicBytes,
+} from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -420,11 +425,17 @@ export class RealRepository implements IRepository {
     return ok(sess.data);
   }
 
-  async register(email: string, password: string, displayName: string) {
+  async register(email: string, password: string, displayName: string, redirectToPath?: string) {
     if (!isOnline()) return fail<{ session: UserSession | null; emailConfirmationRequired: boolean }>('OFFLINE', 'Cannot register while offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ session: UserSession | null; emailConfirmationRequired: boolean }>();
-    const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined;
+    const safeReturnPath = redirectToPath ? sanitizeRedirectPath(redirectToPath, 'CUSTOMER') : '';
+    const redirectTo =
+      typeof window !== 'undefined'
+        ? safeReturnPath && safeReturnPath !== '/app'
+          ? `${window.location.origin}/auth/callback?redirect=${encodeURIComponent(safeReturnPath)}`
+          : `${window.location.origin}/auth/callback`
+        : undefined;
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
@@ -445,7 +456,10 @@ export class RealRepository implements IRepository {
     if (!isOnline()) return fail<{ sent: boolean }>('OFFLINE', 'Offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ sent: boolean }>();
-    const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined;
+    const redirectTo =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/auth/callback?redirect=${encodeURIComponent('/reset?type=recovery')}&type=recovery`
+        : undefined;
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
     if (error) return mapSupabaseError<{ sent: boolean }>(error, 'Password reset failed.');
     return ok({ sent: true });
@@ -462,7 +476,25 @@ export class RealRepository implements IRepository {
   async exchangeAuthCallback(url: string) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<UserSession | null>();
-    const parsed = new URL(url);
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return fail<UserSession | null>('VALIDATION', 'Malformed authentication callback URL.', 'অবৈধ অথেনটিকেশন কলব্যাক লিংক।');
+    }
+    const hashParams = new URLSearchParams(parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash);
+    const errDesc =
+      parsed.searchParams.get('error_description') ||
+      parsed.searchParams.get('error') ||
+      hashParams.get('error_description') ||
+      hashParams.get('error');
+    if (errDesc) {
+      return fail<UserSession | null>(
+        'UNAUTHENTICATED',
+        `Verification link error: ${errDesc}. Please request a new confirmation or reset link.`,
+        'যাচাইকরণ লিংকের মেয়াদ উত্তীর্ণ বা অকার্যকর হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।',
+      );
+    }
     const code = parsed.searchParams.get('code');
     if (code) {
       const { error } = await client.auth.exchangeCodeForSession(code);
@@ -1187,7 +1219,18 @@ export class RealRepository implements IRepository {
   async adminSaveContent(settings: ContentSettingsRecord) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<ContentSettingsRecord>();
-    const { data, error } = await client.rpc('rpc_admin_save_content', { p_settings: settings });
+    const check = validatePublicContactSettings(settings);
+    if (check.ok === false) {
+      return fail<ContentSettingsRecord>('VALIDATION', check.error, check.errorBn);
+    }
+    const sanitizedSettings: ContentSettingsRecord = {
+      ...settings,
+      public_contact_enabled: check.enabled,
+      public_contact_email: check.email,
+      public_contact_whatsapp_url: check.whatsappUrl,
+      public_contact_hours: check.hours,
+    };
+    const { data, error } = await client.rpc('rpc_admin_save_content', { p_settings: sanitizedSettings });
     if (error || !data) return mapSupabaseError<ContentSettingsRecord>(error, 'Failed to save content settings.');
     return ok(data as ContentSettingsRecord);
   }
