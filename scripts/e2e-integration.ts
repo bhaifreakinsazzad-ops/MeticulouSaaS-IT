@@ -445,6 +445,8 @@ async function runModeC(): Promise<void> {
     });
     assert.ok(aal1Err && aal1Err.message.includes('FORBIDDEN'), 'Founder AAL1 must be blocked from verifying payment');
 
+    const { error: contactAal1Err } = await founder.client.rpc('rpc_admin_get_content');
+    assert.ok(contactAal1Err, 'Founder AAL1 must not read unpublished contact settings');
     const { data: enrollData, error: enrollErr } = await founder.client.auth.mfa.enroll({
       factorType: 'totp',
       friendlyName: `ModeC-TOTP-${runId}`,
@@ -466,6 +468,67 @@ async function runModeC(): Promise<void> {
     });
     assert.equal(verErr, null, `Founder AAL2 verify payment failed: ${verErr?.message}`);
     assert.ok((verData as { receipt?: { receipt_number?: string } }).receipt?.receipt_number, 'Receipt must be issued');
+
+    // Real PostgREST authorization checks on the disposable stack (not merely static SQL).
+    const { data: contactBefore, error: contactBeforeErr } = await founder.client.rpc('rpc_admin_get_content');
+    assert.equal(contactBeforeErr, null);
+    assert.ok(contactBefore);
+    const contactMarker = 'med04-contact@example.invalid';
+    const guestClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+    try {
+      const { error: saveDraftError } = await founder.client.rpc('rpc_admin_save_content', { p_settings: { public_contact_enabled: false, public_contact_email: contactMarker } });
+      assert.equal(saveDraftError, null);
+      for (const viewer of [guestClient, custA.client, custB.client]) {
+        const { data: privateRows, error: denied } = await viewer.from('content_settings').select('public_contact_email');
+        assert.ok(denied || !privateRows?.length, 'Unpublished administrative content accessible');
+        const { data: publicRows, error: publicError } = await viewer.from('content_settings_public_view').select('public_contact_email,public_contact_enabled').single();
+        assert.equal(publicError, null);
+        assert.equal(publicRows?.public_contact_email, null);
+        assert.equal(publicRows?.public_contact_enabled, false);
+        const { error: privateRpcError } = await viewer.rpc('rpc_admin_get_content');
+        assert.ok(privateRpcError, 'Unprivileged viewer invoked founder content RPC');
+      }
+      const { data: draftRead, error: draftReadError } = await founder.client.rpc('rpc_admin_get_content');
+      assert.equal(draftReadError, null);
+      assert.equal(draftRead?.public_contact_email, contactMarker);
+      const { error: publishError } = await founder.client.rpc('rpc_admin_save_content', { p_settings: { public_contact_enabled: true } });
+      assert.equal(publishError, null);
+      const { data: published, error: publishedError } = await guestClient.from('content_settings_public_view').select('public_contact_email').single();
+      assert.equal(publishedError, null);
+      assert.equal(published?.public_contact_email, contactMarker);
+      const { error: disableError } = await founder.client.rpc('rpc_admin_save_content', { p_settings: { public_contact_enabled: false } });
+      assert.equal(disableError, null);
+      const { data: hidden, error: hiddenError } = await guestClient.from('published_content_settings').select('public_contact_email').single();
+      assert.equal(hiddenError, null);
+      assert.equal(hidden?.public_contact_email, null);
+    } finally {
+      const { error: restoreError } = await founder.client.rpc('rpc_admin_save_content', { p_settings: {
+        public_contact_enabled: contactBefore.public_contact_enabled,
+        public_contact_email: contactBefore.public_contact_email,
+        public_contact_whatsapp_url: contactBefore.public_contact_whatsapp_url,
+        public_contact_hours: contactBefore.public_contact_hours,
+      } });
+      assert.equal(restoreError, null, 'Failed to restore disposable content settings');
+    }
+    const { data: ownedRequirements, error: reqReadError } = await custA.client.from('engagement_requirements').select('id,status').eq('order_id', orderId);
+    assert.equal(reqReadError, null);
+    assert.ok(ownedRequirements?.length, 'Order must have persisted requirements');
+    const reqId = ownedRequirements![0].id;
+    const { data: foreignRequirements, error: foreignReadError } = await custB.client.from('engagement_requirements').select('id').eq('order_id', orderId);
+    assert.equal(foreignReadError, null);
+    assert.equal(foreignRequirements?.length, 0);
+    const { error: forbiddenSubmission } = await custB.client.rpc('rpc_submit_engagement_requirement', { p_requirement_id: reqId, p_submission_note: 'Synthetic unauthorized submission' });
+    assert.ok(forbiddenSubmission, 'Different customer must not submit another customer requirement');
+    const { data: submittedRequirement, error: reqSubmitError } = await custA.client.rpc('rpc_submit_engagement_requirement', { p_requirement_id: reqId, p_submission_note: 'Synthetic project input for founder review' });
+    assert.equal(reqSubmitError, null);
+    assert.ok(['REVIEW_PENDING','SUBMITTED'].includes(submittedRequirement?.status));
+    const { error: forbiddenReview } = await custA.client.rpc('rpc_admin_review_engagement_requirement', { p_requirement_id: reqId, p_decision: 'APPROVED' });
+    assert.ok(forbiddenReview, 'Customer must not approve own requirement');
+    const { error: approvedRequirementError } = await founder.client.rpc('rpc_admin_review_engagement_requirement', { p_requirement_id: reqId, p_decision: 'APPROVED', p_review_note: 'Synthetic verified input' });
+    assert.equal(approvedRequirementError, null);
+    const { data: approvedRequirement, error: approvedReadError } = await custA.client.from('engagement_requirements').select('status').eq('id', reqId).single();
+    assert.equal(approvedReadError, null);
+    assert.equal(approvedRequirement?.status, 'APPROVED');
 
     // 3. Delivery v1 -> Customer revision request -> Delivery v2 (v1 superseded) -> Customer approve -> COMPLETED
     const deliv1Key = `deliveries/${orderId}/${runId}-v1.png`;
@@ -721,7 +784,13 @@ async function runModeC(): Promise<void> {
       }
       throw new Error(`${err instanceof Error ? err.message : String(err)}\nDiagnostics: ${JSON.stringify(diag)}`);
     }
-    assert.ok(finderQuotePath.href && finderQuotePath.href.startsWith('/quotes/new?objective='), `Unexpected finder quote href: ${finderQuotePath.href}`);
+    assert.ok(finderQuotePath.href, 'Missing finder quote href');
+    const finderQuoteUrl = new URL(finderQuotePath.href, BASE_URL);
+    assert.equal(finderQuoteUrl.pathname, '/quotes/new');
+    assert.equal(finderQuoteUrl.origin, new URL(BASE_URL).origin);
+    assert.equal(finderQuoteUrl.searchParams.get('objective'), 'LAUNCH_PRESENCE');
+    assert.equal(finderQuoteUrl.searchParams.get('mode'), 'EITHER');
+    assert.equal(finderQuoteUrl.searchParams.get('complexity'), 'STANDARD');
     evalJson(`
       const link = document.querySelector('[data-testid="solution-finder-quote-cta"]');
       link.click();
@@ -919,13 +988,14 @@ async function runModeC(): Promise<void> {
 
     const { data: persistedUiQuotes, error: uiQtErr } = await adminClient
       .from('quotes')
-      .select('id, quote_code, owner_id, state, brief_notes')
+      .select('id, quote_code, owner_id, state, brief_notes, commercial_context')
       .eq('owner_id', custA.userId)
       .ilike('brief_notes', `%${uniqueUiBrief}%`);
     assert.equal(uiQtErr, null);
     assert.equal((persistedUiQuotes ?? []).length, 1, 'Expected exactly 1 new persisted quote from UI');
     assert.equal(persistedUiQuotes![0].state, 'REQUESTED');
     assert.ok(persistedUiQuotes![0].brief_notes.includes('Objective:'), 'Persisted brief must retain Finder objective');
+    assert.equal(persistedUiQuotes![0].commercial_context?.objective, 'LAUNCH_PRESENCE', 'Persisted structured quote context must retain Finder objective');
 
     // Verify PWA Cache Storage asynchronously without caching private Supabase API/Storage responses
     evalJson(`

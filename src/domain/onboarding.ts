@@ -717,7 +717,7 @@ export function deriveWorkspaceOnboarding(
 
   // Per-engagement readiness summaries (strictly per-order/quote/subscription — never poisoned by another order)
   const engagements: EngagementReadinessItem[] = [];
-  for (const ord of activeOrders.slice(0, 6)) {
+  for (const ord of activeOrders) {
     const ordScope = classifySingleScope(
       ord.lines.map((l) => l.rate_id),
       [ord.brief_summary, ...ord.lines.map((l) => l.name_en)],
@@ -783,6 +783,11 @@ export function deriveWorkspaceOnboarding(
     } else if (ord.state === 'COMPLETED') {
       nextEn = 'Delivered & accepted';
       nextBn = 'সম্পন্ন ও অনুমোদিত';
+    } else if (ordNeedsMaterials && persisted !== undefined) {
+      nextEn = pendingRequirements.some(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED') && pendingRequirements.every(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED')
+        ? 'Awaiting requirements review' : 'Complete this project’s requirements';
+      nextBn = nextEn === 'Awaiting requirements review' ? 'তথ্য পর্যালোচনার অপেক্ষায়' : 'এই প্রজেক্টের প্রয়োজনীয় তথ্য পূরণ করুন';
+      targetRoute = `/app/orders/${ord.id}`;
     } else if (ordNeedsMaterials) {
       nextEn = ordReqEval.hasRejectedOrBlocked ? 'Revise rejected onboarding input' : ordReqEval.ctaEn;
       nextBn = ordReqEval.hasRejectedOrBlocked ? 'সংশোধিত তথ্য জমা দিন' : ordReqEval.ctaBn;
@@ -895,6 +900,8 @@ export function deriveWorkspaceOnboarding(
   }
 
   // Compute Single Next Required Action CTA
+  const pendingInputOrder = activeOrders.find(ord => ord.state !== 'COMPLETED' && ord.requirements !== undefined &&
+    (ord.requirements.length === 0 || ord.requirements.some(req => req.required && !['APPROVED','COMPLETED','NOT_REQUIRED'].includes(req.status))));
   let nextAction: OnboardingNextAction;
   if (awaitingPaymentOrder) {
     const isPartial = awaitingPaymentOrder.verified_paid_minor > 0;
@@ -988,6 +995,19 @@ export function deriveWorkspaceOnboarding(
       cta_label_bn: 'প্রোফাইল পূরণ করুন',
       target_route: '/app/business',
       urgency: 'ACTION_REQUIRED',
+    };
+  } else if (pendingInputOrder) {
+    const waiting = pendingInputOrder.requirements!.length > 0 && pendingInputOrder.requirements!.filter(req => req.required && !['APPROVED','COMPLETED','NOT_REQUIRED'].includes(req.status)).every(req => req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED');
+    nextAction = {
+      id: 'upload_assets',
+      title_en: waiting ? 'Awaiting project input review' : 'Complete this project’s requirements',
+      title_bn: waiting ? 'প্রজেক্টের তথ্য পর্যালোচনার অপেক্ষায়' : 'এই প্রজেক্টের প্রয়োজনীয় তথ্য পূরণ করুন',
+      description_en: 'Review the persisted requirements and review decisions for this specific engagement.',
+      description_bn: 'এই প্রজেক্টের প্রয়োজনীয় তথ্য ও পর্যালোচনার অবস্থা দেখুন।',
+      cta_label_en: 'Open Project Requirements',
+      cta_label_bn: 'প্রজেক্টের প্রয়োজনীয় তথ্য দেখুন',
+      target_route: `/app/orders/${pendingInputOrder.id}`,
+      urgency: waiting ? 'WAITING' : 'ACTION_REQUIRED',
     };
   } else if (materialsStatus === 'ACTION_REQUIRED') {
     nextAction = {
@@ -1094,7 +1114,8 @@ export function deriveWorkspaceOnboarding(
       !hasCriticalLoadFailure &&
       profileDone &&
       !hasBlockingWork &&
-      Boolean(activeExecutionOrder || completedOrder),
+      Boolean(activeExecutionOrder || completedOrder) &&
+      (activeOrders.every(ord => ord.state === 'COMPLETED' || engagements.some(e => e.id === ord.id && e.kind === 'ORDER' && e.ready_for_execution))),
   };
 }
 
