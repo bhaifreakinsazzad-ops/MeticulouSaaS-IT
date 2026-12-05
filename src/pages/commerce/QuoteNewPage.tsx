@@ -608,7 +608,7 @@ export const QuoteNewPage: React.FC = () => {
       )}
 
       {hasExplicitSelection && (
-        <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+        <div data-testid="quote-commercial-context" data-objective={finderObjective || undefined} data-service={recommendedService?.id} data-rate={recommendedRate?.id} className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-[var(--accent-gold)] mr-1">
               {locale === 'bn' ? 'যাচাইকৃত প্রসঙ্গ:' : 'Verified Context:'}
