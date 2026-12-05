@@ -494,3 +494,29 @@ test('provisionRequirementsForOrder aligns deterministic categories with 0019 SQ
   assert.deepEqual(generic.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'SCOPE_REQUIREMENTS_BRIEF', 'OPTIONAL_SUPPORTING_FILES']);
 });
 
+
+
+test('real orders fail closed when project requirements are absent, unpaid or awaiting profile review', () => {
+  const base = makeOrder('CONFIRMED', {
+    id: 'ord-req', is_demo: false,
+    lines: [makeLine('W03-LAUNCHSITE', 'LaunchSite Storefront')],
+  });
+  const assess = (order: OrderRecord) => deriveWorkspaceOnboarding({
+    session: BASE_SESSION, profile: COMPLETE_PROFILE,
+    productsCount: 30, assetsCount: 25, orders: [order],
+    quotes: [], subscriptions: [], supportThreads: [],
+  });
+  for (const requirements of [undefined, []]) {
+    const missing = assess({ ...base, requirements });
+    assert.equal(missing.engagements[0]?.ready_for_execution, false);
+    assert.equal(missing.readyForExecution, false);
+  }
+  const approved = makePersistedReq({ status: 'APPROVED' });
+  assert.equal(assess({ ...base, requirements: [approved] }).readyForExecution, true);
+  assert.equal(assess({ ...base, balance_due_minor: 100, requirements: [approved] }).readyForExecution, false);
+  const profileReview = makePersistedReq({
+    id: 'req-profile', requirement_key: 'BUSINESS_PROFILE',
+    category: 'PROFILE', status: 'REVIEW_PENDING',
+  });
+  assert.equal(assess({ ...base, requirements: [approved, profileReview] }).readyForExecution, false);
+});
