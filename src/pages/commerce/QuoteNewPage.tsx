@@ -11,7 +11,7 @@ import {
   type ScopeTrack,
 } from '../../domain/commercialContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
-import { canSubmitQuoteRequest } from '../../domain/validation';
+import { canSubmitQuoteRequest, hasQuoteDraftEdits } from '../../domain/validation';
 import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -220,9 +220,21 @@ const QuoteDesk: React.FC = () => {
     initialDraft && (!session || initialDraft.ownerId === session.user_id) &&
       initialDraft.contextSignature === contextSignature,
   );
-  const hasDraftPayload = Boolean(
-    initialDraft && (initialDraft.briefNotes.trim().length > 0 || initialDraft.scopeFocus.trim().length > 0),
-  );
+  // A generated canonical focus is navigation context, not a customer's draft.
+  // Compare saved editable fields with their original validated defaults, not
+  // with the newly selected service. Preserve real edits, including scope-only.
+  const originalDraftContext = initialDraft?.contextUrl
+    ? parseTrustedQuoteContext(initialDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates)
+    : initialDraft?.contextSignature === contextSignature ? trustedCtx : null;
+  const hasDraftPayload = Boolean(initialDraft && (
+    originalDraftContext
+      ? hasQuoteDraftEdits(initialDraft, {
+          scopeFocus: originalDraftContext.canonicalScopeFocus,
+          departmentId: originalDraftContext.departmentId,
+          scopeTrack: originalDraftContext.scopeTrack,
+        })
+      : true // unknown legacy context: never silently discard possible customer input
+  ));
   const [conflictingDraft, setConflictingDraft] = useState<GuestQuoteDraft | null>(() =>
     initialDraft && hasDraftPayload && !draftMatchesContext ? initialDraft : null,
   );
@@ -234,20 +246,20 @@ const QuoteDesk: React.FC = () => {
   );
 
   const [departmentId, setDepartmentId] = useState<DeptBriefId>(() =>
-    draftMatchesContext && initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
+    draftMatchesContext && hasDraftPayload && initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
       ? initialDraft.departmentId
       : derivedDept,
   );
   const [briefNotes, setBriefNotes] = useState(() =>
-    draftMatchesContext && typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
+    draftMatchesContext && hasDraftPayload && typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
   );
   const [scopeTrack, setScopeTrack] = useState<ScopeTrack>(() =>
-    draftMatchesContext && initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
+    draftMatchesContext && hasDraftPayload && initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
       ? initialDraft.scopeTrack
       : initialTrack,
   );
   const [scopeFocus, setScopeFocus] = useState(() =>
-    draftMatchesContext && typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
+    draftMatchesContext && hasDraftPayload && typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
       ? initialDraft.scopeFocus
       : canonicalScopeFocus,
   );
@@ -295,19 +307,14 @@ const QuoteDesk: React.FC = () => {
     return () => { loadSeqRef.current += 1; };
   }, [session?.user_id, sessionLoading]);
 
-  // Synchronize fresh route context when no user-typed brief is active
-  useEffect(() => {
-    if (!conflictingDraft && !restoredFromDraft && briefNotes.trim().length === 0) {
-      setDepartmentId(derivedDept);
-      setScopeTrack(initialTrack);
-      setScopeFocus(canonicalScopeFocus);
-    }
-  }, [derivedDept, initialTrack, canonicalScopeFocus, conflictingDraft, restoredFromDraft, briefNotes]);
-
   useEffect(() => {
     if (sessionLoading) return;
-    const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim().length > 0;
-    if (!hasContent || conflictingDraft || !catalog) return;
+    const hasContent = hasQuoteDraftEdits(
+      { briefNotes, scopeFocus, departmentId, scopeTrack },
+      { scopeFocus: canonicalScopeFocus, departmentId: derivedDept, scopeTrack: initialTrack },
+    );
+    if (conflictingDraft || !catalog) return;
+    if (!hasContent) { clearStoredDraft(); return; }
     try {
       sessionStorage.setItem(
         GUEST_QUOTE_DRAFT_KEY,
@@ -342,6 +349,10 @@ const QuoteDesk: React.FC = () => {
     scopeFocus,
     departmentId,
     conflictingDraft,
+    canonicalScopeFocus,
+    derivedDept,
+    initialTrack,
+    catalog,
   ]);
 
   const canSubmit = canSubmitQuoteRequest({
@@ -555,8 +566,8 @@ const QuoteDesk: React.FC = () => {
             <div className="space-y-1">
               <p className="font-semibold">
                 {locale === 'bn'
-                  ? 'পূর্ববর্তী ভিন্ন সেবার একটি সংরক্ষিত খসড়া পাওয়া গেছে'
-                  : 'Saved draft from a different service inquiry found'}
+                  ? 'একটি সংরক্ষিত খসড়া পাওয়া গেছে'
+                  : 'A saved draft needs your confirmation'}
               </p>
               <p className="text-[var(--text-secondary)]">
                 {locale === 'bn'

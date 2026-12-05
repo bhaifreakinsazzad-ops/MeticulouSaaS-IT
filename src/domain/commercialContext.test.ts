@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PUBLIC_CATALOG } from '../data/catalog.public';
+import { hasQuoteDraftEdits } from './validation';
 import {
   buildContextSignature,
   buildOrderCommercialContext,
@@ -181,4 +182,22 @@ test('ROUTE-08: toStructuredCommercialContext and buildOrderCommercialContext se
   assert.equal(checkoutCtx.rate_id, 'W03-LAUNCHSITE');
   assert.deepEqual(checkoutCtx.addon_ids, [compatibleAddon.id]);
   assert.equal(checkoutCtx.source_route, '/checkout');
+});
+
+
+test('quote draft persistence ignores generated route defaults but preserves user-entered changes', () => {
+  const ctx = parseTrustedQuoteContext('?service=W03&rate=W03-LAUNCHSITE&objective=LAUNCH_PRESENCE&complexity=STANDARD', PUBLIC_CATALOG);
+  const defaults = {
+    scopeFocus: ctx.canonicalScopeFocus,
+    departmentId: ctx.departmentId,
+    scopeTrack: ctx.scopeTrack,
+  };
+  assert.ok(defaults.scopeFocus.length > 0);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '' }, defaults), false);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '   ' }, defaults), false);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: 'Customer requirements' }, defaults), true);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '', scopeFocus: 'Custom storefront' }, defaults), true);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '', scopeFocus: '' }, defaults), true);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '', departmentId: 'B' }, defaults), true);
+  assert.equal(hasQuoteDraftEdits({ ...defaults, briefNotes: '', scopeTrack: 'CREATIVE' }, defaults), true);
 });

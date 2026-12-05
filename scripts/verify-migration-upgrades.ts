@@ -312,6 +312,16 @@ SET public_contact_enabled = false,
 WHERE id = 1;`);
   }
 
+  // Reproduce the observed hosted drift on the 0019 historical baseline.
+  // This executes exclusively inside the disposable migration-upgrade harness.
+  if (baselineVersion === 19) {
+    extraSql.push(`
+DROP POLICY IF EXISTS content_settings_public_read ON public.content_settings;
+CREATE POLICY content_settings_public_read ON public.content_settings FOR SELECT TO anon, authenticated USING (true);
+GRANT SELECT ON public.content_settings TO anon, authenticated;
+`);
+  }
+
   return extraSql.length > 0 ? `${baseUserAndOrderSql}\n${extraSql.join('\n')}\n` : baseUserAndOrderSql;
 }
 
@@ -337,6 +347,18 @@ export function buildPostUpgradeAssertionSql(
     END IF;
   END IF;`
       : '';
+
+  const resealCheck = expectedVersionTags.includes('0020') ? `
+  IF has_table_privilege('anon', 'public.content_settings', 'SELECT')
+    OR has_any_column_privilege('anon', 'public.content_settings', 'SELECT') THEN
+    RAISE EXCEPTION 'Raw content_settings grant drift survived migration 0020';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+    AND tablename = 'content_settings' AND cmd IN ('SELECT', 'ALL')
+    AND policyname <> 'content_settings_founder_only_read') THEN
+    RAISE EXCEPTION 'Raw content_settings policy drift survived migration 0020';
+  END IF;
+  ` : '';
 
   const contactCheck =
     baselineVersion >= 17
@@ -433,7 +455,8 @@ BEGIN
   END IF;
 
   ${contactCheck}
-END $$;
+  ${resealCheck}
+END $;
 `;
 }
 
