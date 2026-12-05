@@ -85,7 +85,7 @@ export function resolveRouteSeo(
           name: 'Why do canonical catalog items show Pending approval instead of prices?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'All 145 canonical rows remain PRE_RELEASE or PILOT_GATE until explicit founder commercial approval. Request a scoped quote for a bounded BDT offer.',
+            text: 'Only explicitly approved prices and available services are published. Where pricing or scope requires confirmation, request a scoped quotation.',
           },
         },
         {
@@ -195,7 +195,7 @@ export function resolveRouteSeo(
           ? 'ম্যানেজড কেয়ার প্ল্যান (৯ পরিবার / ১০ স্তর) — MeticulouSaaS IT'
           : 'Managed Retainer Plans (9 Families / 10 Tiers) — MeticulouSaaS IT',
       description:
-        'Compare 9 managed care plan families across 10 tiers with fixed 30-day manual renewals and zero silent auto-charges.',
+        'Compare managed service plans, scope and applicable billing terms. Renewal and payment conditions follow the approved engagement.',
       canonicalUrl,
       robots: 'index, follow',
       ogType: 'website',
