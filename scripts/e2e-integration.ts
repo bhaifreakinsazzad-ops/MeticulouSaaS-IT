@@ -800,6 +800,16 @@ async function runModeC(): Promise<void> {
       const p = evalJson<{ path: string }>('return { path: window.location.pathname };').path;
       return p === '/quotes/new' ? p : null;
     }, 8000, 'Navigation to /quotes/new from Solution Finder CTA click');
+    // Visiting a quote route without entering customer content must not create
+    // a guest draft from the generated service focus.
+    await waitFor(() => evalJson<boolean>(`
+      return Boolean(document.querySelector('[data-testid="quote-commercial-context"]') &&
+        document.querySelector('#quote-brief'));
+    `) ? true : null, 10000, 'Guest quote desk initialized');
+    assert.equal(evalJson<boolean>(`
+      const raw = sessionStorage.getItem('msit_guest_quote_draft_v2');
+      return Boolean(raw);
+    `), false, 'Passive quote discovery must not persist a phantom customer draft');
 
     // Complete a real guest discovery -> cart -> authentication-continuity -> checkout -> proof submission.
     pw('goto', `${BASE_URL}/services/${serviceSlug}`);
@@ -969,6 +979,9 @@ async function runModeC(): Promise<void> {
       ta.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     `);
+    assert.equal(evalJson<boolean>(`
+      return Boolean(document.querySelector('[data-testid="quote-draft-conflict"]'));
+    `), false, 'Passive guest discovery must not require draft adoption after login');
     const submitBtnCheck = await waitFor(() => {
       return evalJson<{ ready: boolean }>(`
         const btn = document.querySelector('[data-testid="quote-submit-btn"]');
