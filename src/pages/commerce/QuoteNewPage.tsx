@@ -179,6 +179,16 @@ function readGuestQuoteDraft(currentUserId: string | null): GuestQuoteDraft | nu
 }
 
 export const QuoteNewPage: React.FC = () => {
+  const { session, sessionLoading, catalog, catalogError, locale } = useApp();
+  const { search } = useRouter();
+  if (sessionLoading || (!catalog && !catalogError)) {
+    return <LoadingView label={locale === 'bn' ? 'কোটেশন প্রস্তুত হচ্ছে...' : 'Preparing quote desk...'} />;
+  }
+  if (!catalog && catalogError) return <ErrorView message={catalogError} />;
+  return <QuoteDesk key={JSON.stringify([session?.user_id ?? null, search])} />;
+};
+
+const QuoteDesk: React.FC = () => {
   const { cart, catalog, demoRates, session, sessionLoading, repo, locale, t, clearCart, isOnline, isDemoMode, toast } = useApp();
   const { navigate, search } = useRouter();
 
@@ -250,7 +260,6 @@ export const QuoteNewPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const loadSeqRef = useRef(0);
-  const prevOwnerRef = useRef<string | null | undefined>(undefined);
 
   const loadQuotes = async () => {
     const seq = ++loadSeqRef.current;
@@ -277,35 +286,13 @@ export const QuoteNewPage: React.FC = () => {
 
   useEffect(() => {
     if (sessionLoading) return;
-    const currentOwnerId = session?.user_id ?? null;
-    const prevOwnerId = prevOwnerRef.current;
-    if (prevOwnerId !== currentOwnerId) {
-      if (prevOwnerId !== undefined) {
-        setBriefNotes('');
-        setDepartmentId(derivedDept);
-        setScopeTrack(initialTrack);
-        setScopeFocus(canonicalScopeFocus);
-        setRestoredFromDraft(false);
-        setConflictingDraft(null);
-        setConsentMap({});
-        setErrorMsg(null);
-      }
-      prevOwnerRef.current = currentOwnerId;
-    }
-
-    const stored = readGuestQuoteDraft(currentOwnerId);
-    if (!stored && conflictingDraft?.ownerId && conflictingDraft.ownerId !== currentOwnerId) {
-      setConflictingDraft(null);
-    }
-
     if (session) {
-      loadQuotes();
+      void loadQuotes();
     } else {
-      loadSeqRef.current += 1;
       setQuotes([]);
-      setLoadError(null);
       setLoading(false);
     }
+    return () => { loadSeqRef.current += 1; };
   }, [session?.user_id, sessionLoading]);
 
   // Synchronize fresh route context when no user-typed brief is active
@@ -366,6 +353,10 @@ export const QuoteNewPage: React.FC = () => {
 
   const handleRestoreConflictingDraft = () => {
     if (!conflictingDraft) return;
+    if (conflictingDraft.ownerId && conflictingDraft.ownerId !== session?.user_id) {
+      setErrorMsg(locale === 'bn' ? 'এই খসড়াটি বর্তমান অ্যাকাউন্টের নয়।' : 'This draft does not belong to the current account.');
+      return;
+    }
     if (conflictingDraft.contextSignature !== contextSignature && conflictingDraft.contextUrl) {
       const restored = parseTrustedQuoteContext(conflictingDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates);
       if (restored.contextSignature !== conflictingDraft.contextSignature) {
@@ -406,6 +397,7 @@ export const QuoteNewPage: React.FC = () => {
   const handleSubmitQuote = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (conflictingDraft || sessionLoading) return;
     if (!session) {
       navigate(`/login?redirect=${encodeURIComponent(`/quotes/new${search}`)}`);
       return;
