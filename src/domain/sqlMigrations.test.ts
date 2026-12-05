@@ -465,3 +465,22 @@ test('CI workflow runs version-aware migration upgrade and contact access-contro
   assert.ok(ci.includes('npm run test:contact'));
   assert.equal(/\b0019\b/.test(ci), false, 'CI workflow must not hardcode migration 0019 as an upper boundary');
 });
+
+
+test('disposable smoke coverage requires executable assertions, not comment-only coverage markers', () => {
+  const sql = fs.readFileSync(SMOKE_SQL_PATH, 'utf8');
+  const executable = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*--.*$/gm, '');
+  for (const token of [
+    'public.rpc_create_order(', 'public.rpc_submit_payment(', 'public.rpc_admin_verify_payment(',
+    'public.rpc_admin_activate_subscription(', 'public.rpc_request_subscription_renewal(',
+    'public.rpc_admin_refund_payment(', 'public.rpc_admin_reconcile_subscription_entitlement(',
+    'public.rpc_admin_get_content(', 'public.rpc_request_quote(', 'public.rpc_accept_quote(',
+    'public.rpc_submit_engagement_requirement(', 'public.rpc_admin_review_engagement_requirement(',
+  ]) {
+    assert.ok(executable.includes(token), `Missing executable smoke operation: ${token}`);
+  }
+  assert.ok(executable.includes("SET LOCAL ROLE anon"));
+  assert.ok(executable.includes("SET LOCAL ROLE authenticated"));
+  assert.ok(executable.includes("RAISE EXCEPTION"));
+  assert.ok(executable.trim().endsWith('ROLLBACK;'), 'Synthetic smoke mutations must be rolled back');
+});

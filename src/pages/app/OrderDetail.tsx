@@ -19,7 +19,6 @@ import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { ErrorView, StatusLabel } from '../../components/ui/StateViews';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { WorkspaceLayout } from './WorkspaceLayout';
-import { OrderRequirements } from './OrderRequirements';
 
 const MILESTONE_ORDER: Array<{ key: OrderState; num: string; en: string; bn: string }> = [
   { key: 'AWAITING_PAYMENT', num: '01', en: 'Submitted', bn: 'অর্ডার জমা' },
@@ -53,8 +52,9 @@ const REQ_STATUS_META: Record<
 };
 
 export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
-  const { repo, session, locale, t, toast } = useApp();
+  const { repo, session, locale, t, toast, isOnline } = useApp();
   const [loading, setLoading] = useState(true);
+  const [inputChoicesFailed, setInputChoicesFailed] = useState(false);
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [payments, setPayments] = useState<PaymentSubmissionRecord[]>([]);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
@@ -104,6 +104,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
     setReceipts(res.data.receipts);
     setAssets(assetsRes.data ?? []);
     setProducts(productsRes.data ?? []);
+    setInputChoicesFailed(Boolean(assetsRes.error || productsRes.error || !assetsRes.data || !productsRes.data));
 
     const nextNotes: Record<string, string> = {};
     const nextAssetIds: Record<string, string> = {};
@@ -136,7 +137,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   }, [orderId, session?.user_id, loadOrder]);
 
   const handleSubmitRequirement = async (req: EngagementRequirementRecord) => {
-    if (!order) return;
+    if (!order || !session || order.owner_id !== session.user_id || !isOnline || inputChoicesFailed || submittingReqId) return;
     setErrorMsg(null);
     setSubmittingReqId(req.id);
     const note = (reqNotes[req.id] ?? '').trim();
@@ -427,6 +428,10 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               </div>
             </div>
 
+            {inputChoicesFailed && <p role="alert" className="text-sm text-[var(--text-secondary)]">
+              {locale === 'bn' ? 'প্রজেক্টের অ্যাসেট বা পণ্য লোড করা যায়নি। পুনরায় চেষ্টা করুন।' : 'Could not load reusable assets or products. Retry before submitting.'}{' '}
+              <button type="button" className="underline" onClick={() => void loadOrder()}>{locale === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</button>
+            </p>}
             {(order.requirements ?? []).length === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">
                 {locale === 'bn'
@@ -437,7 +442,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
               <div className="space-y-3">
                 {(order.requirements ?? []).map((req) => {
                   const statusMeta = REQ_STATUS_META[req.status] ?? REQ_STATUS_META.REQUIRED;
-                  const canEdit = order.state !== 'CANCELLED' && order.state !== 'COMPLETED';
+                  const canEdit = order.state !== 'CANCELLED' && order.state !== 'COMPLETED' && req.status !== 'COMPLETED' && req.status !== 'NOT_REQUIRED';
                   const showAssetPicker =
                     req.category === 'BRAND_LOGO' || req.category === 'COPY_DECK' || req.category === 'CUSTOM';
                   const showProductPicker = req.category === 'PRODUCT_SKU';
@@ -501,6 +506,8 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2.5">
                           <input
                             type="text"
+                            aria-label={locale === 'bn' ? req.title_bn : req.title_en}
+                            maxLength={2000}
                             data-testid={`req-note-${req.requirement_key}`}
                             value={reqNotes[req.id] ?? ''}
                             onChange={(e) => setReqNotes({ ...reqNotes, [req.id]: e.target.value })}
@@ -580,7 +587,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                             <button
                               type="button"
                               data-testid={`req-submit-${req.requirement_key}`}
-                              disabled={submittingReqId === req.id}
+                              disabled={Boolean(submittingReqId) || !isOnline || inputChoicesFailed}
                               onClick={() => handleSubmitRequirement(req)}
                               className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
                             >

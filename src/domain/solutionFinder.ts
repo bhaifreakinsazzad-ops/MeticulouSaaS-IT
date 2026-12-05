@@ -160,24 +160,28 @@ export function recommendCanonicalSolutions(
   const serviceIds = new Set(services.map((s) => s.id));
 
   const visibleIds = new Set(visibleServices.map((s) => s.id));
-  const archivedServiceIds = new Set(
-    catalog.services.filter((s) => s.publication === 'ARCHIVED').map((s) => s.id),
-  );
   const rateParentById = new Map(catalog.core_rate_options.map((r) => [r.id, r.parent_id]));
+  const addonById = new Map(catalog.addons.map((a) => [a.id, a]));
+  const planIds = new Set(catalog.managed_plan_tiers.map((p) => p.id));
   const solutions =
     input.engagementMode === 'MANAGED'
       ? []
       : catalog.solutions
           .filter((sol) => {
-            const referencesArchived = sol.component_rate_ids.some((rid) => {
-              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
-              return archivedServiceIds.has(parentId);
+            const componentParents = new Set(sol.component_rate_ids.flatMap((id) => {
+              const parent = rateParentById.get(id);
+              return parent ? [parent] : [];
+            }));
+            // Every component must exist. Service components must be discoverable;
+            // add-ons must match an included service; recurring tiers are explicit.
+            const valid = sol.component_rate_ids.length > 0 && sol.component_rate_ids.every((id) => {
+              const parent = rateParentById.get(id);
+              if (parent) return visibleIds.has(parent);
+              const addon = addonById.get(id);
+              if (addon) return addon.compatible_parent_ids.some((p) => componentParents.has(p) && visibleIds.has(p));
+              return planIds.has(id);
             });
-            if (referencesArchived) return false;
-            return sol.component_rate_ids.some((rid) => {
-              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
-              return visibleIds.has(parentId) && services.some((svc) => svc.id === parentId);
-            });
+            return valid && [...componentParents].some((id) => serviceIds.has(id));
           })
           .slice(0, 2);
 
@@ -205,10 +209,10 @@ export function recommendCanonicalSolutions(
 
   if (input.budgetBand === 'LEAN') {
     fitNotes_en.push(
-      'Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons (all canonical prices remain pending founder confirmation).',
+      'Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons (where public pricing is unavailable, the amount remains pending founder confirmation).',
     );
     fitNotes_bn.push(
-      'খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয় (সকল চূড়ান্ত দর ফাউন্ডার অনুমোদনের পর নির্ধারিত হয়)।',
+      'খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয় (প্রকাশিত মূল্য না থাকলে চূড়ান্ত দর ফাউন্ডার অনুমোদনের পর নির্ধারিত হয়)।',
     );
   } else if (input.budgetBand === 'GROWTH') {
     fitNotes_en.push(
@@ -226,8 +230,8 @@ export function recommendCanonicalSolutions(
     fitNotes_en.push('Upload brand logo, copy, and product inputs early in Workspace to support fast-track kickoff readiness (final timeline confirmed on founder review).');
     fitNotes_bn.push('দ্রুত কিকঅফ প্রস্তুতির জন্য ওয়ার্কস্পেসে লোগো, কপি ও পণ্যের তথ্য আগে থেকেই আপলোড করুন (চূড়ান্ত সময়সীমা ফাউন্ডার পর্যালোচনায় নির্ধারিত হবে)।');
   } else if (input.timeline === 'STANDARD_30D') {
-    fitNotes_en.push('Structured for milestone delivery and bounded client review within a target 30-day sprint window.');
-    fitNotes_bn.push('৩০ দিনের লক্ষ্যমাত্রায় ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
+    fitNotes_en.push('A 30-day preference can guide milestone planning; actual feasibility and delivery timing require founder review.');
+    fitNotes_bn.push('৩০ দিনের পছন্দকে পরিকল্পনায় বিবেচনা করা যেতে পারে; প্রকৃত সময়সীমা ফাউন্ডার পর্যালোচনায় নিশ্চিত হবে।');
   } else if (input.timeline === 'FLEXIBLE') {
     fitNotes_en.push('Flexible phased rollout allows sequencing core foundation delivery before secondary add-ons.');
     fitNotes_bn.push('নমনীয় ধাপভিত্তিক বাস্তবায়নের মাধ্যমে মূল কাঠামোর পর ধাপে ধাপে অ্যাড-অন যুক্ত করা যায়।');
