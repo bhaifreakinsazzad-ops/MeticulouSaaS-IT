@@ -200,7 +200,7 @@ function evaluateOrderRequirements(
 ): OrderRequirementEval {
   const persisted = Array.isArray(ord.requirements) ? ord.requirements : [];
   if (persisted.length > 0) {
-    const actionable = persisted.filter((r) => r.category !== 'PROFILE');
+    const actionable = persisted;
     const blockingRejected = actionable.filter((r) => r.required && (r.status === 'REJECTED' || r.status === 'BLOCKED'));
     const blockingRequired = actionable.filter((r) => r.required && r.status === 'REQUIRED');
     const waitingItems = actionable.filter((r) => r.required && (r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED'));
@@ -277,6 +277,23 @@ function evaluateOrderRequirements(
     };
   }
 
+  // A real order must have its own persisted checklist. Workspace-wide counts
+  // are guidance only and cannot establish approval of an individual project.
+  // Keep the legacy demo-fixture guidance for old synthetic records.
+  if (!ord.is_demo || ord.requirements !== undefined) {
+    return {
+      hasPersisted: false,
+      needsInput: false,
+      hasRejectedOrBlocked: false,
+      waitingReview: true,
+      satisfied: false,
+      targetRoute: `/app/orders/${ord.id}`,
+      ctaEn: 'Review missing project requirements',
+      ctaBn: 'অনুপস্থিত প্রজেক্টের তথ্য যাচাই করুন',
+      summaryEn: 'This order has no verified requirement checklist. Await agency review.',
+      summaryBn: 'এই অর্ডারের যাচাইকৃত চেকলিস্ট পাওয়া যায়নি। এজেন্সির পর্যালোচনার অপেক্ষায় থাকুন।',
+    };
+  }
   const needsSku = fallbackScope.requiresProductCatalog && productsCount === 0;
   const needsAsset = (fallbackScope.requiresProductCatalog || fallbackScope.requiresBrandAssets) && assetsCount === 0;
   if (needsSku || needsAsset) {
@@ -734,6 +751,7 @@ export function deriveWorkspaceOnboarding(
     const ordReady =
       profileDone &&
       paymentVerified &&
+      ord.balance_due_minor === 0 &&
       !ordNeedsMaterials &&
       !ordWaitingMaterials &&
       !hasCriticalLoadFailure;
@@ -767,7 +785,7 @@ export function deriveWorkspaceOnboarding(
     let nextBn = 'কাজ চলমান';
     let targetRoute = `/app/orders/${ord.id}`;
 
-    if (ord.state === 'AWAITING_PAYMENT') {
+    if (ord.state === 'AWAITING_PAYMENT' || (ord.balance_due_minor > 0 && ord.state === 'CONFIRMED')) {
       nextEn = ord.verified_paid_minor > 0 ? 'Pay remaining balance' : 'Submit manual payment proof';
       nextBn = ord.verified_paid_minor > 0 ? 'বকেয়া পেমেন্ট জমা দিন' : 'পেমেন্ট রেফারেন্স জমা দিন';
       targetRoute = `/checkout/${ord.id}`;
