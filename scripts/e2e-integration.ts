@@ -956,8 +956,8 @@ async function runModeC(): Promise<void> {
     await waitFor(() => {
       const hasBrief = evalJson<{ ok: boolean }>(`
         const ta = document.querySelector('#quote-brief');
-        const txt = document.body.innerText;
-        return { ok: Boolean(ta) && (txt.includes('Discovery Context:') || txt.includes('ডিসকভারি প্রসঙ্গ:')) };
+        const ctx = document.querySelector('[data-testid="quote-commercial-context"]');
+        return { ok: Boolean(ta && ctx && ctx.getAttribute('data-objective') === 'LAUNCH_PRESENCE') };
       `);
       return hasBrief.ok ? true : null;
     }, 10000, 'Authenticated /quotes/new discovery context');
@@ -971,13 +971,13 @@ async function runModeC(): Promise<void> {
     `);
     const submitBtnCheck = await waitFor(() => {
       return evalJson<{ ready: boolean }>(`
-        const btn = document.querySelector('form button[type="submit"]');
+        const btn = document.querySelector('[data-testid="quote-submit-btn"]');
         return btn && !btn.disabled ? { ready: true } : null;
       `);
     }, 5000, 'Enabled quote submit button for empty-cart brief');
     assert.equal(submitBtnCheck.ready, true, 'Submit button must be enabled when brief >= 5 chars');
     evalJson(`
-      const btn = document.querySelector('form button[type="submit"]');
+      const btn = document.querySelector('[data-testid="quote-submit-btn"]');
       btn.click();
       return true;
     `);
