@@ -293,3 +293,15 @@ export function validatePublicContactSettings(input: {
   return { ok: true, enabled, email, whatsappUrl, hours };
 }
 
+
+
+/** Generated route defaults alone are not customer-entered draft content. */
+export function hasQuoteDraftEdits(
+  draft: { briefNotes: string; scopeFocus: string; departmentId: string; scopeTrack: string },
+  defaults: { scopeFocus: string; departmentId: string; scopeTrack: string },
+): boolean {
+  return draft.briefNotes.trim().length > 0 ||
+    draft.scopeFocus.trim() !== defaults.scopeFocus.trim() ||
+    draft.departmentId !== defaults.departmentId ||
+    draft.scopeTrack !== defaults.scopeTrack;
+}
