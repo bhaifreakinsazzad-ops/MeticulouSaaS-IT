@@ -1,4 +1,4 @@
-import type { CatalogSummary, Locale } from './types';
+import type { CatalogSummary, ContentSettingsRecord, Locale } from './types';
 
 export const CANONICAL_ORIGIN = 'https://app-meticulousaas.nonspot.shop';
 
@@ -28,6 +28,7 @@ export function resolveRouteSeo(
   pathname: string,
   catalog: CatalogSummary | null | undefined,
   locale: Locale = 'en',
+  contentSettings?: ContentSettingsRecord | null,
 ): RouteSeoMetadata {
   const clean = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   const canonicalUrl = `${CANONICAL_ORIGIN}${clean === '/' ? '/' : clean}`;
@@ -52,7 +53,9 @@ export function resolveRouteSeo(
     '@type': 'Organization',
     name: 'MeticulouSaaS IT',
     url: CANONICAL_ORIGIN,
-    email: 'meticulousaas@gmail.com',
+    ...(contentSettings?.public_contact_enabled && contentSettings.public_contact_email
+      ? { email: contentSettings.public_contact_email }
+      : {}),
     slogan: 'Every Digital Need. One Intelligent Solution.',
     areaServed: 'BD',
   };

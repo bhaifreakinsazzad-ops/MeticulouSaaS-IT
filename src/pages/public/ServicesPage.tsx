@@ -270,7 +270,13 @@ export const ServicesPage: React.FC = () => {
                   ? locale === 'bn'
                     ? 'সব অবস্থা'
                     : 'All Statuses'
-                  : status}
+                  : status === 'ACTIVE'
+                    ? locale === 'bn'
+                      ? 'সরাসরি অর্ডারযোগ্য'
+                      : 'Ready to Order'
+                    : status === 'PILOT_GATE'
+                      ? t.marketplace.pilotNotice
+                      : t.marketplace.draftNotice}
               </button>
             ))}
           </div>
@@ -306,6 +312,11 @@ export const ServicesPage: React.FC = () => {
           >
             {mobileFilterOpen ? <X className="w-4 h-4" /> : <Filter className="w-4 h-4 text-[var(--accent-gold)]" />}
             <span>{locale === 'bn' ? 'ফিল্টার ও বিভাগ' : 'Filters'}</span>
+            {(activeDept !== 'ALL' || availabilityFilter !== 'ALL' || modeFilter !== 'ALL' || sortOrder !== 'CANONICAL') && (
+              <span className="font-tabular rounded-[4px] bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {[activeDept !== 'ALL', availabilityFilter !== 'ALL', modeFilter !== 'ALL', sortOrder !== 'CANONICAL'].filter(Boolean).length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -318,9 +329,9 @@ export const ServicesPage: React.FC = () => {
               className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-primary)]"
             >
               <option value="ALL">{locale === 'bn' ? 'সব অবস্থা' : 'All Statuses'}</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="PRE_RELEASE">PRE_RELEASE</option>
-              <option value="PILOT_GATE">PILOT_GATE</option>
+              <option value="ACTIVE">{locale === 'bn' ? 'সরাসরি অর্ডারযোগ্য' : 'Ready to Order'}</option>
+              <option value="PRE_RELEASE">{t.marketplace.draftNotice}</option>
+              <option value="PILOT_GATE">{t.marketplace.pilotNotice}</option>
             </select>
             <select
               aria-label={locale === 'bn' ? 'মূল্য মডেল ফিল্টার' : 'Pricing model filter'}
@@ -343,6 +354,26 @@ export const ServicesPage: React.FC = () => {
               <option value="NAME">{locale === 'bn' ? 'ক্রম: নাম (A–Z)' : 'Sort: Name (A–Z)'}</option>
               <option value="RATES_DESC">{locale === 'bn' ? 'ক্রম: সর্বাধিক রেট' : 'Sort: Most Rate Tiers'}</option>
             </select>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterText('');
+                  navigate('/services');
+                  setMobileFilterOpen(false);
+                }}
+                className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                {t.common.reset}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                className="rounded-lg bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-semibold text-white"
+              >
+                {locale === 'bn' ? 'প্রয়োগ করুন' : 'Done'}
+              </button>
+            </div>
           </div>
         )}
 

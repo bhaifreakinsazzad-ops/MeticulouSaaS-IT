@@ -236,20 +236,26 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{t.checkout.pendingDesc}</p>
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 text-xs font-tabular space-y-1.5">
             <p className="text-[var(--text-primary)]">
-              Order: {order.order_code} · Status: {t.orderStates.PAYMENT_REVIEW}
+              {locale === 'bn' ? 'অর্ডার:' : 'Order:'} {order.order_code} · {locale === 'bn' ? 'অবস্থা:' : 'Status:'}{' '}
+              {t.orderStates.PAYMENT_REVIEW}
             </p>
             <p className="text-[var(--text-secondary)]">
-              Reference: {submittedRecord.reference_normalized} · Amount:{' '}
+              {locale === 'bn' ? 'রেফারেন্স:' : 'Reference:'} {submittedRecord.reference_normalized} ·{' '}
+              {locale === 'bn' ? 'পরিমাণ:' : 'Amount:'}{' '}
               {formatBDTMinor(submittedRecord.submitted_amount_minor, locale)}
             </p>
             {submittedRecord.duplicate_warning && (
               <p className="font-medium" style={{ color: 'var(--semantic-amber)' }}>
-                Notice: Duplicate reference flagged for founder review.
+                {locale === 'bn'
+                  ? 'নোট: সম্ভাব্য ডুপ্লিকেট রেফারেন্স ফাউন্ডার পর্যালোচনার জন্য চিহ্নিত হয়েছে।'
+                  : 'Notice: Duplicate reference flagged for founder review.'}
               </p>
             )}
             {submittedRecord.amount_mismatch_warning && (
               <p className="font-medium" style={{ color: 'var(--semantic-amber)' }}>
-                Notice: Amount mismatch ({submittedRecord.mismatch_type}) flagged for founder review.
+                {locale === 'bn'
+                  ? `নোট: পরিমাণের অসামঞ্জস্য (${submittedRecord.mismatch_type}) ফাউন্ডার পর্যালোচনার জন্য চিহ্নিত হয়েছে।`
+                  : `Notice: Amount mismatch (${submittedRecord.mismatch_type}) flagged for founder review.`}
               </p>
             )}
           </div>
@@ -368,7 +374,7 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
 
           {selectedMethod === 'pathao_pay_qr' && (
             <div className="rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--surface-canvas)] p-5 text-center space-y-2">
-              <div className="mx-auto w-28 h-28 rounded-lg border border-[var(--border-hairline)] bg-[#101114] flex flex-col items-center justify-center text-[#D4B26E]">
+              <div className="mx-auto w-28 h-28 rounded-lg border border-[var(--border-hairline)] bg-[var(--msit-logo-black)] flex flex-col items-center justify-center text-[var(--msit-gold)]">
                 <QrCode className="w-12 h-12 opacity-75" aria-hidden="true" />
                 <span className="text-[10px] font-tabular mt-1">
                   {isDemoMode

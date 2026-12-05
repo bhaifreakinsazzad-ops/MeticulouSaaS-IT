@@ -1,5 +1,7 @@
+import { PUBLIC_CATALOG } from '../data/catalog.public';
 import type {
   BusinessProfileRecord,
+  CartItemInput,
   EngagementRequirementRecord,
   OrderRecord,
   QuoteRecord,
@@ -7,6 +9,51 @@ import type {
   SupportThreadRecord,
   UserSession,
 } from './types';
+
+const SOLUTION_COMPONENTS_MAP = new Map<string, string[]>(
+  PUBLIC_CATALOG.solutions.map((sol) => [
+    sol.id.toUpperCase(),
+    sol.component_rate_ids.map((id) => id.toUpperCase()),
+  ]),
+);
+
+const RATE_PARENT_MAP = new Map<string, string>([
+  ...PUBLIC_CATALOG.core_rate_options.map((r) => [r.id.toUpperCase(), r.parent_id.toUpperCase()] as const),
+  ...PUBLIC_CATALOG.addons.map((a) => [a.id.toUpperCase(), a.parent_id.toUpperCase()] as const),
+  ...PUBLIC_CATALOG.managed_plan_tiers.map((p) => [p.id.toUpperCase(), p.parent_id.toUpperCase()] as const),
+]);
+
+const KNOWN_CATALOG_TOKENS = new Set<string>([
+  ...PUBLIC_CATALOG.services.map((s) => s.id.toUpperCase()),
+  ...PUBLIC_CATALOG.solutions.map((s) => s.id.toUpperCase()),
+  ...PUBLIC_CATALOG.plan_family_ids.map((p) => p.toUpperCase()),
+  ...RATE_PARENT_MAP.keys(),
+  ...RATE_PARENT_MAP.values(),
+]);
+
+function expandCatalogTokens(rawIds: string[]): string[] {
+  const expanded = new Set<string>();
+  const addWithParent = (raw: string) => {
+    const id = raw.trim().toUpperCase();
+    if (!id) return;
+    expanded.add(id);
+    const parent = RATE_PARENT_MAP.get(id);
+    if (parent) expanded.add(parent);
+  };
+
+  for (const raw of rawIds) {
+    const id = raw.trim().toUpperCase();
+    if (!id) continue;
+    addWithParent(id);
+    const comps = SOLUTION_COMPONENTS_MAP.get(id);
+    if (comps) {
+      for (const comp of comps) {
+        addWithParent(comp);
+      }
+    }
+  }
+  return Array.from(expanded);
+}
 
 export type OnboardingStepStatus =
   | 'COMPLETED'
@@ -103,20 +150,21 @@ interface EngagementScopeRequirements {
 }
 
 function classifySingleScope(rateIds: string[], descriptors: string[]): Omit<EngagementScopeRequirements, 'hasInFlightEngagement'> {
-  const normalizedIds = rateIds.map((id) => id.toUpperCase());
+  const normalizedIds = expandCatalogTokens(rateIds);
+  const leafIds = normalizedIds.filter((id) => !/^K\d+$/.test(id));
   const normalizedDesc = descriptors.map((d) => d.toLowerCase());
 
   // Audits (S*), documentation-only (D*), or infrastructure maintenance plans don't force logo uploads
   const hasExplicitNonVisualOnly =
-    normalizedIds.length > 0 &&
-    normalizedIds.every((id) => id.startsWith('S') || id.startsWith('D') || id.startsWith('P06') || id.includes('AUDIT'));
+    leafIds.length > 0 &&
+    leafIds.every((id) => id.startsWith('S') || id.startsWith('D') || id.startsWith('P06') || id.includes('AUDIT'));
 
   // Only e-commerce/storefront scopes (W03, LaunchSite, Storefront, Marketplace) require product SKUs.
-  // W04 (Booking Forms & Lead Capture) intentionally uses brand/copy assets, NOT product SKUs.
+  // K02 expands to creative/docs components only (B01/D03/D04/D05) and NEVER triggers product SKUs.
   const requiresProductCatalog =
     normalizedIds.some(
       (id) =>
-        id.startsWith('W03') ||
+        /^W03($|-)/.test(id) ||
         id.includes('LAUNCHSITE') ||
         id.includes('STOREFRONT') ||
         id.includes('ECOM') ||
@@ -128,8 +176,8 @@ function classifySingleScope(rateIds: string[], descriptors: string[]): Omit<Eng
   const requiresBrandAssets =
     !hasExplicitNonVisualOnly &&
     (requiresProductCatalog ||
-      normalizedIds.some(
-        (id) => id.startsWith('W') || id.startsWith('B') || id.startsWith('G') || id.startsWith('K') || id.startsWith('T'),
+      leafIds.some(
+        (id) => /^(W|B|G|T)/.test(id),
       ) ||
       (normalizedIds.length === 0 &&
         normalizedDesc.some((d) => /\b(brand|logo|website|design|creative|campaign|landing)\b/i.test(d))));
@@ -1181,18 +1229,63 @@ export function provisionRequirementsForOrder(
   order: OrderRecord,
   profileDone: boolean,
   now: string,
+  quoteItems?: CartItemInput[],
 ): EngagementRequirementRecord[] {
-  const tokens = [
-    ...order.lines.map((l) => `${l.rate_id} ${l.name_en}`),
-    order.commercial_context?.dept ?? '',
-    order.commercial_context?.service_id ?? '',
-    order.commercial_context?.rate_id ?? '',
-    order.commercial_context?.solution_id ?? '',
-    order.commercial_context?.plan_id ?? '',
-    order.brief_summary,
-  ]
-    .join(' ')
-    .toUpperCase();
+  const directIds: string[] = [];
+  const pushId = (val?: string | null) => {
+    const clean = (val ?? '').trim().toUpperCase();
+    if (clean) directIds.push(clean);
+  };
+
+  for (const line of order.lines) {
+    pushId(line.rate_id);
+  }
+  if (Array.isArray(quoteItems)) {
+    for (const item of quoteItems) {
+      pushId(item.rate_id);
+      pushId(item.parent_id);
+      for (const addon of item.addons ?? []) {
+        pushId(addon.addon_id);
+      }
+    }
+  }
+
+  const hasResolvedCatalogToken = directIds.some((id) => KNOWN_CATALOG_TOKENS.has(id));
+  if (!hasResolvedCatalogToken && order.commercial_context) {
+    pushId(order.commercial_context.service_id);
+    pushId(order.commercial_context.rate_id);
+    pushId(order.commercial_context.solution_id);
+    pushId(order.commercial_context.plan_id);
+    for (const addonId of order.commercial_context.addon_ids ?? []) {
+      pushId(addonId);
+    }
+  }
+
+  const expandedIds = expandCatalogTokens(directIds);
+
+  let needsStorefront = false;
+  let needsWeb = false;
+  let needsCreative = false;
+  let needsGrowth = false;
+  let needsGeneric = false;
+
+  for (const tok of expandedIds) {
+    if (/^W03($|-)/.test(tok)) {
+      needsStorefront = true;
+    } else if (/^(W01|W02|W04|P06)($|-)/.test(tok)) {
+      needsWeb = true;
+    } else if (/^(B0[1-7]|D0[1-6]|P07)($|-)/.test(tok)) {
+      needsCreative = true;
+    } else if (/^(G0[1-6]|P0[1-5]|AD011|AD049|AD05[0-4])($|-)/.test(tok)) {
+      needsGrowth = true;
+    } else if (/^(T0[1-7]|A0[1-5]|S0[1-4]|P08|P09)($|-)/.test(tok)) {
+      needsGeneric = true;
+    }
+  }
+
+  if (!needsStorefront && !needsWeb && !needsCreative && !needsGrowth && !needsGeneric) {
+    needsGeneric = true;
+  }
 
   const requirements: EngagementRequirementRecord[] = [
     makeRequirementDraft(order, 'profile', now, {
@@ -1212,7 +1305,7 @@ export function provisionRequirementsForOrder(
     }),
   ];
 
-  if (/(W03|K01|K02|LAUNCHSITE|STOREFRONT|COMMERCE|ECOM)/.test(tokens)) {
+  if (needsStorefront) {
     requirements.push(
       makeRequirementDraft(order, 'logo', now, {
         requirement_key: 'STOREFRONT_BRAND_LOGO',
@@ -1242,7 +1335,9 @@ export function provisionRequirementsForOrder(
         required: true,
       }),
     );
-  } else if (/(W01|W02|W04|P06|WEBSITE|LANDING|BOOKING)/.test(tokens)) {
+  }
+
+  if (needsWeb) {
     requirements.push(
       makeRequirementDraft(order, 'web_assets', now, {
         requirement_key: 'WEB_BRAND_ASSETS',
@@ -1263,7 +1358,9 @@ export function provisionRequirementsForOrder(
         required: true,
       }),
     );
-  } else if (/(B0[1-6]|D0[1-4]|K08|K09|\bBRAND\b|\bLOGO\b|\bPITCH\b|\bDECK\b|\bSLIDE\b)/.test(tokens)) {
+  }
+
+  if (needsCreative) {
     requirements.push(
       makeRequirementDraft(order, 'creative_assets', now, {
         requirement_key: 'CREATIVE_SOURCE_ASSETS',
@@ -1285,7 +1382,9 @@ export function provisionRequirementsForOrder(
         required: true,
       }),
     );
-  } else if (/(G0[1-6]|AD011|P0[1-5]|PIXEL|\bSEO\b|GROWTH|TRACKING)/.test(tokens)) {
+  }
+
+  if (needsGrowth) {
     requirements.push(
       makeRequirementDraft(order, 'growth_access', now, {
         requirement_key: 'GROWTH_TRACKING_ACCESS',
@@ -1297,7 +1396,9 @@ export function provisionRequirementsForOrder(
         required: true,
       }),
     );
-  } else {
+  }
+
+  if (needsGeneric) {
     requirements.push(
       makeRequirementDraft(order, 'scope_brief', now, {
         requirement_key: 'SCOPE_REQUIREMENTS_BRIEF',

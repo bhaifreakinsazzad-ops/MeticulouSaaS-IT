@@ -141,13 +141,13 @@ export const BusinessConcierge: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-[var(--accent-gold)] shrink-0" aria-hidden="true" />
                 <h2 className="font-display text-sm font-semibold text-[var(--text-primary)] truncate">
-                  {locale === 'bn' ? 'এআই বিজনেস কনসিয়ার্জ' : 'AI Business Concierge'}
+                  {locale === 'bn' ? 'বিজনেস কনসিয়ার্জ' : 'Business Concierge'}
                 </h2>
               </div>
               <p className="text-[11px] text-[var(--text-muted)] truncate">
                 {locale === 'bn'
-                  ? 'নিরাপদ ক্যাটালগ গাইড · শুধুমাত্র পঠনযোগ্য'
-                  : 'Deterministic Catalog Guide · Read-only guidance'}
+                  ? 'ক্যাটালগ ও স্কোপ গাইড · শুধুমাত্র পঠনযোগ্য'
+                  : 'Catalog & Scope Guide · Read-only'}
               </p>
             </div>
             <button

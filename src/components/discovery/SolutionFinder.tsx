@@ -26,12 +26,13 @@ const OBJECTIVES: Array<{ id: FinderObjective; en: string; bn: string }> = [
 ];
 
 export const SolutionFinder: React.FC = () => {
-  const { catalog, locale } = useApp();
+  const { catalog, locale, t } = useApp();
   const [objective, setObjective] = useState<FinderObjective>('LAUNCH_PRESENCE');
   const [engagementMode, setEngagementMode] = useState<FinderEngagementMode>('EITHER');
   const [complexity, setComplexity] = useState<FinderComplexity>('STANDARD');
   const [budgetBand, setBudgetBand] = useState<FinderBudgetBand>('ANY');
   const [timeline, setTimeline] = useState<FinderTimeline>('ANY');
+  const [showOptionalFilters, setShowOptionalFilters] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
 
   const resultsRef = useResultMotion<HTMLDivElement>(
@@ -110,15 +111,23 @@ export const SolutionFinder: React.FC = () => {
 
   const fitNotes = locale === 'bn' ? result.fitNotes_bn : result.fitNotes_en;
 
+  const formatAvailabilityLabel = (availability: 'UNAPPROVED' | 'PILOT_GATE' | 'ACTIVE') => {
+    if (availability === 'ACTIVE') return locale === 'bn' ? 'অর্ডারযোগ্য' : 'Ready to Order';
+    if (availability === 'PILOT_GATE') return t.marketplace.pilotNotice;
+    return t.marketplace.draftNotice;
+  };
+
   return (
     <section
+      id="solution-finder"
+      tabIndex={-1}
       aria-label={locale === 'bn' ? 'ইন্টেলিজেন্ট সলিউশন ফাইন্ডার' : 'Intelligent Solution Finder'}
-      className="finder-panel rounded-2xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-6"
+      className="scroll-mt-20 finder-panel rounded-2xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-6 focus:outline-none"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--accent-gold)]">
-            <Compass className="w-4 h-4" />
+            <Compass className="w-4 h-4" aria-hidden="true" />
             <span>{locale === 'bn' ? 'সলিউশন ফাইন্ডার' : 'Solution Finder'}</span>
           </div>
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
@@ -128,9 +137,9 @@ export const SolutionFinder: React.FC = () => {
         <button
           type="button"
           onClick={resetFinder}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[#C6A66D]"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--border-gold-strong)]"
         >
-          <RotateCcw className="w-3.5 h-3.5" />
+          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{locale === 'bn' ? 'রিসেট' : 'Restart'}</span>
         </button>
       </div>
@@ -151,10 +160,18 @@ export const SolutionFinder: React.FC = () => {
                     markDiscoveryStart(obj.id);
                     setObjective(obj.id);
                   }}
+                  style={
+                    objective === obj.id
+                      ? {
+                          borderColor: 'var(--border-gold-strong)',
+                          backgroundColor: 'var(--semantic-amber-bg)',
+                        }
+                      : undefined
+                  }
                   className={`finder-choice rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
                     objective === obj.id
-                      ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:border-[#C6A66D]/50'
+                      ? 'text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-gold)]'
                   }`}
                 >
                   {locale === 'bn' ? obj.bn : obj.en}
@@ -175,7 +192,7 @@ export const SolutionFinder: React.FC = () => {
                   markDiscoveryStart(objective);
                   setEngagementMode(e.target.value as FinderEngagementMode);
                 }}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 text-[var(--text-primary)]"
               >
                 <option value="EITHER">{locale === 'bn' ? 'যেকোনো' : 'One-Time or Managed'}</option>
                 <option value="ONE_TIME">{locale === 'bn' ? 'এককালীন প্রজেক্ট' : 'One-Time Project'}</option>
@@ -193,7 +210,7 @@ export const SolutionFinder: React.FC = () => {
                   markDiscoveryStart(objective);
                   setComplexity(e.target.value as FinderComplexity);
                 }}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 text-[var(--text-primary)]"
               >
                 <option value="STARTER">{locale === 'bn' ? 'স্টার্টার' : 'Starter'}</option>
                 <option value="STANDARD">{locale === 'bn' ? 'স্ট্যান্ডার্ড' : 'Standard'}</option>
@@ -202,45 +219,61 @@ export const SolutionFinder: React.FC = () => {
             </div>
           </div>
 
-          {/* Optional Skippable Diagnostic Context */}
-          <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-[var(--border-hairline)]">
-            <div>
-              <label htmlFor="finder-budget" className="block text-[var(--text-muted)] mb-1">
-                {locale === 'bn' ? '৪. বাজেট অগ্রাধিকার (ঐচ্ছিক)' : '4. Budget Fit (Optional)'}
-              </label>
-              <select
-                id="finder-budget"
-                value={budgetBand}
-                onChange={(e) => {
-                  markDiscoveryStart(objective);
-                  setBudgetBand(e.target.value as FinderBudgetBand);
-                }}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
-              >
-                <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
-                <option value="LEAN">{locale === 'bn' ? 'সাশ্রয়ী স্টার্টার স্কোপ' : 'Lean / Starter Focus'}</option>
-                <option value="GROWTH">{locale === 'bn' ? 'গ্রোথ বান্ডেল ও অ্যাড-অন' : 'Growth Bundle + Add-ons'}</option>
-                <option value="CUSTOM">{locale === 'bn' ? 'কাস্টম এন্টারপ্রাইজ কোট' : 'Custom Scoped Quote'}</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="finder-timeline" className="block text-[var(--text-muted)] mb-1">
-                {locale === 'bn' ? '৫. সময়সীমা (ঐচ্ছিক)' : '5. Timeline (Optional)'}
-              </label>
-              <select
-                id="finder-timeline"
-                value={timeline}
-                onChange={(e) => {
-                  markDiscoveryStart(objective);
-                  setTimeline(e.target.value as FinderTimeline);
-                }}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
-              >
-                <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
-                <option value="URGENT_7D">{locale === 'bn' ? 'দ্রুত শুরু (৭ দিন)' : 'Fast Sprint (7 Days)'}</option>
-                <option value="STANDARD_30D">{locale === 'bn' ? 'আদর্শ বাস্তবায়ন (৩০ দিন)' : 'Standard Delivery (30 Days)'}</option>
-                <option value="FLEXIBLE">{locale === 'bn' ? 'ধাপভিত্তিক নমনীয় সময়' : 'Flexible Phased Rollout'}</option>
-              </select>
+          {/* Progressive Mobile Disclosure for Optional Steps 4 & 5 */}
+          <div className="pt-1 border-t border-[var(--border-hairline)] space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setShowOptionalFilters((v) => !v)}
+              aria-expanded={showOptionalFilters}
+              className="sm:hidden w-full flex items-center justify-between text-xs font-medium text-[var(--accent-gold)] py-1"
+            >
+              <span>
+                {locale === 'bn'
+                  ? 'বাজেট ও সময়সীমা যোগ করুন (ঐচ্ছিক)'
+                  : 'Refine budget & timeline (optional)'}
+              </span>
+              <span>{showOptionalFilters ? '−' : '+'}</span>
+            </button>
+
+            <div className={`${showOptionalFilters ? 'grid' : 'hidden sm:grid'} grid-cols-2 gap-3 text-xs`}>
+              <div>
+                <label htmlFor="finder-budget" className="block text-[var(--text-muted)] mb-1">
+                  {locale === 'bn' ? '৪. বাজেট অগ্রাধিকার (ঐচ্ছিক)' : '4. Budget Fit (Optional)'}
+                </label>
+                <select
+                  id="finder-budget"
+                  value={budgetBand}
+                  onChange={(e) => {
+                    markDiscoveryStart(objective);
+                    setBudgetBand(e.target.value as FinderBudgetBand);
+                  }}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 text-[var(--text-primary)]"
+                >
+                  <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
+                  <option value="LEAN">{locale === 'bn' ? 'সাশ্রয়ী স্টার্টার স্কোপ' : 'Lean / Starter Focus'}</option>
+                  <option value="GROWTH">{locale === 'bn' ? 'গ্রোথ বান্ডেল ও অ্যাড-অন' : 'Growth Bundle + Add-ons'}</option>
+                  <option value="CUSTOM">{locale === 'bn' ? 'কাস্টম এন্টারপ্রাইজ কোট' : 'Custom Scoped Quote'}</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="finder-timeline" className="block text-[var(--text-muted)] mb-1">
+                  {locale === 'bn' ? '৫. সময়সীমা (ঐচ্ছিক)' : '5. Timeline (Optional)'}
+                </label>
+                <select
+                  id="finder-timeline"
+                  value={timeline}
+                  onChange={(e) => {
+                    markDiscoveryStart(objective);
+                    setTimeline(e.target.value as FinderTimeline);
+                  }}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2 text-[var(--text-primary)]"
+                >
+                  <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
+                  <option value="URGENT_7D">{locale === 'bn' ? 'দ্রুত শুরু (৭ দিন)' : 'Fast Sprint (7 Days)'}</option>
+                  <option value="STANDARD_30D">{locale === 'bn' ? 'আদর্শ বাস্তবায়ন (৩০ দিন)' : 'Standard Delivery (30 Days)'}</option>
+                  <option value="FLEXIBLE">{locale === 'bn' ? 'ধাপভিত্তিক নমনীয় সময়' : 'Flexible Phased Rollout'}</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -248,7 +281,7 @@ export const SolutionFinder: React.FC = () => {
         <div ref={resultsRef} className="lg:col-span-7 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-5 space-y-4">
           <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
             <div className="flex items-start gap-2">
-              <Sparkles className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" />
+              <Sparkles className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
               <p role="status">{locale === 'bn' ? result.rationale_bn : result.rationale_en}</p>
             </div>
             {fitNotes.length > 0 && (
@@ -272,7 +305,7 @@ export const SolutionFinder: React.FC = () => {
               >
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-tabular text-xs font-semibold text-[#C6A66D]">{svc.id}</span>
+                    <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">{svc.id}</span>
                     {idx === 0 && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
                         {locale === 'bn' ? 'প্রাথমিক সুপারিশ' : 'Primary Match'}
@@ -280,7 +313,7 @@ export const SolutionFinder: React.FC = () => {
                     )}
                     <StatusLabel
                       tone={svc.availability === 'ACTIVE' ? 'emerald' : 'gold'}
-                      label={svc.availability}
+                      label={formatAvailabilityLabel(svc.availability)}
                     />
                   </div>
                   <p className="text-sm font-semibold text-[var(--text-primary)]">
@@ -292,10 +325,10 @@ export const SolutionFinder: React.FC = () => {
                 </div>
                 <AppLink
                   to={`/services/${svc.slug}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1e4bc4] shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] shrink-0"
                 >
                   <span>{locale === 'bn' ? 'কনফিগার করুন' : 'Configure'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </AppLink>
               </div>
             ))}
@@ -306,33 +339,47 @@ export const SolutionFinder: React.FC = () => {
               {result.solutions.length > 0 && (
                 <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 space-y-1.5 text-xs">
                   <p className="font-semibold text-[var(--accent-gold)] flex items-center gap-1.5">
-                    <PackageCheck className="w-3.5 h-3.5" />
+                    <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{locale === 'bn' ? 'সংশ্লিষ্ট সিগনেচার সলিউশন' : 'Complementary Solutions'}</span>
                   </p>
                   {result.solutions.map((sol) => (
-                    <p key={sol.id} className="text-[var(--text-secondary)]">
+                    <AppLink
+                      key={sol.id}
+                      to={`/solutions?solution=${encodeURIComponent(sol.id)}`}
+                      className="block text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                    >
                       <span className="font-tabular text-[var(--text-primary)] mr-1">{sol.id}</span>
                       {locale === 'bn' ? sol.name_bn : sol.name_en}
-                    </p>
+                    </AppLink>
                   ))}
-                  <AppLink to="/solutions" className="inline-block text-[var(--accent-primary)] hover:underline font-medium">
-                    {locale === 'bn' ? 'সলিউশন দেখুন →' : 'Explore Solutions →'}
+                  <AppLink
+                    to={`/solutions?solution=${encodeURIComponent(result.solutions[0].id)}`}
+                    className="inline-block text-[var(--accent-primary)] hover:underline font-medium"
+                  >
+                    {locale === 'bn' ? 'সলিউশন দেখুন →' : 'Inspect Solutions →'}
                   </AppLink>
                 </div>
               )}
               {result.plans.length > 0 && (
                 <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3 space-y-1.5 text-xs">
                   <p className="font-semibold text-[var(--accent-gold)] flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5" />
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{locale === 'bn' ? 'ম্যানেজড প্ল্যান' : 'Managed Retainers'}</span>
                   </p>
                   {result.plans.map((p) => (
-                    <p key={p.id} className="text-[var(--text-secondary)]">
+                    <AppLink
+                      key={p.id}
+                      to={`/plans?plan=${encodeURIComponent(p.id)}`}
+                      className="block text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                    >
                       <span className="font-tabular text-[var(--text-primary)] mr-1">{p.id}</span>
                       {locale === 'bn' ? p.name_bn : p.name_en}
-                    </p>
+                    </AppLink>
                   ))}
-                  <AppLink to="/plans" className="inline-block text-[var(--accent-primary)] hover:underline font-medium">
+                  <AppLink
+                    to={`/plans?plan=${encodeURIComponent(result.plans[0].id)}`}
+                    className="inline-block text-[var(--accent-primary)] hover:underline font-medium"
+                  >
                     {locale === 'bn' ? 'প্ল্যান দেখুন →' : 'View Managed Plans →'}
                   </AppLink>
                 </div>
@@ -356,7 +403,13 @@ export const SolutionFinder: React.FC = () => {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#C6A66D]/40 bg-[#C6A66D]/10 px-4 py-3 text-xs">
+          <div
+            style={{
+              borderColor: 'var(--border-gold)',
+              backgroundColor: 'var(--semantic-amber-bg)',
+            }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs"
+          >
             <span className="text-[var(--text-primary)]">
               {result.recommendQuoteFallback
                 ? locale === 'bn'

@@ -195,7 +195,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     heroHeadline: 'ব্যবসার ডিজিটাল প্রয়োজন? সমাধান এক জায়গায়।',
     heroSubcopy:
       'ওয়েবসাইট, ব্র্যান্ডিং, সফটওয়্যার ও গ্রোথ মার্কেটিং — নির্ধারিত স্কোপ, স্বচ্ছ অর্ডার ও ম্যানুয়াল বিশেষজ্ঞ ডেলিভারি।',
-    primaryCta: 'আপনার প্রয়োজন বলুন',
+    primaryCta: 'সঠিক সমাধান খুঁজুন',
     secondaryCta: 'সেবাগুলো দেখুন',
     tryPreviewCta: 'LaunchSite প্রিভিউ দেখুন',
     demoBannerTitle: 'ডেভেলপমেন্ট ডেমো প্রিভিউ (ব্যাকএন্ড সংযুক্ত নয়)',
@@ -299,11 +299,11 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       faqs: [
         {
           q: 'কেন ক্যাটালগের মূল দরগুলো এখন "দর অনুমোদনাধীন" দেখাচ্ছে?',
-          a: 'সোর্স প্রাইস বুকের ১৪৫টি সারির সবই বর্তমানে খসড়া (PRE_RELEASE বা PILOT_GATE)। চূড়ান্ত ফাউন্ডার অনুমোদনের আগে এগুলো দিয়ে সরাসরি অর্ডার নেওয়া হয় না। কনফিগারেটর ও চেকআউট পরীক্ষা করার জন্য স্পষ্টভাবে চিহ্নিত DEMO- সিন্থেটিক রেট দেওয়া হয়েছে।',
+          a: 'মূল প্রাইস বুকের ১৪৫টি সারির সবই বর্তমানে পর্যালোচনা বা পাইলট ধাপে রয়েছে। চূড়ান্ত ফাউন্ডার অনুমোদনের আগে এগুলো দিয়ে সরাসরি অর্ডার নেওয়া হয় না — কোটেশন অনুরোধ পাঠাতে পারেন অথবা সিন্থেটিক ডেমো ফিক্সচার দিয়ে পরীক্ষা করতে পারেন।',
         },
         {
           q: 'পেমেন্ট রেফারেন্স জমা দেওয়ার পরই কি রসিদ পাওয়া যাবে?',
-          a: 'না। পেমেন্ট জমা দেওয়ার পর অর্ডার "পেমেন্ট পর্যালোচনা" অবস্থায় থাকে। ফাউন্ডার অ্যাডমিন ম্যানুয়াল লেজার যাচাই করে অনুমোদন দেওয়ার পরই একক রসিদ ইস্যু হয়।',
+          a: 'না। পেমেন্ট জমা দেওয়ার পর অর্ডার পেমেন্ট পর্যালোচনায় থাকে। ফাউন্ডার অ্যাডমিন ম্যানুয়াল লেজার যাচাই করে অনুমোদন দেওয়ার পরই একক রসিদ ইস্যু হয়।',
         },
         {
           q: 'LaunchSite প্রিভিউ দিয়ে কি এখনই লাইভ ওয়েবসাইট প্রকাশ করা যাবে?',
@@ -317,8 +317,8 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       allDepartments: 'সকল বিভাগ',
       addonsAvailable: 'টি অ্যাড-অন',
       viewService: 'বিস্তারিত ও কনফিগার',
-      draftNotice: 'খসড়া (PRE_RELEASE)',
-      pilotNotice: 'পাইলট গেট (PILOT_GATE)',
+      draftNotice: 'স্কোপ প্রস্তুত · কোটেশনযোগ্য',
+      pilotNotice: 'পাইলট অনুমোদন সাপেক্ষ',
       emptyResult: 'আপনার অনুসন্ধানের সাথে মিলে এমন কোনো সেবা পাওয়া যায়নি।',
       searchPlaceholder: 'সেবা বা কোড খুঁজুন (W03, Pitch)...',
       searchButton: 'খুঁজুন',
@@ -486,7 +486,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     heroHeadline: 'Every digital need. One intelligent solution.',
     heroSubcopy:
       'Build, launch, and grow with expert-led digital execution — defined scope, transparent orders, and manual verification.',
-    primaryCta: 'Start a Project',
+    primaryCta: 'Find My Solution',
     secondaryCta: 'Explore Services',
     tryPreviewCta: 'Try LaunchSite Preview',
     demoBannerTitle: 'Development Demo Preview (Backend Integration Pending)',
@@ -575,11 +575,11 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       points: [
         {
           title: 'Approval-Controlled Commercial Catalog',
-          desc: 'All 145 canonical rate options remain PRE_RELEASE or PILOT_GATE until explicit founder approval. Instant checkout is restricted to approved fixed/unit/hourly fixtures.',
+          desc: 'Only explicitly founder-approved fixed, unit, or hourly rates allow instant checkout. All other catalog scopes transition cleanly to a tailored Quote Request.',
         },
         {
           title: 'Manual Wallet Verification & Single Receipt',
-          desc: 'Submitting a bKash, Nagad, upay, Rocket, or Pathao Pay reference enters review. One watermarked receipt is issued only after founder verification.',
+          desc: 'Submitting a bKash, Nagad, upay, Rocket, or Pathao Pay reference enters manual review. One watermarked receipt is issued only after founder verification.',
         },
         {
           title: 'Tenant Isolation & Private Delivery',
@@ -590,11 +590,11 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       faqs: [
         {
           q: 'Why do canonical catalog items show "Pending approval" instead of prices?',
-          a: 'All 145 rows from the Financial Price Book are currently PRE_RELEASE or PILOT_GATE with null public prices. You can toggle the clearly labeled synthetic DEMO- mode inside the configurator or test checkout with the test-only approved fixture.',
+          a: 'Catalog rates remain in founder commercial review until officially approved for self-serve checkout. You can request a tailored scoped quote on any service or test the configurator with synthetic preview fixtures.',
         },
         {
           q: 'Does submitting a payment reference immediately confirm my order?',
-          a: 'No. Payment submission moves the order to PAYMENT_REVIEW. A receipt and CONFIRMED status are created only after founder admin verification.',
+          a: 'No. Payment submission moves the order into manual verification review. A receipt and order confirmation are created only after founder admin verification.',
         },
         {
           q: 'Does the LaunchSite preview publish a live website?',
@@ -608,8 +608,8 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       allDepartments: 'All Departments',
       addonsAvailable: 'add-ons',
       viewService: 'Configure Service',
-      draftNotice: 'PRE_RELEASE',
-      pilotNotice: 'PILOT_GATE',
+      draftNotice: 'Scope Ready · Quote Available',
+      pilotNotice: 'Pilot Approval Required',
       emptyResult: 'No services matched your filter or keyword search.',
       searchPlaceholder: 'Search by service name, code (e.g. W03, LaunchSite, Pitch)...',
       searchButton: 'Search',

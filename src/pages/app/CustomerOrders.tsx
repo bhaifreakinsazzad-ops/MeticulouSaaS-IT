@@ -114,7 +114,7 @@ export const CustomerOrdersPage: React.FC = () => {
                         {formatBDTMinor(ord.total_payable_minor, locale)}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Due: {formatBDTMinor(ord.balance_due_minor, locale)}
+                        {locale === 'bn' ? 'বকেয়া:' : 'Due:'} {formatBDTMinor(ord.balance_due_minor, locale)}
                       </p>
                     </div>
                     <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />

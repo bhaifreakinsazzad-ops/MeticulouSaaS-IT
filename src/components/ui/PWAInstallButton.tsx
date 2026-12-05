@@ -70,7 +70,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6A66D]/40 px-3 py-1.5 text-xs font-medium text-[#101114] dark:text-[#F6F2E8] hover:border-[#C6A66D] transition-colors whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-gold)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] transition-colors whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" aria-hidden="true" />
         <span>{t.pwa.installBtn}</span>
@@ -84,7 +84,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6A66D]/40 px-3 py-1.5 text-xs font-medium text-[#101114] dark:text-[#F6F2E8] hover:border-[#C6A66D] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-gold)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] transition-colors whitespace-nowrap shrink-0"
         >
           <Share className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{t.pwa.iosInstallBtn}</span>
@@ -97,23 +97,23 @@ export const PWAInstallButton: React.FC = () => {
             aria-label={t.pwa.iosTitle}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           >
-            <div className="w-full max-w-sm rounded-xl bg-[#FFFDF8] dark:bg-[#17191E] p-6 border border-[#C6A66D]/30 shadow-xl">
+            <div className="w-full max-w-sm rounded-xl bg-[var(--surface-elevated)] p-6 border border-[var(--border-gold)] shadow-xl">
               <div className="flex items-center justify-between gap-4">
-                <h3 className="text-lg font-semibold">{t.pwa.iosTitle}</h3>
+                <h3 className="text-lg font-semibold text-[var(--text-primary)]">{t.pwa.iosTitle}</h3>
                 <button
                   type="button"
                   aria-label={t.pwa.close}
                   onClick={() => setShowIOSGuide(false)}
-                  className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
+                  className="p-1.5 rounded-lg hover:bg-[var(--surface-subtle)]"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="mt-3 text-sm text-[#434752] dark:text-[#D7D9E0] leading-relaxed">{t.pwa.iosSteps}</p>
+              <p className="mt-3 text-sm text-[var(--text-secondary)] leading-relaxed">{t.pwa.iosSteps}</p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-lg bg-[#2459E0] py-2.5 text-sm font-medium text-white hover:bg-[#1D49BD]"
+                className="mt-5 w-full rounded-lg bg-[var(--accent-primary)] py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-primary-hover)]"
               >
                 {t.pwa.close}
               </button>

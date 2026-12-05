@@ -137,7 +137,13 @@ const GuestCartMergePrompt: React.FC = () => {
   if (!pendingGuestMerge || pendingGuestMerge.length === 0) return null;
 
   return (
-    <div className="border-b border-[#C6A66D]/40 bg-[#C6A66D]/10 px-4 sm:px-6 py-3">
+    <div
+      style={{
+        borderColor: 'var(--border-gold)',
+        backgroundColor: 'var(--semantic-amber-bg)',
+      }}
+      className="border-b px-4 sm:px-6 py-3"
+    >
       <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-3 text-xs">
         <p className="text-[var(--text-primary)]">
           {locale === 'bn'
@@ -148,7 +154,7 @@ const GuestCartMergePrompt: React.FC = () => {
           <button
             type="button"
             onClick={() => resolveGuestCartMerge('merge')}
-            className="rounded-lg bg-[#2459E0] px-3 py-1.5 font-medium text-white hover:bg-[#1D49BD]"
+            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 font-medium text-white hover:bg-[var(--accent-primary-hover)]"
           >
             {locale === 'bn' ? 'একত্র করুন' : 'Merge Carts'}
           </button>
@@ -286,10 +292,10 @@ const upsertMetaTag = (attr: 'name' | 'property', key: string, content: string) 
 
 const RouteSeoEffect: React.FC = () => {
   const { pathname } = useRouter();
-  const { catalog, locale } = useApp();
+  const { catalog, locale, contentSettings } = useApp();
 
   useEffect(() => {
-    const seo = resolveRouteSeo(pathname, catalog, locale);
+    const seo = resolveRouteSeo(pathname, catalog, locale, contentSettings);
     document.title = seo.title;
     upsertMetaTag('name', 'description', seo.description);
     upsertMetaTag('name', 'robots', seo.robots);
@@ -321,7 +327,7 @@ const RouteSeoEffect: React.FC = () => {
         document.head.appendChild(script);
       }
     }
-  }, [pathname, catalog, locale]);
+  }, [pathname, catalog, locale, contentSettings]);
 
   return null;
 };

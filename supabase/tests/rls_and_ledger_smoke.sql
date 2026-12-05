@@ -579,5 +579,117 @@ BEGIN
   END IF;
 END $$;
 
+-- 0021: Verify invalid commercial_context rejection, K02 non-SKU creative isolation, and K04 union provisioning
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000102","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_invalid_ctx_blocked boolean := false;
+  v_k02_qt jsonb;
+  v_k04_qt jsonb;
+BEGIN
+  BEGIN
+    PERFORM public.rpc_request_quote(
+      '[]'::jsonb,
+      'Invalid commercial_context service check',
+      '{"service_id":"NONEXISTENT-SVC"}'::jsonb
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%VALIDATION:%' THEN
+      v_invalid_ctx_blocked := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_invalid_ctx_blocked THEN
+    RAISE EXCEPTION 'Invalid commercial_context.service_id must raise VALIDATION error (0021)';
+  END IF;
+
+  v_k02_qt := public.rpc_request_quote(
+    jsonb_build_array(jsonb_build_object(
+      'item_id', 'k02-1',
+      'rate_id', 'K02',
+      'parent_id', 'SOLUTIONS',
+      'requested_qty', 1,
+      'addons', '[]'::jsonb,
+      'snapshot_price_version', 'source-v1',
+      'snapshot_unit_price_minor', NULL
+    )),
+    'Smoke K02 Founder Identity & Pitch Pack scope',
+    '{"solution_id":"K02","source_route":"/quotes/new"}'::jsonb
+  );
+  PERFORM set_config('msit.smoke_k02_quote_id', v_k02_qt ->> 'id', true);
+
+  v_k04_qt := public.rpc_request_quote(
+    jsonb_build_array(jsonb_build_object(
+      'item_id', 'k04-1',
+      'rate_id', 'K04',
+      'parent_id', 'SOLUTIONS',
+      'requested_qty', 1,
+      'addons', '[]'::jsonb,
+      'snapshot_price_version', 'source-v1',
+      'snapshot_unit_price_minor', NULL
+    )),
+    'Smoke K04 Commerce Scale Engine scope',
+    '{"solution_id":"K04","source_route":"/quotes/new"}'::jsonb
+  );
+  PERFORM set_config('msit.smoke_k04_quote_id', v_k04_qt ->> 'id', true);
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated","aal":"aal2"}', true);
+DO $$
+BEGIN
+  PERFORM public.rpc_admin_offer_quote(current_setting('msit.smoke_k02_quote_id')::uuid, 180000, 'K02 smoke offer', 7);
+  PERFORM public.rpc_admin_offer_quote(current_setting('msit.smoke_k04_quote_id')::uuid, 480000, 'K04 smoke offer', 7);
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000102","role":"authenticated","aal":"aal1"}', true);
+DO $$
+DECLARE
+  v_k02_ord jsonb;
+  v_k04_ord jsonb;
+BEGIN
+  v_k02_ord := public.rpc_accept_quote(
+    current_setting('msit.smoke_k02_quote_id')::uuid,
+    true,
+    current_setting('msit.smoke_policy_ver'),
+    1,
+    180000,
+    'smoke-accept-k02-0021'
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.engagement_requirements
+    WHERE order_id = (v_k02_ord ->> 'id')::uuid AND requirement_key = 'CREATIVE_COPY_OUTLINE'
+  ) THEN
+    RAISE EXCEPTION 'K02 order must provision CREATIVE_COPY_OUTLINE (0021)';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.engagement_requirements
+    WHERE order_id = (v_k02_ord ->> 'id')::uuid AND requirement_key = 'STOREFRONT_CATALOG_SKUS'
+  ) THEN
+    RAISE EXCEPTION 'K02 order must NEVER provision STOREFRONT_CATALOG_SKUS (0021)';
+  END IF;
+
+  v_k04_ord := public.rpc_accept_quote(
+    current_setting('msit.smoke_k04_quote_id')::uuid,
+    true,
+    current_setting('msit.smoke_policy_ver'),
+    1,
+    480000,
+    'smoke-accept-k04-0021'
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.engagement_requirements
+    WHERE order_id = (v_k04_ord ->> 'id')::uuid AND requirement_key = 'STOREFRONT_CATALOG_SKUS'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.engagement_requirements
+    WHERE order_id = (v_k04_ord ->> 'id')::uuid AND requirement_key = 'CREATIVE_SOURCE_ASSETS'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.engagement_requirements
+    WHERE order_id = (v_k04_ord ->> 'id')::uuid AND requirement_key = 'GROWTH_TRACKING_ACCESS'
+  ) THEN
+    RAISE EXCEPTION 'K04 order must provision union of storefront, creative, and growth requirements (0021)';
+  END IF;
+END $$;
+
 RESET ROLE;
 ROLLBACK;

@@ -865,7 +865,7 @@ export class MockRepository implements IRepository {
     };
     const biz = this.businesses.get(user.user_id);
     const profileDone = Boolean(biz && biz.business_name.trim().length >= 2 && biz.industry.trim().length > 0);
-    order.requirements = provisionRequirementsForOrder(order, profileDone, now);
+    order.requirements = provisionRequirementsForOrder(order, profileDone, now, quote.items);
     quote.state = 'ACCEPTED';
     quote.accepted_order_id = orderId;
     this.orders.unshift(order);

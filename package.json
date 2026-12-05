@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsx --test src/domain/pricing.test.ts src/domain/catalog.test.ts src/domain/sqlMigrations.test.ts src/domain/contactAccessPolicy.test.ts src/domain/commercialContext.test.ts src/domain/solutionFinder.test.ts src/domain/qaChecklist.test.ts src/domain/onboarding.test.ts src/domain/concierge.test.ts src/domain/analytics.test.ts src/domain/seo.test.ts src/data/mockRepository.test.ts src/data/realRepository.test.ts src/pages/admin/adminGovernance.test.ts",
+    "test": "npx tsx --test src/domain/pricing.test.ts src/domain/catalog.test.ts src/domain/sqlMigrations.test.ts src/domain/contactAccessPolicy.test.ts src/domain/commercialContext.test.ts src/domain/solutionFinder.test.ts src/domain/serviceGuidance.test.ts src/domain/qaChecklist.test.ts src/domain/onboarding.test.ts src/domain/concierge.test.ts src/domain/analytics.test.ts src/domain/seo.test.ts src/data/mockRepository.test.ts src/data/realRepository.test.ts src/pages/admin/adminGovernance.test.ts",
     "test:e2e": "npx tsx scripts/e2e-verify.ts",
     "test:e2e:integration": "npx tsx scripts/e2e-integration.ts",
     "test:db:upgrades": "npx tsx scripts/verify-migration-upgrades.ts",

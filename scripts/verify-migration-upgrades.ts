@@ -379,6 +379,32 @@ export function buildPostUpgradeAssertionSql(
   END IF;`
       : '';
 
+  const hardening0021Check = expectedVersionTags.includes('0021') ? `
+  IF EXISTS (
+    SELECT 1
+    FROM unnest(ARRAY[
+      'msit_payload_hash',
+      'msit_guard_notification_update',
+      'msit_prevent_immutable_mutation',
+      'msit_sanitize_commercial_context'
+    ]) AS expected(proname)
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname = expected.proname
+        AND COALESCE(array_to_string(p.proconfig, ','), '') LIKE '%search_path=%'
+    )
+  ) THEN
+    RAISE EXCEPTION 'Hardened function missing explicit search_path after migration 0021';
+  END IF;
+  IF (public.msit_sanitize_commercial_context('{"dept":"W","evil":"bad"}'::jsonb) ? 'evil')
+     OR (public.msit_sanitize_commercial_context('{"dept":"W","evil":"bad"}'::jsonb) ->> 'dept') IS DISTINCT FROM 'W' THEN
+    RAISE EXCEPTION 'msit_sanitize_commercial_context failed allowlist key stripping after migration 0021';
+  END IF;
+  ` : '';
+
   return `
 DO $$
 DECLARE
@@ -456,7 +482,8 @@ BEGIN
 
   ${contactCheck}
   ${resealCheck}
-END $;
+  ${hardening0021Check}
+END $$;
 `;
 }
 

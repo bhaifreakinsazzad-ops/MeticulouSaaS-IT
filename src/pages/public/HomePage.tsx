@@ -1,6 +1,6 @@
 import { useReducedMotion } from 'motion/react';
 import React, { Suspense, useEffect, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Compass, Layers, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, ChevronUp, Compass, Layers, Search, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord } from '../../domain/types';
@@ -17,11 +17,24 @@ const HeroOrbitalScene = React.lazy(() => import('../../components/motion/HeroOr
 export const HomePage: React.FC = () => {
   const { catalog, demoRates, locale, t, repo, isDemoMode } = useApp();
   const reducedMotion = useReducedMotion();
-  const { navigate } = useRouter();
+  const { pathname, hash, navigate } = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [contentSettings, setContentSettings] = useState<ContentSettingsRecord | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pathname !== '/' || !hash || !catalog) return;
+    const id = hash.slice(1);
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+        target.focus({ preventScroll: true });
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [pathname, hash, catalog, reducedMotion]);
 
   useEffect(() => {
     let active = true;
@@ -55,7 +68,24 @@ export const HomePage: React.FC = () => {
 
   const featuredIds = contentSettings?.featured_solution_ids ?? ['K01', 'K03', 'K04', 'K07'];
   const featuredSolutions = catalog.solutions.filter((s) => featuredIds.includes(s.id));
+  const highlightedPlans = catalog.managed_plan_tiers.filter((plan, idx, arr) =>
+    arr.findIndex((other) => other.parent_id === plan.parent_id) === idx,
+  ).slice(0, 6);
   const launchSiteFixture = isDemoMode ? demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE') : undefined;
+  const formatReleaseCopy = (status: string) => {
+    if (status === 'APPROVED') return locale === 'bn' ? 'অনুমোদিত' : 'Approved';
+    if (status === 'PILOT_GATE') return t.marketplace.pilotNotice;
+    return t.marketplace.draftNotice;
+  };
+  const contactEnabled = Boolean(contentSettings?.public_contact_enabled);
+  const publicEmail =
+    contactEnabled && contentSettings?.public_contact_email ? contentSettings.public_contact_email : null;
+  const publicWhatsappUrl =
+    contactEnabled &&
+    contentSettings?.public_contact_whatsapp_url &&
+    /^https:\/\/(wa\.me|api\.whatsapp\.com)\//i.test(contentSettings.public_contact_whatsapp_url)
+      ? contentSettings.public_contact_whatsapp_url
+      : null;
 
   return (
     <PageTransition>
@@ -116,10 +146,10 @@ export const HomePage: React.FC = () => {
                 {t.heroSubcopy}
               </p>
 
-              {/* Single Dominant Action + Quiet Secondary Actions */}
+              {/* Single Dominant Action -> Solution Finder + Secondary Services + Quiet Preview Link */}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <AppLink
-                  to="/services"
+                  to="/#solution-finder"
                   className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-6 py-3 text-sm sm:text-base font-semibold text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>{t.primaryCta}</span>
@@ -127,18 +157,17 @@ export const HomePage: React.FC = () => {
                 </AppLink>
 
                 <AppLink
-                  to="/preview/launchsite"
+                  to="/services"
                   className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-elevated)] px-5 py-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Sparkles className="w-4 h-4 text-[var(--accent-gold)]" aria-hidden="true" />
-                  <span>{t.tryPreviewCta}</span>
+                  <span>{t.secondaryCta}</span>
                 </AppLink>
 
                 <AppLink
-                  to="/solutions"
-                  className="px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline-offset-4 hover:underline whitespace-nowrap shrink-0"
+                  to="/preview/launchsite"
+                  className="px-2.5 py-2 text-xs sm:text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] underline-offset-4 hover:underline whitespace-nowrap shrink-0"
                 >
-                  {t.nav.solutions} ({catalog.counts.solutions})
+                  {t.tryPreviewCta} →
                 </AppLink>
               </div>
 
@@ -176,7 +205,7 @@ export const HomePage: React.FC = () => {
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {catalog.counts.unique_rates} {locale === 'bn' ? 'উৎস রেট (খসড়া)' : 'Draft Source Rates'}
+                  {catalog.counts.unique_rates} {locale === 'bn' ? 'ক্যাটালগ স্কোপ' : 'Scoped Options'}
                 </span>
               </div>
             </HeroReveal>
@@ -354,7 +383,7 @@ export const HomePage: React.FC = () => {
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-              {locale === 'bn' ? 'প্রস্তাবিত সমাধান প্যাকেজ (খসড়া)' : 'Featured Solution Bundles (Draft Scope)'}
+              {locale === 'bn' ? 'প্রস্তাবিত সমাধান প্যাকেজসমূহ' : 'Featured Solution Bundles'}
             </h2>
             <AppLink
               to="/solutions"
@@ -373,7 +402,7 @@ export const HomePage: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs font-tabular">
                     <span className="font-semibold text-[var(--accent-gold)]">{sol.id}</span>
-                    <StatusLabel tone="neutral" icon="lock" label={sol.source_release_status} bordered />
+                    <StatusLabel tone="neutral" icon="lock" label={formatReleaseCopy(sol.source_release_status)} bordered />
                   </div>
                   <h3 className="text-base font-semibold text-[var(--text-primary)]">
                     {locale === 'bn' ? sol.name_bn : sol.name_en}
@@ -387,10 +416,77 @@ export const HomePage: React.FC = () => {
                     {formatBDTMinor(sol.price_minor, locale)}
                   </span>
                   <AppLink
-                    to="/solutions"
+                    to={`/solutions?solution=${encodeURIComponent(sol.id)}`}
                     className="font-semibold text-[var(--text-primary)] hover:text-[var(--accent-gold)] transition-colors"
                   >
                     {locale === 'bn' ? 'বিস্তারিত →' : 'Inspect →'}
+                  </AppLink>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Managed Growth Plans Discovery Band (One-Time vs Ongoing Retainers) */}
+      <section className="border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)]/40">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-14 sm:py-16 space-y-8">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                {locale === 'bn' ? 'চলমান পরিচালনা ও রক্ষণাবেক্ষণ' : 'Ongoing Retainers vs One-Time Projects'}
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
+                {locale === 'bn'
+                  ? 'ম্যানেজড গ্রোথ প্ল্যান (৯টি পরিবার · ১০টি স্তর)'
+                  : 'Managed Growth Plans (9 Families · 10 Tiers)'}
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                {locale === 'bn'
+                  ? 'এককালীন সেবার পাশাপাশি নিয়মিত ওয়েব কেয়ার, কনটেন্ট, SEO ও অ্যাডস অপারেশনের জন্য নির্ধারিত মাসিক রিটেইনার। প্রতিটি প্ল্যান ম্যানুয়াল রিনিউয়াল ও স্কোপ অনুযায়ী পরিচালিত।'
+                  : 'Complement one-time builds with structured monthly care, creative production, SEO, or growth operations. All plans follow explicit scope allowances and manual founder verification.'}
+              </p>
+            </div>
+            <AppLink
+              to="/plans"
+              className="text-sm font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0"
+            >
+              {locale === 'bn' ? 'সব ১০টি প্ল্যান তুলনা করুন →' : 'Compare all 10 tiers →'}
+            </AppLink>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {highlightedPlans.map((plan) => (
+              <div
+                key={plan.id}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-5 flex flex-col justify-between gap-3 hover:border-[var(--border-gold)] transition-colors"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs font-tabular">
+                    <span className="font-semibold text-[var(--accent-gold)]">{plan.id}</span>
+                    <StatusLabel
+                      tone="neutral"
+                      icon="lock"
+                      label={formatReleaseCopy(plan.source_release_status)}
+                      bordered
+                    />
+                  </div>
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                    {locale === 'bn' ? plan.name_bn : plan.name_en}
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2">
+                    {locale === 'bn' ? plan.allowance_summary_bn : plan.allowance_summary_en}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-[var(--border-hairline)] text-xs">
+                  <span className="font-tabular text-[var(--accent-gold)]">
+                    {formatBDTMinor(plan.price_minor, locale)}
+                  </span>
+                  <AppLink
+                    to={`/plans?plan=${encodeURIComponent(plan.id)}`}
+                    className="font-semibold text-[var(--text-primary)] hover:text-[var(--accent-gold)] transition-colors"
+                  >
+                    {locale === 'bn' ? 'বিস্তারিত →' : 'Inspect Plan →'}
                   </AppLink>
                 </div>
               </div>
@@ -483,6 +579,68 @@ export const HomePage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Final Conversion & Guided Next-Step Section */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 pb-8">
+        <div className="rounded-2xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+              {locale === 'bn' ? 'পরবর্তী পদক্ষেপ' : 'Ready to Scope'}
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
+              {locale === 'bn'
+                ? 'আপনার ব্যবসার ডিজিটাল সিস্টেম নির্মাণে প্রস্তুত?'
+                : 'Ready to scope your digital platform or campaign?'}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {locale === 'bn'
+                ? 'সলিউশন ফাইন্ডার দিয়ে সঠিক সেবা খুঁজুন, ৩৯টি সেবা পরিবার যাচাই করুন অথবা আপনার ব্যবসার লক্ষ্য জানিয়ে স্কোপড কোটেশন অনুরোধ পাঠান।'
+                : 'Use Solution Finder for tailored recommendations, explore all 39 service families, or request a founder-reviewed scoped quotation.'}
+            </p>
+            {(publicEmail || publicWhatsappUrl) && (
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-tabular text-[var(--text-secondary)]">
+                {publicEmail && (
+                  <a href={`mailto:${publicEmail}`} className="text-[var(--accent-gold)] hover:underline">
+                    {publicEmail}
+                  </a>
+                )}
+                {publicWhatsappUrl && (
+                  <a
+                    href={publicWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline"
+                  >
+                    <span>WhatsApp</span>
+                    <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <AppLink
+              to="/#solution-finder"
+              className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2.5 text-sm font-semibold text-white whitespace-nowrap"
+            >
+              <span>{t.primaryCta}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </AppLink>
+            <AppLink
+              to="/services"
+              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] hover:border-[var(--border-gold-strong)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] whitespace-nowrap"
+            >
+              {t.secondaryCta}
+            </AppLink>
+            <AppLink
+              to="/quotes/new"
+              className="rounded-lg border border-[var(--border-gold)] px-4 py-2.5 text-sm font-medium text-[var(--accent-gold)] hover:border-[var(--border-gold-strong)] whitespace-nowrap"
+            >
+              {t.cart.submitQuote}
+            </AppLink>
           </div>
         </div>
       </section>

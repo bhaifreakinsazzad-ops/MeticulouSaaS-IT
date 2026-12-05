@@ -11,7 +11,12 @@ export const OfflineBanner: React.FC = () => {
       role="status"
       aria-live="polite"
       data-testid="offline-banner"
-      className="border-b border-amber-500/40 bg-amber-950/90 text-amber-100 px-4 py-2 text-xs font-medium"
+      style={{
+        borderColor: 'var(--semantic-amber-border)',
+        backgroundColor: 'var(--semantic-amber-bg)',
+        color: 'var(--semantic-amber)',
+      }}
+      className="border-b px-4 py-2 text-xs font-medium"
     >
       <div className="mx-auto max-w-7xl flex items-center gap-2">
         <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />

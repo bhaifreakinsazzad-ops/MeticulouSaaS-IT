@@ -449,14 +449,16 @@ test('Upgrade seed and post-upgrade assertions verify ledger balance, receipts, 
   assert.ok(seed17.includes('INSERT INTO public.verified_payment_references'));
   assert.ok(seed17.includes('draft-contact-before-upgrade@example.invalid'));
 
-  const postSql = buildPostUpgradeAssertionSql(17, ['0001', '0017', '0018', '0019', '0020']);
-  assert.ok(postSql.includes("ARRAY['0001', '0017', '0018', '0019', '0020']"));
+  const postSql = buildPostUpgradeAssertionSql(17, ['0001', '0017', '0018', '0019', '0020', '0021']);
+  assert.ok(postSql.includes("ARRAY['0001', '0017', '0018', '0019', '0020', '0021']"));
   assert.ok(postSql.includes('verified_paid_minor + balance_due_minor - COALESCE(overpayment_minor, 0) <> total_payable_minor'));
   assert.ok(postSql.includes('verified_ledger_entries'));
   assert.ok(postSql.includes('RCPT-UPGRADE-901'));
   assert.ok(postSql.includes('verified_payment_references'));
   assert.ok(postSql.includes('published_content_settings'));
   assert.ok(postSql.includes('engagement_requirements'));
+  assert.ok(postSql.includes('msit_sanitize_commercial_context'));
+  assert.equal(/\bEND\s+\$;/.test(postSql), false, 'Upgrade assertion SQL must never use malformed END $; delimiter');
 });
 
 test('CI workflow runs version-aware migration upgrade and contact access-control suites without hardcoded upper bounds', () => {
@@ -466,6 +468,78 @@ test('CI workflow runs version-aware migration upgrade and contact access-contro
   assert.equal(/\b0019\b/.test(ci), false, 'CI workflow must not hardcode migration 0019 as an upper boundary');
 });
 
+function assertBalancedDollarQuotes(sql: string, label: string): void {
+  const noSingleQuotedStrings = sql.replace(/'(?:''|[^'])*'/g, "''");
+  const withoutComments = noSingleQuotedStrings
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*--.*$/gm, '');
+
+  assert.equal(
+    /\bEND\s+\$;/.test(withoutComments),
+    false,
+    `${label} contains malformed END $; terminator (expected END $$;)`,
+  );
+
+  const dollarTagMatches = withoutComments.match(/\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$/g) ?? [];
+  const counts = new Map<string, number>();
+  for (const tag of dollarTagMatches) {
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  for (const [tag, count] of counts.entries()) {
+    assert.equal(
+      count % 2,
+      0,
+      `${label} has unbalanced PostgreSQL dollar-quote delimiter ${tag} (found ${count} occurrences)`,
+    );
+  }
+}
+
+test('All SQL migration files, SQL tests, and generated upgrade-harness SQL have balanced dollar-quote delimiters', () => {
+  const migrations = discoverMigrations(MIGRATIONS_DIR);
+  for (const mig of migrations) {
+    const sql = fs.readFileSync(mig.fullPath, 'utf8');
+    assertBalancedDollarQuotes(sql, mig.fileName);
+  }
+  assertBalancedDollarQuotes(fs.readFileSync(SMOKE_SQL_PATH, 'utf8'), 'rls_and_ledger_smoke.sql');
+
+  const contactSqlPath = path.resolve('supabase/tests/contact_access_control.sql');
+  if (fs.existsSync(contactSqlPath)) {
+    assertBalancedDollarQuotes(fs.readFileSync(contactSqlPath, 'utf8'), 'contact_access_control.sql');
+  }
+
+  const allTags = migrations.map((m) => m.versionTag);
+  for (const baseline of [5, 16, 17, 19, 20]) {
+    assertBalancedDollarQuotes(buildSyntheticBaselineSeedSql(baseline), `seed(baseline=${baseline})`);
+    assertBalancedDollarQuotes(
+      buildPostUpgradeAssertionSql(baseline, allTags),
+      `postUpgradeAssertion(baseline=${baseline})`,
+    );
+  }
+});
+
+test('Migration 0021 hardens function search_path, canonicalizes commercial_context validation, and derives order requirements without K02 SKU leaks', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0021_canonical_commercial_context_and_k02_requirements.sql'), 'utf8');
+  const requiredTokens = [
+    'ALTER FUNCTION public.msit_payload_hash(jsonb) SET search_path = public, pg_temp;',
+    'ALTER FUNCTION public.msit_guard_notification_update() SET search_path = public, pg_temp;',
+    'ALTER FUNCTION public.msit_prevent_immutable_mutation() SET search_path = public, pg_temp;',
+    'CREATE OR REPLACE FUNCTION public.msit_sanitize_commercial_context(p_ctx jsonb)',
+    'STABLE',
+    'SECURITY DEFINER',
+    'SET search_path = public, auth, pg_temp',
+    'REVOKE ALL ON FUNCTION public.msit_sanitize_commercial_context(jsonb) FROM PUBLIC, anon, authenticated;',
+    'CREATE OR REPLACE FUNCTION public.msit_provision_order_requirements(p_order_id uuid)',
+    'FROM public.quotes q',
+    'FROM public.solution_components sc',
+    'CREATE OR REPLACE FUNCTION public.rpc_accept_quote(',
+    'PERFORM public.msit_provision_order_requirements(v_order_id);',
+    'STOREFRONT_CATALOG_SKUS',
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(sql.includes(token), `Missing expected SQL hardening definition in 0021: ${token}`);
+  }
+  assert.equal(/K02\|/i.test(sql), false, 'Migration 0021 must never map K02 to storefront SKUs via regex');
+});
 
 test('disposable smoke coverage requires executable assertions, not comment-only coverage markers', () => {
   const sql = fs.readFileSync(SMOKE_SQL_PATH, 'utf8');

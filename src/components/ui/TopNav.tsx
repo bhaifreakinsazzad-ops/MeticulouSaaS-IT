@@ -8,7 +8,7 @@ import { PWAInstallButton } from './PWAInstallButton';
  * Top Navigation Bar adhering strictly to the 3-zone architectural header contract:
  * Zone 1: Single-line canonical wordmark ("MeticulouSaaS IT")
  * Zone 2: Concise single-line navigation links + optional desktop Services Mega-Panel
- * Zone 3: 1 primary CTA ("Start a Project" / "আপনার প্রয়োজন বলুন") + mobile menu toggle
+ * Zone 3: 1 primary CTA ("Find My Solution" / "সঠিক সমাধান খুঁজুন" -> /#solution-finder) + mobile menu toggle
  * Sticky header height stays <= 64px (< 8% on mobile viewports) to preserve reading area.
  */
 export const TopNav: React.FC = () => {
@@ -139,12 +139,14 @@ export const TopNav: React.FC = () => {
               </span>
             </AppLink>
 
-            <AppLink
-              to="/admin"
-              className="hidden md:inline-flex items-center text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] underline-offset-4 hover:underline whitespace-nowrap shrink-0"
-            >
-              {t.nav.admin}
-            </AppLink>
+            {session?.role === 'FOUNDER_ADMIN' && (
+              <AppLink
+                to="/admin"
+                className="hidden md:inline-flex items-center text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] underline-offset-4 hover:underline whitespace-nowrap shrink-0"
+              >
+                {t.nav.admin}
+              </AppLink>
+            )}
 
             <PWAInstallButton />
           </div>
@@ -153,11 +155,11 @@ export const TopNav: React.FC = () => {
 
       {/* Sticky 3-Zone Header (Height <= 64px so mobile sticky height < 15% cap) */}
       <header className="sticky top-0 z-40 h-14 sm:h-16 border-b border-[var(--border-hairline)] bg-[var(--surface-glass)] backdrop-blur-md">
-        <div className="mx-auto max-w-7xl h-full px-3 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="mx-auto max-w-7xl h-full px-3 sm:px-6 flex items-center justify-between gap-3 lg:gap-6">
           {/* Zone 1: Brand wordmark */}
           <AppLink
             to="/"
-            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2"
+            className="font-display text-lg lg:text-xl font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2"
           >
             <span>{t.brandName}</span>
             <span
@@ -167,7 +169,7 @@ export const TopNav: React.FC = () => {
           </AppLink>
 
           {/* Zone 2: Concise single-line links + Services Quick Directory */}
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-3.5 lg:gap-6 text-xs lg:text-sm font-medium">
             <div ref={megaContainerRef} className="relative flex items-center gap-1">
               <AppLink
                 to="/services"
@@ -279,8 +281,8 @@ export const TopNav: React.FC = () => {
           {/* Zone 3: 1 primary CTA + mobile drawer button */}
           <div className="flex items-center gap-2 shrink-0">
             <AppLink
-              to="/services"
-              className="hidden sm:inline-flex items-center justify-center rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0"
+              to="/#solution-finder"
+              className="hidden sm:inline-flex items-center justify-center rounded-lg bg-[var(--accent-primary)] px-3 lg:px-4 py-2 text-xs lg:text-sm font-medium text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0"
             >
               {t.primaryCta}
             </AppLink>
@@ -326,18 +328,20 @@ export const TopNav: React.FC = () => {
                 <span className="truncate">{item.label}</span>
               </AppLink>
             ))}
-            <AppLink
-              to="/admin"
-              onClick={() => setMobileMenuOpen(false)}
-              className="col-span-2 min-h-[44px] flex items-center justify-between rounded-lg border border-[var(--border-hairline)] px-3 py-2.5 text-[var(--text-primary)]"
-            >
-              <span>{t.nav.admin}</span>
-              <span className="font-tabular text-xs text-[var(--accent-gold)]">AAL2</span>
-            </AppLink>
+            {session?.role === 'FOUNDER_ADMIN' && (
+              <AppLink
+                to="/admin"
+                onClick={() => setMobileMenuOpen(false)}
+                className="col-span-2 min-h-[44px] flex items-center justify-between rounded-lg border border-[var(--border-hairline)] px-3 py-2.5 text-[var(--text-primary)]"
+              >
+                <span>{t.nav.admin}</span>
+                <span className="font-tabular text-xs text-[var(--accent-gold)]">AAL2</span>
+              </AppLink>
+            )}
           </div>
 
           <AppLink
-            to="/services"
+            to="/#solution-finder"
             onClick={() => setMobileMenuOpen(false)}
             className="flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap"
           >

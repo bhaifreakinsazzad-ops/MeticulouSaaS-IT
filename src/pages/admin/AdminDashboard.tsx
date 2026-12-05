@@ -211,7 +211,10 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="atelier-card rounded-xl p-5 space-y-1">
               <p className="text-xs text-[var(--text-muted)]">{t.admin.orders}</p>
               <p className="font-tabular text-xl font-semibold text-[var(--text-primary)]">
-                {queues.metrics.total_orders} · Active subs: {queues.metrics.active_subscriptions}
+                {queues.metrics.total_orders}
+              </p>
+              <p className="text-xs font-tabular text-[var(--text-secondary)]">
+                {locale === 'bn' ? 'সক্রিয় সাবস্ক্রিপশন:' : 'Active subscriptions:'} {queues.metrics.active_subscriptions}
               </p>
             </div>
           </div>
@@ -222,7 +225,7 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">{t.admin.payments}</h2>
                 <AppLink to="/admin/payments" className="text-xs font-medium text-[var(--semantic-blue)] hover:underline">
-                  Open queue →
+                  {locale === 'bn' ? 'কিউ খুলুন →' : 'Open queue →'}
                 </AppLink>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
@@ -235,7 +238,7 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">{t.admin.orders}</h2>
                 <AppLink to="/admin/orders" className="text-xs font-medium text-[var(--semantic-blue)] hover:underline">
-                  Manage orders →
+                  {locale === 'bn' ? 'অর্ডার পরিচালনা →' : 'Manage orders →'}
                 </AppLink>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">

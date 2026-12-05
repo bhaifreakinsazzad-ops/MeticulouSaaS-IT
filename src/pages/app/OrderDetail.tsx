@@ -393,6 +393,69 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                 </p>
               </div>
             </div>
+
+            {order.state !== 'CANCELLED' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-hairline)] text-xs">
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                    {locale === 'bn' ? 'ক্লায়েন্ট করণীয়' : 'Client Action'}
+                  </p>
+                  <p className="text-[var(--text-primary)] font-medium">
+                    {(order.requirements ?? []).filter((r) => r.required && (r.status === 'REQUIRED' || r.status === 'REJECTED')).length > 0
+                      ? locale === 'bn'
+                        ? `${(order.requirements ?? []).filter((r) => r.required && (r.status === 'REQUIRED' || r.status === 'REJECTED')).length}টি অনবোর্ডিং ইনপুট বাকি`
+                        : `${(order.requirements ?? []).filter((r) => r.required && (r.status === 'REQUIRED' || r.status === 'REJECTED')).length} required input(s) due`
+                      : order.state === 'AWAITING_PAYMENT' && order.balance_due_minor > 0
+                        ? locale === 'bn'
+                          ? 'পেমেন্ট তথ্য জমা দিন'
+                          : 'Submit payment proof'
+                        : order.state === 'CLIENT_REVIEW'
+                          ? locale === 'bn'
+                            ? 'ডেলিভারি রিভিউ ও অনুমোদন করুন'
+                            : 'Review & approve deliverable'
+                          : locale === 'bn'
+                            ? 'বর্তমানে কোনো করণীয় নেই'
+                            : 'No pending client action'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--semantic-blue)' }}>
+                    {locale === 'bn' ? 'এজেন্সি পর্যালোচনা' : 'Agency Review'}
+                  </p>
+                  <p className="text-[var(--text-primary)] font-medium">
+                    {order.state === 'PAYMENT_REVIEW'
+                      ? locale === 'bn'
+                        ? 'পেমেন্ট যাচাই চলমান'
+                        : 'Payment verification in review'
+                      : (order.requirements ?? []).some((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED')
+                        ? locale === 'bn'
+                          ? `${(order.requirements ?? []).filter((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED').length}টি ইনপুট পর্যালোচনাধীন`
+                          : `${(order.requirements ?? []).filter((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED').length} input(s) under review`
+                        : locale === 'bn'
+                          ? 'পর্যালোচনা কিউ পরিষ্কার'
+                          : 'No pending reviews'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--semantic-emerald)' }}>
+                    {locale === 'bn' ? 'বাস্তবায়ন অবস্থা' : 'Execution Readiness'}
+                  </p>
+                  <p className="text-[var(--text-primary)] font-medium">
+                    {order.state === 'COMPLETED'
+                      ? locale === 'bn'
+                        ? 'সম্পন্ন ও অনুমোদিত'
+                        : 'Completed & Accepted'
+                      : order.state === 'IN_PROGRESS' || order.state === 'CONFIRMED'
+                        ? locale === 'bn'
+                          ? 'ডেলিভারির কাজ অনুমোদিত ও সক্রিয়'
+                          : 'Authorized & Active'
+                        : locale === 'bn'
+                          ? 'পেমেন্ট ও অনবোর্ডিং অপেক্ষমাণ'
+                          : 'Awaiting Payment / Onboarding'}
+                  </p>
+                </div>
+              </div>
+            )}
             {((order.overpayment_minor ?? 0) > 0 || (order.refunded_total_minor ?? 0) > 0) && (
               <div className="flex flex-wrap gap-4 pt-2 border-t border-[var(--border-hairline)] text-xs font-tabular">
                 {(order.overpayment_minor ?? 0) > 0 && (
@@ -717,7 +780,19 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                         </div>
                       ) : (
                         <p className="text-xs font-medium text-[var(--accent-gold)]">
-                          Status: {del.customer_status} {del.customer_feedback ? `— ${del.customer_feedback}` : ''}
+                          {locale === 'bn' ? 'অবস্থা:' : 'Status:'}{' '}
+                          {del.customer_status === 'APPROVED'
+                            ? locale === 'bn'
+                              ? 'অনুমোদিত'
+                              : 'Approved'
+                            : del.customer_status === 'REVISION_REQUESTED'
+                              ? locale === 'bn'
+                                ? 'রিভিশন অনুরোধকৃত'
+                                : 'Revision Requested'
+                              : locale === 'bn'
+                                ? 'পর্যালোচনার অপেক্ষায়'
+                                : 'Pending Client Review'}{' '}
+                          {del.customer_feedback ? `— ${del.customer_feedback}` : ''}
                         </p>
                       )}
                     </div>
@@ -748,7 +823,7 @@ export const OrderDetailPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   <p className="font-tabular text-[var(--text-secondary)]">
                     {p.method_id.toUpperCase()} · {formatBDTMinor(p.submitted_amount_minor, locale)}
                     {(p.refunded_amount_minor ?? 0) > 0
-                      ? ` · Refunded: ${formatBDTMinor(p.refunded_amount_minor ?? 0, locale)}`
+                      ? ` · ${locale === 'bn' ? 'ফেরত:' : 'Refunded:'} ${formatBDTMinor(p.refunded_amount_minor ?? 0, locale)}`
                       : ''}
                   </p>
                 </div>

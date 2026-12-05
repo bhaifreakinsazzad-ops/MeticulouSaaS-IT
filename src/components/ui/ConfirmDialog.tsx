@@ -100,11 +100,15 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   if (!open) return null;
 
   const confirmStyle =
+    tone === 'danger' || tone === 'warning'
+      ? 'text-white hover:opacity-90'
+      : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white';
+  const confirmBackground =
     tone === 'danger'
-      ? 'bg-[#BE123C] hover:bg-[#9F1239] text-white'
+      ? { backgroundColor: 'var(--semantic-rose)' }
       : tone === 'warning'
-        ? 'bg-[#B45309] hover:bg-[#92400E] text-white'
-        : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white';
+        ? { backgroundColor: 'var(--semantic-amber)' }
+        : undefined;
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,7 +210,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <button
               type="submit"
               disabled={busy}
-              className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${confirmStyle}`}
+              style={confirmBackground}
+              className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold transition-opacity whitespace-nowrap shrink-0 disabled:opacity-50 ${confirmStyle}`}
             >
               {busy ? '...' : confirmLabel}
             </button>

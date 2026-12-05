@@ -10,7 +10,7 @@ import { AppLink } from '../../router';
 import { OfficialLogoTile } from '../brand/OfficialLogoTile';
 
 export const Footer: React.FC = () => {
-  const { t, locale, isDemoMode, backendConfigured, contentSettings } = useApp();
+  const { t, locale, isDemoMode, backendConfigured, contentSettings, session } = useApp();
   const [analyticsEnabled, setAnalyticsEnabled] = useState<boolean>(() => getAnalyticsConsent());
 
   const handleToggleAnalytics = () => {
@@ -27,7 +27,7 @@ export const Footer: React.FC = () => {
   const publicEmail =
     contactEnabled && contentSettings?.public_contact_email
       ? contentSettings.public_contact_email
-      : 'meticulousaas@gmail.com';
+      : null;
   const publicWhatsappUrl =
     contactEnabled &&
     contentSettings?.public_contact_whatsapp_url &&
@@ -65,12 +65,16 @@ export const Footer: React.FC = () => {
                     : 'Environment: Production backend pending environment configuration — public catalog discovery active.'}
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-tabular text-[var(--text-secondary)]">
-              <a href={`mailto:${publicEmail}`} className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
-                {publicEmail}
-              </a>
+              {publicEmail && (
+                <>
+                  <a href={`mailto:${publicEmail}`} className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
+                    {publicEmail}
+                  </a>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               {publicWhatsappUrl && (
                 <>
-                  <span aria-hidden="true">·</span>
                   <a
                     href={publicWhatsappUrl}
                     target="_blank"
@@ -80,9 +84,9 @@ export const Footer: React.FC = () => {
                     <span>WhatsApp</span>
                     <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
                   </a>
+                  <span aria-hidden="true">·</span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
               <AppLink to="/quotes/new" className="hover:text-[var(--accent-gold)] underline-offset-4 hover:underline">
                 {locale === 'bn' ? 'স্কোপড কোটেশন ডেস্ক' : 'Scoped Quote Desk'}
               </AppLink>
@@ -158,11 +162,19 @@ export const Footer: React.FC = () => {
                 {t.nav.workspace}
               </AppLink>
             </li>
-            <li>
-              <AppLink to="/admin" className="hover:text-[var(--text-primary)] transition-colors">
-                {t.nav.admin}
-              </AppLink>
-            </li>
+            {session?.role === 'FOUNDER_ADMIN' ? (
+              <li>
+                <AppLink to="/admin" className="hover:text-[var(--text-primary)] transition-colors">
+                  {t.nav.admin}
+                </AppLink>
+              </li>
+            ) : (
+              <li>
+                <AppLink to="/app/support" className="hover:text-[var(--text-primary)] transition-colors">
+                  {t.workspace.support}
+                </AppLink>
+              </li>
+            )}
           </ul>
         </div>
       </div>

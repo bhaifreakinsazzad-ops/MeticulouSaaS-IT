@@ -11,7 +11,7 @@ import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 import { CommerceStepper } from '../../components/ui/CommerceStepper';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, catalog, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
+  const { cart, cartCalc, catalog, approvedRates, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
@@ -241,17 +241,29 @@ export const CheckoutPage: React.FC = () => {
           <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
             {locale === 'bn' ? 'অর্ডার স্ন্যাপশট' : 'Order Snapshot'}
           </h2>
-          {cartCalc?.lines.map((line) => (
-            <div key={`${line.rate_id}-${line.price_version}`} className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-[var(--text-secondary)]">
-                {line.rate_id} · {line.name_en} (×{line.billable_qty})
-                {line.is_recurring ? (locale === 'bn' ? ' · মাসিক' : ' · Monthly') : ''}
-              </span>
-              <span className="font-tabular text-[var(--text-primary)] shrink-0">
-                {formatBDTMinor(line.line_total_minor, locale)}
-              </span>
-            </div>
-          ))}
+          {cartCalc?.lines.map((line) => {
+            const matchedRate =
+              approvedRates.find((r) => r.id === line.rate_id) ??
+              catalog?.core_rate_options.find((r) => r.id === line.rate_id) ??
+              catalog?.addons.find((a) => a.id === line.rate_id) ??
+              catalog?.solutions.find((s) => s.id === line.rate_id) ??
+              catalog?.managed_plan_tiers.find((p) => p.id === line.rate_id);
+            const lineName =
+              locale === 'bn' && matchedRate && 'name_bn' in matchedRate
+                ? matchedRate.name_bn
+                : line.name_en;
+            return (
+              <div key={`${line.rate_id}-${line.price_version}`} className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-[var(--text-secondary)]">
+                  {line.rate_id} · {lineName} (×{line.billable_qty})
+                  {line.is_recurring ? (locale === 'bn' ? ' · মাসিক' : ' · Monthly') : ''}
+                </span>
+                <span className="font-tabular text-[var(--text-primary)] shrink-0">
+                  {formatBDTMinor(line.line_total_minor, locale)}
+                </span>
+              </div>
+            );
+          })}
           <div className="pt-3 border-t border-[var(--border-hairline)] space-y-1.5 text-xs">
             <div className="flex items-center justify-between text-[var(--text-secondary)]">
               <span>{t.cart.oneTimeTotal}</span>

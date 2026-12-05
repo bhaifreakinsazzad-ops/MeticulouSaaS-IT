@@ -13,8 +13,21 @@ import { SolutionFinder } from '../../components/discovery/SolutionFinder';
 
 export const SolutionsPage: React.FC = () => {
   const { catalog, demoRates, isDemoMode, locale, t, addToCart } = useApp();
-  const { navigate } = useRouter();
+  const { search, navigate } = useRouter();
   const [addedId, setAddedId] = useState<string | null>(null);
+
+  const focusedSolutionId = new URLSearchParams(search).get('solution')?.trim().toUpperCase() ?? '';
+
+  useEffect(() => {
+    if (!focusedSolutionId || !catalog) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`solution-${focusedSolutionId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusedSolutionId, catalog]);
 
   if (!catalog) return <LoadingView />;
 
@@ -33,6 +46,14 @@ export const SolutionsPage: React.FC = () => {
   };
 
   const launchSiteFixture = isDemoMode ? demoRates.find((r) => r.id === 'DEMO-APPROVED-LAUNCHSITE') : undefined;
+  const formatSolutionStatus = (status: string) => {
+    if (status === 'APPROVED') return locale === 'bn' ? 'অনুমোদিত' : 'Approved';
+    if (status === 'PILOT_GATE') return t.marketplace.pilotNotice;
+    return t.marketplace.draftNotice;
+  };
+  const focusedSolution = focusedSolutionId
+    ? catalog.solutions.find((s) => s.id.toUpperCase() === focusedSolutionId) ?? null
+    : null;
 
   return (
     <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
@@ -46,13 +67,37 @@ export const SolutionsPage: React.FC = () => {
         <p className="text-sm sm:text-base text-[var(--text-secondary)]">
           {isDemoMode
             ? locale === 'bn'
-              ? 'সকল ১৪টি সমাধান প্যাকেজ বর্তমানে খসড়া অবস্থায় রয়েছে। কোটেশন অনুরোধ করতে বা LaunchSite ডেমো ফিক্সচার পরীক্ষা করতে নিচের কার্ডগুলো দেখুন।'
-              : 'All 14 bundled solution packages remain PRE_RELEASE until founder price approval. Request a scoped quote or test LaunchSite checkout using the synthetic fixture.'
+              ? 'সকল ১৪টি সমাধান প্যাকেজ ফাউন্ডার অনুমোদন ও কোটেশন প্রক্রিয়ার অধীনে রয়েছে। আপনার প্রয়োজন অনুযায়ী কোটেশন অনুরোধ করুন অথবা LaunchSite ডেমো ফিক্সচার পরীক্ষা করুন।'
+              : 'All 14 bundled solution packages operate under scoped founder approval. Request a tailored quote or test LaunchSite checkout using the synthetic fixture.'
             : locale === 'bn'
-              ? 'সকল ১৪টি সমাধান প্যাকেজ বর্তমানে অনুমোদনাধীন (PRE_RELEASE) রয়েছে। আপনার প্রজেক্টের পরিধি অনুযায়ী কোটেশন অনুরোধ করুন।'
-              : 'All 14 bundled solution packages remain PRE_RELEASE until founder price approval. Request a scoped quote tailored to your business requirements.'}
+              ? 'সকল ১৪টি সমাধান প্যাকেজ ফাউন্ডার অনুমোদন সাপেক্ষে কোটেশনযোগ্য। আপনার প্রজেক্টের পরিধি অনুযায়ী কোটেশন অনুরোধ করুন।'
+              : 'All 14 bundled solution packages are scoped for founder quote approval. Request a quote tailored to your business requirements.'}
         </p>
       </div>
+
+      {focusedSolution && (
+        <div
+          style={{
+            borderColor: 'var(--border-gold-strong)',
+            backgroundColor: 'var(--semantic-amber-bg)',
+          }}
+          className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <span className="text-[var(--text-primary)]">
+            <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-1.5">{focusedSolution.id}</span>
+            {locale === 'bn'
+              ? `নির্বাচিত সমাধান প্যাকেজ প্রদর্শিত হচ্ছে: ${focusedSolution.name_bn}`
+              : `Highlighted selection: ${focusedSolution.name_en}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate('/solutions')}
+            className="font-semibold text-[var(--accent-gold)] hover:underline"
+          >
+            {locale === 'bn' ? 'হাইলাইট সরান' : 'Clear highlight'}
+          </button>
+        </div>
+      )}
 
       {launchSiteFixture && (
         <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 flex flex-wrap items-center justify-between gap-4">
@@ -89,75 +134,93 @@ export const SolutionsPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {catalog.solutions.map((sol) => (
-          <div
-            key={sol.id}
-            className="rounded-xl p-6 atelier-card atelier-card-interactive flex flex-col justify-between gap-4"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-tabular font-semibold text-[var(--accent-gold)]">{sol.id}</span>
-                <StatusLabel tone="neutral" icon="lock" bordered label={sol.source_release_status} />
-              </div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                {locale === 'bn' ? sol.name_bn : sol.name_en}
-              </h2>
-              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                {locale === 'bn' ? sol.scope_bn : sol.scope_en}
-              </p>
-              <p className="text-xs font-tabular text-[var(--text-muted)]">
-                {locale === 'bn' ? 'উপাদান' : 'Components'}: {sol.source_component_expression}
-              </p>
-              <p className="text-[11px] text-[var(--accent-gold)]">
-                {locale === 'bn'
-                  ? 'Zero Double-Billing: বান্ডেলের অন্তর্ভুক্ত সেবাগুলো একসাথে হিসাব করা হয় — দ্বিগুণ চার্জ নেই।'
-                  : 'Zero Double-Billing: Constituent scopes are consolidated into one bundle without duplicate billing.'}
-              </p>
-            </div>
-
-            <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
-              <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
-                {formatBDTMinor(sol.price_minor, locale)}
-              </span>
-              <div className="flex flex-wrap items-center gap-3">
-                {addedId === sol.id && (
-                  <AppLink
-                    to="/cart"
-                    className="text-xs font-semibold underline whitespace-nowrap text-[var(--semantic-emerald)]"
-                  >
-                    {t.nav.cart} →
-                  </AppLink>
+        {catalog.solutions.map((sol) => {
+          const isFocused = focusedSolutionId === sol.id.toUpperCase();
+          return (
+            <div
+              key={sol.id}
+              id={`solution-${sol.id}`}
+              className={`scroll-mt-24 rounded-xl p-6 atelier-card atelier-card-interactive flex flex-col justify-between gap-4 ${
+                isFocused ? 'border-[var(--border-gold-strong)] ring-1 ring-[var(--accent-gold)]' : ''
+              }`}
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-tabular font-semibold text-[var(--accent-gold)]">{sol.id}</span>
+                  <StatusLabel
+                    tone={sol.source_release_status === 'PILOT_GATE' ? 'gold' : 'neutral'}
+                    icon="lock"
+                    bordered
+                    label={formatSolutionStatus(sol.source_release_status)}
+                  />
+                </div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  {locale === 'bn' ? sol.name_bn : sol.name_en}
+                </h2>
+                <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                  {locale === 'bn' ? sol.scope_bn : sol.scope_en}
+                </p>
+                {sol.id === 'K02' && (
+                  <p className="text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-[var(--text-secondary)]">
+                    {locale === 'bn'
+                      ? 'পরিধি স্পষ্টীকরণ: K02 হলো ব্র্যান্ড পরিচয়, কোম্পানি প্রোফাইল ও SOP ডকুমেন্টেশন প্যাকেজ — এতে ই-কমার্স স্টোর বা পণ্য SKU সেটআপ অন্তর্ভুক্ত নয়।'
+                      : 'Scope clarity: K02 covers visual identity, company profile, and SOP knowledge docs — storefront/SKU onboarding is not required unless K01/W03 is ordered.'}
+                  </p>
                 )}
-                {(() => {
-                  const firstRateId = sol.component_rate_ids[0] ?? '';
-                  const parentSvcId =
-                    catalog.core_rate_options.find((r) => r.id === firstRateId)?.parent_id ??
-                    catalog.services.find((s) => firstRateId === s.id || firstRateId.startsWith(`${s.id}-`))?.id ??
-                    '';
-                  const quoteHref = buildQuoteContextUrl({
-                    service: parentSvcId || undefined,
-                    solution: sol.id,
-                  });
-                  return (
+                <p className="text-xs font-tabular text-[var(--text-muted)]">
+                  {locale === 'bn' ? 'উপাদান' : 'Components'}: {sol.source_component_expression}
+                </p>
+                <p className="text-[11px] text-[var(--accent-gold)]">
+                  {locale === 'bn'
+                    ? 'Zero Double-Billing: বান্ডেলের অন্তর্ভুক্ত সেবাগুলো একসাথে হিসাব করা হয় — দ্বিগুণ চার্জ নেই।'
+                    : 'Zero Double-Billing: Constituent scopes are consolidated into one bundle without duplicate billing.'}
+                </p>
+              </div>
+
+              <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+                <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
+                  {formatBDTMinor(sol.price_minor, locale)}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  {addedId === sol.id && (
                     <AppLink
-                      to={quoteHref}
-                      className="text-xs font-medium text-[var(--accent-gold)] hover:underline whitespace-nowrap"
+                      to="/cart"
+                      className="text-xs font-semibold underline whitespace-nowrap text-[var(--semantic-emerald)]"
                     >
-                      {locale === 'bn' ? 'স্কোপড কোট' : 'Scoped Quote'}
+                      {t.nav.cart} →
                     </AppLink>
-                  );
-                })()}
-                <button
-                  type="button"
-                  onClick={() => addSolutionQuote(sol.id, sol.price_version, sol.price_minor, sol.scope_keys[0])}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
-                >
-                  {t.serviceDetail.requestQuote}
-                </button>
+                  )}
+                  {(() => {
+                    const firstRateId = sol.component_rate_ids[0] ?? '';
+                    const parentSvcId =
+                      catalog.core_rate_options.find((r) => r.id === firstRateId)?.parent_id ??
+                      catalog.services.find((s) => firstRateId === s.id || firstRateId.startsWith(`${s.id}-`))?.id ??
+                      '';
+                    const quoteHref = buildQuoteContextUrl({
+                      service: parentSvcId || undefined,
+                      solution: sol.id,
+                    });
+                    return (
+                      <AppLink
+                        to={quoteHref}
+                        className="text-xs font-medium text-[var(--accent-gold)] hover:underline whitespace-nowrap"
+                      >
+                        {locale === 'bn' ? 'স্কোপড কোট' : 'Scoped Quote'}
+                      </AppLink>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={() => addSolutionQuote(sol.id, sol.price_version, sol.price_minor, sol.scope_keys[0])}
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
+                  >
+                    {t.serviceDetail.requestQuote}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </PageTransition>
   );
@@ -165,11 +228,31 @@ export const SolutionsPage: React.FC = () => {
 
 export const PlansPage: React.FC = () => {
   const { catalog, approvedPlans, demoPlans, isDemoMode, locale, t, addToCart } = useApp();
-  const { navigate } = useRouter();
+  const { search, navigate } = useRouter();
+  const focusedPlanId = new URLSearchParams(search).get('plan')?.trim().toUpperCase() ?? '';
+
+  useEffect(() => {
+    if (!focusedPlanId || !catalog) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`plan-${focusedPlanId}`) ?? document.getElementById(`plan-row-${focusedPlanId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusedPlanId, catalog]);
 
   if (!catalog) return <LoadingView />;
 
   const activePlans = isDemoMode ? demoPlans : approvedPlans;
+  const formatPlanStatus = (status: string) => {
+    if (status === 'APPROVED') return locale === 'bn' ? 'অনুমোদিত' : 'Approved';
+    if (status === 'PILOT_GATE') return t.marketplace.pilotNotice;
+    return t.marketplace.draftNotice;
+  };
+  const focusedPlan = focusedPlanId
+    ? catalog.managed_plan_tiers.find((p) => p.id.toUpperCase() === focusedPlanId) ?? null
+    : null;
 
   return (
     <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
@@ -183,10 +266,34 @@ export const PlansPage: React.FC = () => {
         </h1>
         <p className="text-sm sm:text-base text-[var(--text-secondary)]">
           {locale === 'bn'
-            ? '৯টি ম্যানেজড প্ল্যান পরিবার ও ১০টি স্তর। সকল উৎস দর খসড়া অবস্থায় রয়েছে; কোনো স্বয়ংক্রিয় কার্ড চার্জ বা অটো-বিলিং নেই — মাসিক নবায়ন ম্যানুয়ালি যাচাই করা হয়।'
-            : '9 managed plan families across 10 tiers. Source rates remain PRE_RELEASE; renewals are handled manually with zero silent recurring auto-charges.'}
+            ? '৯টি ম্যানেজড প্ল্যান পরিবার ও ১০টি স্তর। অনুমোদনের আগে দরগুলো কোটেশনযোগ্য থাকে; কোনো স্বয়ংক্রিয় কার্ড চার্জ বা অটো-বিলিং নেই — প্রতিটি নবায়ন ম্যানুয়ালি যাচাই করা হয়।'
+            : '9 managed plan families across 10 tiers. Catalog pricing remains quote-gated until founder approval; renewals are manual with zero silent recurring auto-charges.'}
         </p>
       </div>
+
+      {focusedPlan && (
+        <div
+          style={{
+            borderColor: 'var(--border-gold-strong)',
+            backgroundColor: 'var(--semantic-amber-bg)',
+          }}
+          className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <span className="text-[var(--text-primary)]">
+            <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-1.5">{focusedPlan.id}</span>
+            {locale === 'bn'
+              ? `নির্বাচিত ম্যানেজড প্ল্যান প্রদর্শিত হচ্ছে: ${focusedPlan.name_bn}`
+              : `Highlighted plan tier: ${focusedPlan.name_en}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate('/plans')}
+            className="font-semibold text-[var(--accent-gold)] hover:underline"
+          >
+            {locale === 'bn' ? 'হাইলাইট সরান' : 'Clear highlight'}
+          </button>
+        </div>
+      )}
 
       {activePlans.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -197,7 +304,7 @@ export const PlansPage: React.FC = () => {
             >
               <div className="flex items-center justify-between text-xs">
                 <span className="font-tabular font-semibold text-[var(--accent-gold)]">{plan.id}</span>
-                <StatusLabel tone="gold" bordered label={t.common.demoBadge} />
+                <StatusLabel tone="gold" bordered label={isDemoMode ? t.common.demoBadge : locale === 'bn' ? 'অনুমোদিত' : 'Approved'} />
               </div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                 {locale === 'bn' ? plan.name_bn : plan.name_en}
@@ -221,8 +328,8 @@ export const PlansPage: React.FC = () => {
                       addons: [],
                       snapshot_price_version: plan.price_version,
                       snapshot_unit_price_minor: plan.price_minor,
-                      is_demo_rate: true,
-                      demo_label: 'DEMO_APPROVED_FIXTURE',
+                      is_demo_rate: Boolean(plan.is_demo_synthetic),
+                      demo_label: plan.is_demo_synthetic ? 'DEMO_APPROVED_FIXTURE' : undefined,
                     });
                     navigate('/cart');
                   }}
@@ -249,7 +356,7 @@ export const PlansPage: React.FC = () => {
             {locale === 'bn' ? 'ম্যানেজড প্ল্যান তুলনামূলক তালিকা' : 'Managed Care Plan Comparison Matrix'}
           </h2>
           <span className="text-xs font-tabular text-[var(--text-muted)]">
-            {locale === 'bn' ? '৩০-দিনের ম্যানুয়াল নবায়ন চক্র' : 'FIXED_30_DAYS · Manual Renewal Only'}
+            {locale === 'bn' ? '৩০-দিনের ম্যানুয়াল চক্র · অনুমোদন সাপেক্ষ' : '30-Day Manual Cycle · Approval-Gated'}
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -264,74 +371,80 @@ export const PlansPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
-              {catalog.managed_plan_tiers.map((tier) => (
-                <tr key={`row-${tier.id}`}>
-                  <td className="py-2.5 pr-3 font-tabular font-semibold text-[var(--accent-gold)] whitespace-nowrap">{tier.id}</td>
-                  <td className="py-2.5 px-3 font-medium text-[var(--text-primary)]">
-                    {locale === 'bn' ? tier.name_bn : tier.name_en}
-                  </td>
-                  <td className="py-2.5 px-3 text-[var(--text-secondary)]">
-                    {locale === 'bn' ? tier.allowance_summary_bn : tier.allowance_summary_en}
-                  </td>
-                  <td className="py-2.5 px-3 font-tabular text-[var(--text-primary)] whitespace-nowrap">
-                    {formatBDTMinor(tier.price_minor, locale)}
-                  </td>
-                  <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                    <AppLink
-                      to={buildQuoteContextUrl({ plan: tier.id })}
-                      className="text-[var(--accent-primary)] font-semibold hover:underline"
-                    >
-                      {t.serviceDetail.requestQuote} →
-                    </AppLink>
-                  </td>
-                </tr>
-              ))}
+              {catalog.managed_plan_tiers.map((tier) => {
+                const isRowFocused = focusedPlanId === tier.id.toUpperCase();
+                return (
+                  <tr
+                    key={`row-${tier.id}`}
+                    id={`plan-row-${tier.id}`}
+                    style={isRowFocused ? { backgroundColor: 'var(--semantic-amber-bg)' } : undefined}
+                  >
+                    <td className="py-2.5 pr-3 font-tabular font-semibold text-[var(--accent-gold)] whitespace-nowrap">{tier.id}</td>
+                    <td className="py-2.5 px-3 font-medium text-[var(--text-primary)]">
+                      {locale === 'bn' ? tier.name_bn : tier.name_en}
+                    </td>
+                    <td className="py-2.5 px-3 text-[var(--text-secondary)]">
+                      {locale === 'bn' ? tier.allowance_summary_bn : tier.allowance_summary_en}
+                    </td>
+                    <td className="py-2.5 px-3 font-tabular text-[var(--text-primary)] whitespace-nowrap">
+                      {formatBDTMinor(tier.price_minor, locale)}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                      <AppLink
+                        to={buildQuoteContextUrl({ plan: tier.id })}
+                        className="text-[var(--accent-primary)] font-semibold hover:underline"
+                      >
+                        {t.serviceDetail.requestQuote} →
+                      </AppLink>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {catalog.managed_plan_tiers.map((tier) => (
-          <div
-            key={tier.id}
-            className="rounded-xl p-6 atelier-card atelier-card-interactive flex flex-col justify-between gap-4"
-          >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-tabular font-semibold text-[var(--accent-gold)]">{tier.id}</span>
-                <StatusLabel tone="neutral" icon="lock" bordered label={tier.source_release_status} />
+        {catalog.managed_plan_tiers.map((tier) => {
+          const isFocused = focusedPlanId === tier.id.toUpperCase();
+          return (
+            <div
+              key={tier.id}
+              id={`plan-${tier.id}`}
+              className={`scroll-mt-24 rounded-xl p-6 atelier-card atelier-card-interactive flex flex-col justify-between gap-4 ${
+                isFocused ? 'border-[var(--border-gold-strong)] ring-1 ring-[var(--accent-gold)]' : ''
+              }`}
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-tabular font-semibold text-[var(--accent-gold)]">{tier.id}</span>
+                  <StatusLabel
+                    tone={tier.source_release_status === 'PILOT_GATE' ? 'gold' : 'neutral'}
+                    icon="lock"
+                    bordered
+                    label={formatPlanStatus(tier.source_release_status)}
+                  />
+                </div>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  {locale === 'bn' ? tier.name_bn : tier.name_en}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {locale === 'bn' ? tier.allowance_summary_bn : tier.allowance_summary_en}
+                </p>
               </div>
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                {locale === 'bn' ? tier.name_bn : tier.name_en}
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                {locale === 'bn' ? tier.allowance_summary_bn : tier.allowance_summary_en}
-              </p>
+              <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between text-xs">
+                <span className="font-tabular text-[var(--text-primary)]">{formatBDTMinor(tier.price_minor, locale)}</span>
+                <AppLink
+                  to={buildQuoteContextUrl({ plan: tier.id })}
+                  className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0"
+                >
+                  {t.serviceDetail.requestQuote} →
+                </AppLink>
+              </div>
             </div>
-            <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between text-xs">
-              <span className="font-tabular text-[var(--text-primary)]">{formatBDTMinor(tier.price_minor, locale)}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  addToCart({
-                    item_id: `ci-tier-${Date.now().toString(36)}`,
-                    rate_id: tier.id,
-                    parent_id: tier.parent_id,
-                    requested_qty: 1,
-                    addons: [],
-                    snapshot_price_version: tier.price_version,
-                    snapshot_unit_price_minor: tier.price_minor,
-                  });
-                  navigate('/cart');
-                }}
-                className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0"
-              >
-                {t.serviceDetail.requestQuote} →
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </PageTransition>
   );
@@ -451,7 +564,7 @@ export const SearchPage: React.FC = () => {
                 {results.solutions.map((sol) => (
                   <AppLink
                     key={sol.id}
-                    to="/solutions"
+                    to={`/solutions?solution=${encodeURIComponent(sol.id)}`}
                     className="rounded-xl p-5 atelier-card atelier-card-interactive space-y-1.5"
                   >
                     <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">{sol.id}</p>
@@ -460,6 +573,31 @@ export const SearchPage: React.FC = () => {
                     </p>
                     <p className="text-xs text-[var(--text-secondary)]">
                       {locale === 'bn' ? sol.scope_bn : sol.scope_en}
+                    </p>
+                  </AppLink>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {results.plans.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                {t.nav.plans} ({results.plans.length})
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {results.plans.map((plan) => (
+                  <AppLink
+                    key={plan.id}
+                    to={`/plans?plan=${encodeURIComponent(plan.id)}`}
+                    className="rounded-xl p-5 atelier-card atelier-card-interactive space-y-1.5"
+                  >
+                    <p className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">{plan.id}</p>
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      {locale === 'bn' ? plan.name_bn : plan.name_en}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {locale === 'bn' ? plan.allowance_summary_bn : plan.allowance_summary_en}
                     </p>
                   </AppLink>
                 ))}
@@ -821,7 +959,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[#0B0C0E] p-4 flex justify-center">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-4 flex justify-center">
             <div
               ref={previewRef}
               className={`@container min-w-0 rounded-lg border border-white/10 bg-[#14161B] text-[#F6F2E8] p-6 space-y-6 ${
@@ -865,7 +1003,7 @@ export const LaunchSitePreviewPage: React.FC = () => {
                     </div>
                     <p className="text-sm font-medium">{sku.name}</p>
                     <div className="flex flex-wrap items-center justify-between gap-1 text-xs pt-1">
-                      <span className="font-tabular text-[#C6A66D]">{formatBDTMinor(sku.priceMinor, locale)}</span>
+                      <span className="font-tabular text-[var(--msit-gold)]">{formatBDTMinor(sku.priceMinor, locale)}</span>
                       <span className="underline" style={{ color: accentHex }}>
                         {locale === 'bn' ? 'পণ্যের খোঁজ নিন' : 'Order inquiry'}
                       </span>

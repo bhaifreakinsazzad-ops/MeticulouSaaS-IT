@@ -1168,7 +1168,7 @@ export const AdminDeliveriesPage: React.FC = () => {
               />
             </div>
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-4 space-y-2.5">
-              <p className="text-xs font-semibold text-[#C6A66D]">
+              <p className="text-xs font-semibold text-[var(--accent-gold)]">
                 {locale === 'bn' ? 'ফাউন্ডার ডেলিভারি QA চেকলিস্ট' : 'Founder Delivery QA Review Checklist'}
               </p>
               <div className="space-y-2">

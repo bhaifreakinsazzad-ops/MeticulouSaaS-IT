@@ -278,6 +278,64 @@ export const WorkspaceOverview: React.FC = () => {
             )}
           </section>
 
+          {/* Clear Separation: Client Action vs Agency Review vs Payment vs Execution */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="atelier-card rounded-xl p-4 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                {locale === 'bn' ? 'ক্লায়েন্ট করণীয়' : 'Client Action Required'}
+              </p>
+              <p className="font-tabular text-lg font-semibold text-[var(--text-primary)]">
+                {onboarding.checklist.filter((c) => c.status === 'ACTION_REQUIRED' || c.status === 'REJECTED').length}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {locale === 'bn' ? 'ইনপুট বা অনুমোদন প্রয়োজন' : 'Inputs or sign-offs waiting on you'}
+              </p>
+            </div>
+            <div className="atelier-card rounded-xl p-4 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--semantic-blue)' }}>
+                {locale === 'bn' ? 'এজেন্সি পর্যালোচনা' : 'Pending Review'}
+              </p>
+              <p className="font-tabular text-lg font-semibold text-[var(--text-primary)]">
+                {onboarding.checklist.filter((c) => c.status === 'WAITING_FOR_REVIEW' || c.status === 'SUBMITTED').length}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {locale === 'bn' ? 'ফাউন্ডার যাচাইয়ের অপেক্ষায়' : 'Submitted & awaiting founder review'}
+              </p>
+            </div>
+            <div className="atelier-card rounded-xl p-4 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--semantic-amber)' }}>
+                {locale === 'bn' ? 'পেমেন্ট অবস্থা' : 'Payment Status'}
+              </p>
+              <p className="font-tabular text-lg font-semibold text-[var(--text-primary)]">
+                {ordersUnavailable
+                  ? '—'
+                  : orders.filter((o) => o.balance_due_minor > 0 && o.state !== 'CANCELLED').length}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {locale === 'bn' ? 'বকেয়া বা যাচাইকৃত অর্ডার' : 'Orders with pending balance'}
+              </p>
+            </div>
+            <div className="atelier-card rounded-xl p-4 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--semantic-emerald)' }}>
+                {locale === 'bn' ? 'কাজের প্রস্তুতি' : 'Execution Readiness'}
+              </p>
+              <p className="font-tabular text-lg font-semibold text-[var(--text-primary)]">
+                {onboarding.readyForExecution
+                  ? locale === 'bn'
+                    ? 'প্রস্তুত'
+                    : 'Ready'
+                  : locale === 'bn'
+                    ? 'চলমান'
+                    : 'In Setup'}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {locale === 'bn'
+                  ? 'প্রোফাইল, স্কোপ ও ইনপুট সমন্বয়'
+                  : 'Profile, scope & onboarding alignment'}
+              </p>
+            </div>
+          </div>
+
           {/* Factual Derived Metrics (Unavailable shows '—', never fake 0) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="atelier-card rounded-xl p-5 space-y-1">

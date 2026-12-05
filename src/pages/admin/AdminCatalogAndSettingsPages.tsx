@@ -55,7 +55,7 @@ export const AdminCustomersPage: React.FC = () => {
                 </div>
                 <div className="text-right font-tabular text-xs">
                   <p>{c.orders_count} orders</p>
-                  <p className="text-emerald-400">{formatBDTMinor(c.verified_paid_minor, locale)}</p>
+                  <p style={{ color: 'var(--semantic-emerald)' }}>{formatBDTMinor(c.verified_paid_minor, locale)}</p>
                 </div>
               </div>
             ))}
@@ -120,12 +120,16 @@ export const AdminCatalogPage: React.FC = () => {
         </div>
 
         {errorMsg && <ErrorView message={errorMsg} />}
-        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
+        {statusMsg && (
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+            {statusMsg}
+          </p>
+        )}
 
         {editingSvc && (
           <form
             onSubmit={handleSave}
-            className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+            className="rounded-xl border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
               <p className="font-semibold text-sm text-[var(--text-primary)]">
@@ -184,7 +188,7 @@ export const AdminCatalogPage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 font-medium text-white"
             >
               <Check className="w-3.5 h-3.5" />
               <span>{saving ? 'Saving...' : 'Save Service Draft'}</span>
@@ -199,7 +203,7 @@ export const AdminCatalogPage: React.FC = () => {
             {catalog.services.map((s) => (
               <div key={s.id} className="p-4 flex items-center justify-between gap-3 text-xs">
                 <div>
-                  <span className="font-tabular font-semibold text-[#C6A66D] mr-2">{s.id}</span>
+                  <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">{s.id}</span>
                   <span className="font-medium text-[var(--text-primary)]">{locale === 'bn' ? s.name_bn : s.name_en}</span>
                 </div>
                 <div className="flex items-center gap-3">
@@ -209,7 +213,7 @@ export const AdminCatalogPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => beginEdit(s)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[#C6A66D]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--border-gold-strong)]"
                   >
                     <Edit3 className="w-3 h-3" />
                     <span>Edit</span>
@@ -352,12 +356,16 @@ export const AdminPricesPage: React.FC = () => {
         </div>
 
         {errorMsg && <ErrorView message={errorMsg} />}
-        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
+        {statusMsg && (
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+            {statusMsg}
+          </p>
+        )}
 
         {editingRate && (
           <form
             onSubmit={handleSaveRate}
-            className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+            className="rounded-xl border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
               <p className="font-semibold text-sm text-[var(--text-primary)]">
@@ -418,12 +426,19 @@ export const AdminPricesPage: React.FC = () => {
             </div>
 
             {activeFlag && (
-              <label className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
+              <label
+                style={{
+                  borderColor: 'var(--semantic-amber-border)',
+                  backgroundColor: 'var(--semantic-amber-bg)',
+                  color: 'var(--semantic-amber)',
+                }}
+                className="flex items-start gap-2 rounded-lg border p-3"
+              >
                 <input
                   type="checkbox"
                   checked={confirmApprove}
                   onChange={(e) => setConfirmApprove(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 accent-[var(--accent-primary)]"
                 />
                 <span>
                   Founder Confirmation: Activating {editingRate.id} at {priceMajor || '0.00'} BDT publishes a new immutable price version.
@@ -434,7 +449,7 @@ export const AdminPricesPage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 font-medium text-white"
             >
               {saving ? 'Saving...' : 'Save Rate Draft / Version'}
             </button>
@@ -442,7 +457,7 @@ export const AdminPricesPage: React.FC = () => {
         )}
 
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-[#C6A66D]">
+          <h2 className="text-sm font-semibold text-[var(--accent-gold)]">
             {isDemoMode ? `Synthetic DEMO Fixtures (${approvedRates.length})` : `Approved Live Rates (${approvedRates.length})`}
           </h2>
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] divide-y divide-[var(--border-hairline)]">
@@ -454,7 +469,7 @@ export const AdminPricesPage: React.FC = () => {
                   <span className="font-tabular font-semibold text-[var(--text-primary)]">
                     {r.id} ({r.mode})
                   </span>
-                  <span className="font-tabular text-[#C6A66D]">{formatBDTMinor(r.price_minor, locale)}</span>
+                  <span className="font-tabular text-[var(--accent-gold)]">{formatBDTMinor(r.price_minor, locale)}</span>
                 </div>
               ))
             )}
@@ -483,7 +498,7 @@ export const AdminPricesPage: React.FC = () => {
                     onClick={() => setCategoryTab(tabKey)}
                     className={`rounded-lg border px-3 py-1.5 font-medium transition-colors disabled:opacity-50 ${
                       categoryTab === tabKey
-                        ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
+                        ? 'border-[var(--border-gold-strong)] bg-[var(--surface-subtle)] text-[var(--text-primary)]'
                         : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -495,7 +510,7 @@ export const AdminPricesPage: React.FC = () => {
                 type="button"
                 onClick={() => void fetchDraftRates()}
                 disabled={loadStatus === 'loading'}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[#C6A66D] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--border-gold-strong)] disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadStatus === 'loading' ? 'animate-spin' : ''}`} />
                 <span>Refresh Drafts</span>
@@ -505,14 +520,20 @@ export const AdminPricesPage: React.FC = () => {
             {loadStatus === 'loading' ? (
               <ConsoleSkeleton variant="table" rows={5} />
             ) : editingLocked ? (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-5 space-y-3 text-xs">
+              <div
+                style={{
+                  borderColor: 'var(--semantic-amber-border)',
+                  backgroundColor: 'var(--semantic-amber-bg)',
+                }}
+                className="rounded-xl border p-5 space-y-3 text-xs"
+              >
                 <div className="flex items-start gap-2.5">
-                  <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <Lock className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--semantic-amber)' }} />
                   <div className="space-y-1">
-                    <p className="font-semibold text-amber-200">
+                    <p className="font-semibold" style={{ color: 'var(--semantic-amber)' }}>
                       Founder Draft Rate Governance Locked (Fail-Closed)
                     </p>
-                    <p className="text-amber-100/90">
+                    <p className="text-[var(--text-secondary)]">
                       {unexpectedEmptyIntegrityLock
                         ? 'Integrity check: authorized draft query returned 0 records. Editing is locked to prevent accidental null overwrites.'
                         : draftState.error?.message ?? 'Private founder rate drafts could not be verified.'}
@@ -522,7 +543,7 @@ export const AdminPricesPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void fetchDraftRates()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[var(--surface-canvas)] px-3 py-1.5 font-medium text-amber-200 hover:border-amber-300"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] px-3 py-1.5 font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)]"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Retry</span>
@@ -533,7 +554,7 @@ export const AdminPricesPage: React.FC = () => {
                 {visibleCanonicalRates.map((r) => (
                   <div key={r.id} className="p-3 flex items-center justify-between gap-3 text-xs">
                     <span>
-                      <span className="font-tabular text-[#C6A66D] mr-2">{r.id}</span>
+                      <span className="font-tabular text-[var(--accent-gold)] mr-2">{r.id}</span>
                       {r.name_en}
                     </span>
                     <div className="flex items-center gap-3 shrink-0">
@@ -543,7 +564,7 @@ export const AdminPricesPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => beginEditRate(r)}
-                        className="rounded border border-[var(--border-hairline)] px-2 py-1 hover:border-[#C6A66D]"
+                        className="rounded border border-[var(--border-hairline)] px-2 py-1 hover:border-[var(--border-gold-strong)]"
                       >
                         Edit
                       </button>
@@ -569,7 +590,7 @@ export const AdminPlansPage: React.FC = () => {
           {[...approvedPlans, ...(catalog?.managed_plan_tiers ?? [])].map((p) => (
             <div key={p.id} className="p-4 flex items-center justify-between text-xs">
               <div>
-                <p className="font-tabular text-[#C6A66D]">{p.id}</p>
+                <p className="font-tabular text-[var(--accent-gold)]">{p.id}</p>
                 <p className="font-medium text-[var(--text-primary)]">{p.name_en}</p>
               </div>
               <span className="font-tabular text-[var(--text-muted)]">{formatBDTMinor(p.price_minor, locale)}</span>
@@ -623,7 +644,11 @@ export const AdminContentPage: React.FC = () => {
             }}
             className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-5 text-sm"
           >
-            {saved && <p className="text-xs text-emerald-400">Saved homepage content and public contact settings.</p>}
+            {saved && (
+              <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+                Saved homepage content and public contact settings.
+              </p>
+            )}
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Hero Headline (BN)</label>
               <input
@@ -705,7 +730,7 @@ export const AdminContentPage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#2459E0] px-5 py-2 text-xs font-medium text-white disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-5 py-2 text-xs font-medium text-white disabled:opacity-50"
             >
               {saving ? 'Saving...' : t.common.save}
             </button>
@@ -868,7 +893,11 @@ export const AdminSettingsPage: React.FC = () => {
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.admin.settings}</h1>
         {errorMsg && <ErrorView message={errorMsg} />}
-        {statusMsg && <p className="text-xs font-medium text-emerald-400">{statusMsg}</p>}
+        {statusMsg && (
+          <p className="text-xs font-medium" style={{ color: 'var(--semantic-emerald)' }}>
+            {statusMsg}
+          </p>
+        )}
 
         {loading ? (
           <ConsoleSkeleton variant="form" />
@@ -877,7 +906,7 @@ export const AdminSettingsPage: React.FC = () => {
             {editingMethod && (
               <form
                 onSubmit={handleSaveConfig}
-                className="rounded-xl border border-[#C6A66D]/50 bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
+                className="rounded-xl border border-[var(--border-gold-strong)] bg-[var(--surface-elevated)] p-5 space-y-4 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <p className="font-semibold text-sm text-[var(--text-primary)]">
@@ -933,8 +962,8 @@ export const AdminSettingsPage: React.FC = () => {
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2 items-center">
-                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2 hover:border-[#C6A66D] cursor-pointer text-xs shrink-0">
-                      <Upload className="w-3.5 h-3.5 text-[#C6A66D]" />
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3.5 py-2 hover:border-[var(--border-gold-strong)] cursor-pointer text-xs shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[var(--accent-gold)]" />
                       <span>{uploadingQr ? 'Uploading...' : qrObjectKey ? 'Replace QR Image' : 'Upload QR Image'}</span>
                       <input
                         type="file"
@@ -993,12 +1022,19 @@ export const AdminSettingsPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                <label className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200 cursor-pointer">
+                <label
+                  style={{
+                    borderColor: 'var(--semantic-amber-border)',
+                    backgroundColor: 'var(--semantic-amber-bg)',
+                    color: 'var(--semantic-amber)',
+                  }}
+                  className="flex items-start gap-2 rounded-lg border p-3 cursor-pointer"
+                >
                   <input
                     type="checkbox"
                     checked={termsConfirmed}
                     onChange={(e) => setTermsConfirmed(e.target.checked)}
-                    className="mt-0.5"
+                    className="mt-0.5 accent-[var(--accent-primary)]"
                   />
                   <span>
                     Founder Commercial Gate: I confirm this receiver account complies with provider merchant/commercial terms and is authorized for authenticated order payment instructions.
@@ -1007,7 +1043,7 @@ export const AdminSettingsPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-[#2459E0] px-4 py-2 font-medium text-white"
+                  className="rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 font-medium text-white"
                 >
                   {saving ? 'Saving...' : 'Save Receiver Configuration'}
                 </button>
@@ -1038,7 +1074,7 @@ export const AdminSettingsPage: React.FC = () => {
                         type="button"
                         disabled={!canSwitchEditingMethod(uploadingQr, saving)}
                         onClick={() => beginEditMethod(m)}
-                        className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs hover:border-[#C6A66D] disabled:opacity-50"
+                        className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs hover:border-[var(--border-gold-strong)] disabled:opacity-50"
                       >
                         Configure
                       </button>
@@ -1063,7 +1099,7 @@ export const AdminSettingsPage: React.FC = () => {
 
             {content && (
               <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-2 text-xs">
-                <p className="font-tabular font-semibold text-[#C6A66D]">Policy Version: {content.universal_policy_version}</p>
+                <p className="font-tabular font-semibold text-[var(--accent-gold)]">Policy Version: {content.universal_policy_version}</p>
                 <p className="text-[var(--text-secondary)]">{content.universal_policy_summary_en}</p>
               </section>
             )}
@@ -1095,7 +1131,7 @@ export const AdminAuditPage: React.FC = () => {
             {queues.audit_events.map((ev) => (
               <div key={ev.id} className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="font-tabular font-semibold text-[#C6A66D] mr-2">{ev.action}</span>
+                  <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">{ev.action}</span>
                   <span className="text-[var(--text-primary)]">{ev.summary}</span>
                 </div>
                 <span className="font-tabular text-[var(--text-muted)]">{formatDhakaTime(ev.created_at_utc, locale)}</span>

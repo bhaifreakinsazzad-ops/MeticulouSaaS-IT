@@ -494,6 +494,78 @@ test('provisionRequirementsForOrder aligns deterministic categories with 0019 SQ
   assert.deepEqual(generic.map((r) => r.requirement_key), ['BUSINESS_PROFILE', 'SCOPE_REQUIREMENTS_BRIEF', 'OPTIONAL_SUPPORTING_FILES']);
 });
 
+test('provisionRequirementsForOrder maps K02 cleanly without storefront SKUs and computes true unions for composite solutions K03/K04', () => {
+  const now = '2026-01-01T00:00:00.000Z';
+
+  // Even if brief_summary mentions "commerce", K02 expands to B01/D03/D04/D05 only and MUST NOT require SKUs
+  const k02 = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Founder identity kit and commerce company pitch deck',
+      lines: [makeLine('K02', 'Founder Identity & Pitch Pack')],
+    }),
+    true,
+    now,
+  );
+  assert.deepEqual(
+    k02.map((r) => r.requirement_key),
+    ['BUSINESS_PROFILE', 'CREATIVE_SOURCE_ASSETS', 'CREATIVE_COPY_OUTLINE'],
+  );
+
+  // K03 combines W01-BUSINESS + B01-LOGO + G01-TRIPLE -> union of Web + Creative + Growth
+  const k03 = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Business launchpad setup',
+      lines: [makeLine('K03', 'Business Launchpad Pro')],
+    }),
+    true,
+    now,
+  );
+  assert.deepEqual(
+    k03.map((r) => r.requirement_key),
+    [
+      'BUSINESS_PROFILE',
+      'WEB_BRAND_ASSETS',
+      'WEB_COPY_GOAL_BRIEF',
+      'CREATIVE_SOURCE_ASSETS',
+      'CREATIVE_COPY_OUTLINE',
+      'GROWTH_TRACKING_ACCESS',
+    ],
+  );
+
+  // K04 accepted quote with QT-* order line expands via quoteItems -> Storefront + Creative + Growth
+  const k04FromQuote = provisionRequirementsForOrder(
+    makeOrder('AWAITING_PAYMENT', {
+      brief_summary: 'Accepted custom offer',
+      lines: [makeLine('QT-2026-0001', 'Accepted Quote')],
+    }),
+    true,
+    now,
+    [
+      {
+        item_id: 'i1',
+        rate_id: 'K04',
+        parent_id: 'SOLUTIONS',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'v1',
+        snapshot_unit_price_minor: 500000,
+      },
+    ],
+  );
+  assert.deepEqual(
+    k04FromQuote.map((r) => r.requirement_key),
+    [
+      'BUSINESS_PROFILE',
+      'STOREFRONT_BRAND_LOGO',
+      'STOREFRONT_CATALOG_SKUS',
+      'STOREFRONT_LAUNCH_BRIEF',
+      'CREATIVE_SOURCE_ASSETS',
+      'CREATIVE_COPY_OUTLINE',
+      'GROWTH_TRACKING_ACCESS',
+    ],
+  );
+});
+
 
 
 test('real orders fail closed when project requirements are absent, unpaid or awaiting profile review', () => {

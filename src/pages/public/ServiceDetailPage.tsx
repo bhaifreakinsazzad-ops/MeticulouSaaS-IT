@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { trackConversionEvent } from '../../domain/analytics';
 import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { calculateCartPricing, formatBDTMinor } from '../../domain/pricing';
+import { getServiceGuidance } from '../../domain/serviceGuidance';
 import type { AddonDTO, CartItemInput, RateOptionDTO, ServiceFamilyDTO } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -400,7 +401,15 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                         {rate.id} · {t.modes[rate.mode]}
                       </span>
                       <span className="text-xs font-medium text-[var(--text-muted)]">
-                        {rate.is_demo_synthetic ? t.common.demoBadge : rate.source_release_status}
+                        {rate.is_demo_synthetic
+                          ? t.common.demoBadge
+                          : rate.source_release_status === 'APPROVED'
+                            ? locale === 'bn'
+                              ? 'অনুমোদিত'
+                              : 'Approved'
+                            : rate.source_release_status === 'PILOT_GATE'
+                              ? t.marketplace.pilotNotice
+                              : t.marketplace.draftNotice}
                       </span>
                     </div>
 
@@ -650,90 +659,156 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         </aside>
       </div>
 
-      {/* Rich Structured Service Architecture Sections (Strictly Grounded in Catalog & Commercial Rules) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-hairline)]">
-        <div className="atelier-card rounded-xl p-5 space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
-            {locale === 'bn' ? 'অন্তর্ভুক্ত ডেলিভারেবল ও ক্লায়েন্ট ইনপুট' : 'Deliverables, Inputs & Exclusions'}
-          </p>
-          {selectedRate && (
-            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-              <span className="font-semibold">{selectedRate.id}:</span>{' '}
-              {locale === 'bn' ? selectedRate.scope_bn : selectedRate.scope_en}
-            </p>
-          )}
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {locale === 'bn'
-              ? 'কাজ শুরুর পূর্বে ব্যবসার প্রোফাইল, ব্র্যান্ড লোগো/ফাইল ও লক্ষ্য ওয়ার্কস্পেসে জমা দিন। তৃতীয় পক্ষের ডোমেইন, ক্লাউড হোস্টিং বা বিজ্ঞাপনের বিল আলাদা। ব্রিফে কখনোই পাসওয়ার্ড বা ওটিপি দেবেন না।'
-              : 'Provide business profile, brand files, and goals in Workspace after ordering. Third-party domain, cloud hosting, and ad-spend bills stay separate unless noted. Never paste passwords or OTPs.'}
-          </p>
-          <AppLink
-            to={buildQuoteContextUrl({
-              service: service.id,
-              rate: selectedRate?.id,
-              addons: selectedAddonIds,
-            })}
-            className="inline-flex text-xs font-semibold text-[var(--accent-primary)] hover:underline"
-          >
-            {locale === 'bn' ? '৭-বিভাগ কোটেশন টেমপ্লেট খুলুন →' : 'Open Scoped Brief Template →'}
-          </AppLink>
-        </div>
+      {/* Rich Structured Service Architecture Sections (Strictly Grounded in Catalog, 0021 & Onboarding Rules) */}
+      {(() => {
+        const guidance = getServiceGuidance(service, selectedRate);
+        const deliverables = locale === 'bn' ? guidance.deliverables_bn : guidance.deliverables_en;
+        const exclusions = locale === 'bn' ? guidance.exclusions_bn : guidance.exclusions_en;
+        const clientInputs = locale === 'bn' ? guidance.required_inputs_bn : guidance.required_inputs_en;
+        return (
+          <section className="space-y-6 pt-6 border-t border-[var(--border-hairline)]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="atelier-card rounded-xl p-5 space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  {locale === 'bn' ? 'উপযুক্ততা ও অন্তর্ভুক্ত ডেলিভারেবল' : 'Business Fit & Included Deliverables'}
+                </p>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {locale === 'bn' ? guidance.fit_bn : guidance.fit_en}
+                </p>
+                {selectedRate && (
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3">
+                    <span className="font-semibold text-[var(--accent-gold)]">{selectedRate.id}:</span>{' '}
+                    {locale === 'bn' ? selectedRate.scope_bn : selectedRate.scope_en}
+                  </p>
+                )}
+                <ul className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+                  {deliverables.map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[var(--semantic-emerald)] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
-        <div className="atelier-card rounded-xl p-5 space-y-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
-            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'Zero Double-Billing ও রিভিশন নীতি' : 'Zero Double-Billing & Revisions'}</span>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {service.id === 'W03'
-              ? locale === 'bn'
-                ? 'W03 LaunchSite ও K01 সমাধান প্যাকেজ একই মূল স্কোপ ব্যবহার করে — বান্ডেল নিলে একক সেবার জন্য দুবার বিল হয় না। অর্ডারের নির্ধারিত সীমার মধ্যে রিভিশন পরিচালিত হয়।'
-                : 'W03 LaunchSite links with K01 solution bundle under single-line accounting — selecting a bundle excludes duplicate standalone billing, with bounded revisions per order.'
-              : locale === 'bn'
-                ? 'অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় (Zero Double-Billing) এবং অর্ডার অনুযায়ী নির্ধারিত রিভিশন সীমার মধ্যে ডেলিভারি অনুমোদন পরিচালিত হয়।'
-                : 'Add-ons bind strictly to compatible parent services with zero overlapping charge, and deliverables follow bounded revision allowances per order.'}
-          </p>
-        </div>
-
-        <div className="atelier-card rounded-xl p-5 space-y-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
-            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>
-              {containingSolutions.length > 0
-                ? locale === 'bn'
-                  ? 'সংশ্লিষ্ট সমাধান প্যাকেজ'
-                  : 'Included in Signature Solutions'
-                : locale === 'bn'
-                  ? 'একই বিভাগের অন্যান্য সেবা'
-                  : 'Related Services'}
-            </span>
-          </div>
-          {containingSolutions.length > 0 && (
-            <div className="space-y-1.5 text-xs">
-              {containingSolutions.slice(0, 2).map((sol) => (
-                <AppLink key={sol.id} to="/solutions" className="block text-[var(--text-primary)] hover:text-[var(--accent-gold)]">
-                  <span className="font-tabular text-[var(--accent-gold)] mr-1">{sol.id}</span>
-                  {locale === 'bn' ? sol.name_bn : sol.name_en} →
-                </AppLink>
-              ))}
-            </div>
-          )}
-          {relatedServices.length > 0 && (
-            <div className="space-y-1.5 text-xs pt-1 border-t border-[var(--border-hairline)]">
-              {relatedServices.map((relSvc) => (
+              <div className="atelier-card rounded-xl p-5 space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  {locale === 'bn' ? 'সেবা-নির্দিষ্ট ক্লায়েন্ট ইনপুট' : 'Service-Specific Client Inputs Required'}
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {locale === 'bn'
+                    ? 'অর্ডার বা কোটেশনের পর এই সেবার জন্য নিচের নির্দিষ্ট তথ্য ওয়ার্কস্পেসে জমা দিতে হবে:'
+                    : 'Specific items collected in your Workspace for this capability (no unrelated forms):'}
+                </p>
+                <ul className="space-y-1.5 text-xs text-[var(--text-primary)]">
+                  {clientInputs.map((inputItem) => (
+                    <li key={inputItem} className="flex items-start gap-2">
+                      <span aria-hidden="true" className="font-tabular text-[var(--accent-gold)] font-semibold">•</span>
+                      <span>{inputItem}</span>
+                    </li>
+                  ))}
+                </ul>
                 <AppLink
-                  key={relSvc.id}
-                  to={`/services/${relSvc.slug}`}
-                  className="block text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  to={buildQuoteContextUrl({
+                    service: service.id,
+                    rate: selectedRate?.id,
+                    addons: selectedAddonIds,
+                  })}
+                  className="inline-flex text-xs font-semibold text-[var(--accent-primary)] hover:underline pt-1"
                 >
-                  <span className="font-tabular text-[var(--accent-gold)] mr-1">{relSvc.id}</span>
-                  {locale === 'bn' ? relSvc.name_bn : relSvc.name_en} →
+                  {locale === 'bn' ? 'স্কোপড কোটেশন ব্রিফ খুলুন →' : 'Open Scoped Quote Brief →'}
                 </AppLink>
-              ))}
+              </div>
             </div>
-          )}
-        </div>
-      </section>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="atelier-card rounded-xl p-5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{locale === 'bn' ? 'Zero Double-Billing ও রিভিশন' : 'Zero Double-Billing & Revisions'}</span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {locale === 'bn' ? guidance.revision_policy_bn : guidance.revision_policy_en}
+                </p>
+              </div>
+
+              <div className="atelier-card rounded-xl p-5 space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  {locale === 'bn' ? 'বহির্ভূত বিষয় ও বাহ্যিক নির্ভরতা' : 'Exclusions & External Dependencies'}
+                </p>
+                <ul className="space-y-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {exclusions.map((ex) => (
+                    <li key={ex}>• {ex}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="atelier-card rounded-xl p-5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {containingSolutions.length > 0
+                      ? locale === 'bn'
+                        ? 'সংশ্লিষ্ট সমাধান প্যাকেজ'
+                        : 'Included in Signature Solutions'
+                      : locale === 'bn'
+                        ? 'একই বিভাগের অন্যান্য সেবা'
+                        : 'Related Services'}
+                  </span>
+                </div>
+                {containingSolutions.length > 0 && (
+                  <div className="space-y-1.5 text-xs">
+                    {containingSolutions.slice(0, 3).map((sol) => (
+                      <AppLink
+                        key={sol.id}
+                        to={`/solutions?solution=${encodeURIComponent(sol.id)}`}
+                        className="block text-[var(--text-primary)] hover:text-[var(--accent-gold)]"
+                      >
+                        <span className="font-tabular text-[var(--accent-gold)] mr-1">{sol.id}</span>
+                        {locale === 'bn' ? sol.name_bn : sol.name_en} →
+                      </AppLink>
+                    ))}
+                  </div>
+                )}
+                {relatedServices.length > 0 && (
+                  <div className="space-y-1.5 text-xs pt-2 border-t border-[var(--border-hairline)]">
+                    {relatedServices.map((relSvc) => (
+                      <AppLink
+                        key={relSvc.id}
+                        to={`/services/${relSvc.slug}`}
+                        className="block text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <span className="font-tabular text-[var(--accent-gold)] mr-1">{relSvc.id}</span>
+                        {locale === 'bn' ? relSvc.name_bn : relSvc.name_en} →
+                      </AppLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {guidance.faqs.length > 0 && (
+              <div className="atelier-card rounded-xl p-5 space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+                  {locale === 'bn' ? 'সেবা সম্পর্কিত প্রশ্নোত্তর' : 'Service-Specific FAQs'}
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {guidance.faqs.map((item) => (
+                    <div key={item.q_en} className="space-y-1">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
+                        {locale === 'bn' ? item.q_bn : item.q_en}
+                      </p>
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        {locale === 'bn' ? item.a_bn : item.a_en}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Mobile Compact Sticky Bottom Summary Bar (<= 68px = ~8% of 844px viewport) */}
       {selectedRate && (

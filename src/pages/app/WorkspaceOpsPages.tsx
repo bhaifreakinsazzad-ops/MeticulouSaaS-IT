@@ -56,8 +56,8 @@ export const SubscriptionsPage: React.FC = () => {
           <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.subscriptions}</h1>
           <p className="text-xs text-[var(--text-muted)]">
             {locale === 'bn'
-              ? 'সাবস্ক্রিপশন মেয়াদ: প্রতি সক্রিয় চক্রের জন্য নির্ধারিত ৩০ দিন (FIXED_30_DAYS) — ম্যানুয়াল পেমেন্ট যাচাইয়ের পর ফাউন্ডার দ্বারা সক্রিয় হয়।'
-              : 'Billing basis: Fixed 30-day cycles (FIXED_30_DAYS, provisional policy) activated manually after payment verification.'}
+              ? 'সাবস্ক্রিপশন মেয়াদ: প্রতি সক্রিয় চক্রের জন্য নির্ধারিত ৩০ দিন — ম্যানুয়াল পেমেন্ট যাচাইয়ের পর ফাউন্ডার দ্বারা সক্রিয় হয়।'
+              : 'Billing basis: Fixed 30-day cycles activated manually after payment verification.'}
           </p>
         </div>
         {errorMsg && <ErrorView message={errorMsg} />}
@@ -85,7 +85,29 @@ export const SubscriptionsPage: React.FC = () => {
                         label={t.subscriptionStates[sub.status]}
                       />
                       {sub.entitlement_status && sub.entitlement_status !== sub.status && (
-                        <StatusLabel bordered tone="rose" label={sub.entitlement_status} />
+                        <StatusLabel
+                          bordered
+                          tone={sub.entitlement_status === 'UNDERFUNDED_REVIEW' || sub.entitlement_status === 'SUSPENDED' ? 'rose' : 'neutral'}
+                          label={
+                            sub.entitlement_status === 'UNDERFUNDED_REVIEW'
+                              ? locale === 'bn'
+                                ? 'অর্থায়ন পর্যালোচনা'
+                                : 'Funding Review'
+                              : sub.entitlement_status === 'SUSPENDED'
+                                ? locale === 'bn'
+                                  ? 'স্থগিত'
+                                  : 'Suspended'
+                                : sub.entitlement_status === 'EXCEPTION_APPROVED'
+                                  ? locale === 'bn'
+                                    ? 'বিশেষ অনুমোদিত'
+                                    : 'Exception Approved'
+                                  : sub.entitlement_status === 'ACTIVE'
+                                    ? locale === 'bn'
+                                      ? 'সক্রিয় অধিকার'
+                                      : 'Entitled'
+                                    : sub.entitlement_status
+                          }
+                        />
                       )}
                     </div>
                     <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -93,7 +115,7 @@ export const SubscriptionsPage: React.FC = () => {
                     </h2>
                   </div>
                   <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
-                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / 30d
+                    {formatBDTMinor(sub.monthly_amount_minor, locale)} / {locale === 'bn' ? '৩০ দিন' : '30d'}
                   </span>
                 </div>
                 {sub.entitlement_status === 'UNDERFUNDED_REVIEW' && (
@@ -115,19 +137,45 @@ export const SubscriptionsPage: React.FC = () => {
                 </p>
                 {sub.period_end_utc && (
                   <p className="text-xs font-tabular text-[var(--text-muted)]">
-                    Period end (30-day cycle): {formatDhakaTime(sub.period_end_utc, locale)}
+                    {locale === 'bn' ? 'মেয়াদ শেষ (৩০-দিনের চক্র):' : 'Period end (30-day cycle):'}{' '}
+                    {formatDhakaTime(sub.period_end_utc, locale)}
                   </p>
                 )}
                 {sub.cycles && sub.cycles.length > 0 && (
                   <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1 text-xs font-tabular">
-                    {sub.cycles.map((c) => (
-                      <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]">
-                        <span>
-                          Cycle #{c.cycle_number} ({c.billing_basis}) · {c.status}
-                        </span>
-                        {c.period_end_utc && <span>→ {c.period_end_utc.slice(0, 10)}</span>}
-                      </div>
-                    ))}
+                    {sub.cycles.map((c) => {
+                      const cycleStatusLabel =
+                        c.status === 'PAID_READY'
+                          ? locale === 'bn'
+                            ? 'পরিশোধিত · সক্রিয়ণের অপেক্ষায়'
+                            : 'Paid · Ready to Activate'
+                          : c.status === 'ACTIVE'
+                            ? locale === 'bn'
+                              ? 'সক্রিয়'
+                              : 'Active'
+                            : c.status === 'PENDING_PAYMENT'
+                              ? locale === 'bn'
+                                ? 'পেমেন্ট অপেক্ষমাণ'
+                                : 'Awaiting Payment'
+                              : c.status === 'COMPLETED'
+                                ? locale === 'bn'
+                                  ? 'সম্পন্ন'
+                                  : 'Completed'
+                                : c.status === 'CANCELLED'
+                                  ? locale === 'bn'
+                                    ? 'বাতিল'
+                                    : 'Cancelled'
+                                  : c.status;
+                      return (
+                        <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]">
+                          <span>
+                            {locale === 'bn' ? `চক্র #${c.cycle_number} (৩০-দিনের চক্র)` : `Cycle #${c.cycle_number} (30-day cycle)`} ·{' '}
+                            {cycleStatusLabel}
+                          </span>
+                          {c.period_end_utc && <span>→ {c.period_end_utc.slice(0, 10)}</span>}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
                 {sub.status !== 'PENDING' && sub.status !== 'CANCELLED' && !sub.renewal_requested && (
@@ -271,7 +319,9 @@ export const BillingPage: React.FC = () => {
                 ({receipts.length})
               </h2>
               {receipts.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No receipts issued yet.</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {locale === 'bn' ? 'এখনো কোনো রসিদ ইস্যু হয়নি।' : 'No receipts issued yet.'}
+                </p>
               ) : (
                 receipts.map((r) => (
                   <div
@@ -305,7 +355,7 @@ export const BillingPage: React.FC = () => {
                 >
                   <span className="font-tabular font-semibold text-[var(--accent-gold)]">{o.order_code}</span>
                   <span className="font-tabular text-[var(--text-primary)]">
-                    Balance: {formatBDTMinor(o.balance_due_minor, locale)}
+                    {locale === 'bn' ? 'বকেয়া:' : 'Balance:'} {formatBDTMinor(o.balance_due_minor, locale)}
                   </span>
                 </AppLink>
               ))}
@@ -488,7 +538,21 @@ export const SupportPage: React.FC = () => {
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-sm text-[var(--text-primary)]">{th.subject}</span>
-                  <StatusLabel bordered tone={th.status === 'OPEN' ? 'gold' : 'emerald'} label={th.status} />
+                  <StatusLabel
+                    bordered
+                    tone={th.status === 'OPEN' ? 'gold' : 'emerald'}
+                    label={
+                      th.status === 'OPEN'
+                        ? locale === 'bn'
+                          ? 'খোলা'
+                          : 'Open'
+                        : th.status === 'CLOSED'
+                          ? locale === 'bn'
+                            ? 'বন্ধ'
+                            : 'Closed'
+                          : th.status
+                    }
+                  />
                 </div>
                 <div className="space-y-2">
                   {th.messages.map((m) => (
