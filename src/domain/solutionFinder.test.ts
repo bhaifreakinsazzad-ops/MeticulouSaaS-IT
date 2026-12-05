@@ -176,3 +176,21 @@ test('recommendCanonicalSolutions excludes solutions referencing any ARCHIVED co
   assert.equal(res.solutions.some((sol) => sol.id === 'K01'), false);
 });
 
+
+
+test('bundle recommendations exclude missing component rates and add-ons without a compatible included service', () => {
+  const valid = PUBLIC_CATALOG.solutions.find(s => s.id === 'K01')!;
+  const missing = { ...valid, component_rate_ids: ['W03-LAUNCHSITE', 'UNKNOWN-RATE'] };
+  const incompatible = { ...valid, component_rate_ids: ['W03-LAUNCHSITE', 'AD035'] };
+  for (const candidate of [missing, incompatible]) {
+    const catalog = { ...PUBLIC_CATALOG, solutions: [candidate] };
+    const res = recommendCanonicalSolutions(catalog, {
+      objective: 'SCALE_COMMERCE', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+    });
+    assert.equal(res.solutions.length, 0);
+  }
+  const eligible = recommendCanonicalSolutions({ ...PUBLIC_CATALOG, solutions: [valid] }, {
+    objective: 'SCALE_COMMERCE', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+  });
+  assert.equal(eligible.solutions[0]?.id, 'K01');
+});
