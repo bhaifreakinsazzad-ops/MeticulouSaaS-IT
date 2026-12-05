@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
@@ -16,15 +16,30 @@ export const BusinessProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<BusinessProfileRecord | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
+
+  const loadProfile = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await repo.getBusinessProfile();
+    if (seqRef.current !== seq) return;
+    if (res.data) setProfile(res.data);
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+    setLoading(false);
+  }, [repo, session, locale]);
 
   useEffect(() => {
-    if (!session) return;
-    repo.getBusinessProfile().then((res) => {
-      if (res.data) setProfile(res.data);
-      if (res.error) setErrorMsg(res.error.message);
+    setProfile(null);
+    setSavedNotice(null);
+    setErrorMsg(null);
+    if (session) {
+      loadProfile();
+    } else {
       setLoading(false);
-    });
-  }, [repo, session]);
+    }
+  }, [session?.user_id, loadProfile]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,8 +99,22 @@ export const BusinessProfilePage: React.FC = () => {
 
   return (
     <WorkspaceLayout>
-      {loading || !profile ? (
+      {loading ? (
         <ConsoleSkeleton variant="form" />
+      ) : !profile ? (
+        <ErrorView
+          message={errorMsg ?? (locale === 'bn' ? 'ব্যবসার প্রোফাইল লোড করা যায়নি।' : 'Could not load business profile.')}
+          action={
+            <button
+              type="button"
+              onClick={loadProfile}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale === 'bn' ? 'পুনরায় লোড' : 'Retry'}</span>
+            </button>
+          }
+        />
       ) : (
         <PageTransition className="atelier-card rounded-xl p-6 space-y-6">
           <div className="space-y-1">
@@ -183,18 +212,26 @@ export const BusinessProductsPage: React.FC = () => {
   const [priceMajor, setPriceMajor] = useState('500.00');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
+    setErrorMsg(null);
     const res = await repo.listProducts();
+    if (seqRef.current !== seq) return;
     if (res.data) setProducts(res.data);
-    if (res.error) setErrorMsg(res.error.message);
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
     setLoading(false);
-  };
+  }, [repo, session, locale]);
 
   useEffect(() => {
+    setProducts([]);
+    setErrorMsg(null);
     if (session) load();
-  }, [session]);
+    else setLoading(false);
+  }, [session?.user_id, load]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -313,18 +350,26 @@ export const BusinessAssetsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
+    setErrorMsg(null);
     const res = await repo.listAssets();
+    if (seqRef.current !== seq) return;
     if (res.data) setAssets(res.data);
-    if (res.error) setErrorMsg(res.error.message);
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
     setLoading(false);
-  };
+  }, [repo, session, locale]);
 
   useEffect(() => {
+    setAssets([]);
+    setErrorMsg(null);
     if (session) load();
-  }, [session]);
+    else setLoading(false);
+  }, [session?.user_id, load]);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

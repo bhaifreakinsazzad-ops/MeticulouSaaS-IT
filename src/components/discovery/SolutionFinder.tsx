@@ -1,12 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useResultMotion } from '../motion/useResultMotion';
 import { ArrowRight, Compass, Layers, PackageCheck, RotateCcw, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import {
   recommendCanonicalSolutions,
+  type FinderBudgetBand,
   type FinderComplexity,
   type FinderEngagementMode,
   type FinderObjective,
+  type FinderTimeline,
 } from '../../domain/solutionFinder';
 import { AppLink } from '../../router';
 import { StatusLabel } from '../ui/StateViews';
@@ -26,29 +30,85 @@ export const SolutionFinder: React.FC = () => {
   const [objective, setObjective] = useState<FinderObjective>('LAUNCH_PRESENCE');
   const [engagementMode, setEngagementMode] = useState<FinderEngagementMode>('EITHER');
   const [complexity, setComplexity] = useState<FinderComplexity>('STANDARD');
+  const [budgetBand, setBudgetBand] = useState<FinderBudgetBand>('ANY');
+  const [timeline, setTimeline] = useState<FinderTimeline>('ANY');
+  const [hasInteracted, setHasInteracted] = useState(false);
 
-  const resultsRef = useResultMotion<HTMLDivElement>([objective, engagementMode, complexity].join('/'));
+  const resultsRef = useResultMotion<HTMLDivElement>(
+    [objective, engagementMode, complexity, budgetBand, timeline].join('/'),
+  );
   const result = useMemo(
-    () => recommendCanonicalSolutions(catalog, { objective, engagementMode, complexity }),
-    [catalog, objective, engagementMode, complexity],
+    () =>
+      recommendCanonicalSolutions(catalog, {
+        objective,
+        engagementMode,
+        complexity,
+        budgetBand,
+        timeline,
+      }),
+    [catalog, objective, engagementMode, complexity, budgetBand, timeline],
   );
 
-  const primaryService = result.services[0];
-  const quoteHref = useMemo(() => {
-    const qs = new URLSearchParams({
-      objective,
-      mode: engagementMode,
-      complexity,
+  useEffect(() => {
+    if (!hasInteracted || !catalog) return;
+    trackConversionEvent('discovery_completed', {
+      locale,
+      flowKey: `${objective}:${engagementMode}:${complexity}:${budgetBand}:${timeline}`,
+      props: {
+        objective,
+        engagement_mode: engagementMode,
+        complexity,
+        matched_services: result.services.length,
+      },
     });
-    if (primaryService) qs.set('service', primaryService.id);
-    return `/quotes/new?${qs.toString()}`;
-  }, [objective, engagementMode, complexity, primaryService]);
+    trackConversionEvent('recommendation_viewed', {
+      locale,
+      flowKey: result.services.map((s) => s.id).join(','),
+      props: {
+        primary_service_id: result.services[0]?.id ?? 'NONE',
+        quote_fallback: result.recommendQuoteFallback,
+      },
+    });
+  }, [hasInteracted, catalog, objective, engagementMode, complexity, budgetBand, timeline, locale, result]);
+
+  const markDiscoveryStart = (nextObjective: FinderObjective) => {
+    if (!hasInteracted) {
+      trackConversionEvent('discovery_started', {
+        locale,
+        flowKey: 'solution-finder-session',
+        props: { objective: nextObjective },
+      });
+      setHasInteracted(true);
+    }
+  };
+
+  const primaryService = result.services[0];
+  const quoteHref = useMemo(
+    () =>
+      buildQuoteContextUrl(
+        {
+          objective,
+          mode: engagementMode,
+          complexity,
+          budget: budgetBand,
+          timeline,
+          service: primaryService?.id,
+        },
+        '/quotes/new',
+      ),
+    [objective, engagementMode, complexity, budgetBand, timeline, primaryService],
+  );
 
   const resetFinder = () => {
     setObjective('LAUNCH_PRESENCE');
     setEngagementMode('EITHER');
     setComplexity('STANDARD');
+    setBudgetBand('ANY');
+    setTimeline('ANY');
+    setHasInteracted(false);
   };
+
+  const fitNotes = locale === 'bn' ? result.fitNotes_bn : result.fitNotes_en;
 
   return (
     <section
@@ -59,11 +119,7 @@ export const SolutionFinder: React.FC = () => {
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--accent-gold)]">
             <Compass className="w-4 h-4" />
-            <span>
-              {locale === 'bn'
-                ? 'সলিউশন ফাইন্ডার'
-                : 'Solution Finder'}
-            </span>
+            <span>{locale === 'bn' ? 'সলিউশন ফাইন্ডার' : 'Solution Finder'}</span>
           </div>
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
             {locale === 'bn' ? 'আপনার প্রয়োজন অনুযায়ী সঠিক সেবা খুঁজুন' : 'What would you like to build?'}
@@ -91,7 +147,10 @@ export const SolutionFinder: React.FC = () => {
                   key={obj.id}
                   type="button"
                   aria-pressed={objective === obj.id}
-                  onClick={() => setObjective(obj.id)}
+                  onClick={() => {
+                    markDiscoveryStart(obj.id);
+                    setObjective(obj.id);
+                  }}
                   className={`finder-choice rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
                     objective === obj.id
                       ? 'border-[#C6A66D] bg-[#C6A66D]/15 text-[var(--text-primary)]'
@@ -112,7 +171,10 @@ export const SolutionFinder: React.FC = () => {
               <select
                 id="finder-engagement"
                 value={engagementMode}
-                onChange={(e) => setEngagementMode(e.target.value as FinderEngagementMode)}
+                onChange={(e) => {
+                  markDiscoveryStart(objective);
+                  setEngagementMode(e.target.value as FinderEngagementMode);
+                }}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
               >
                 <option value="EITHER">{locale === 'bn' ? 'যেকোনো' : 'One-Time or Managed'}</option>
@@ -127,7 +189,10 @@ export const SolutionFinder: React.FC = () => {
               <select
                 id="finder-complexity"
                 value={complexity}
-                onChange={(e) => setComplexity(e.target.value as FinderComplexity)}
+                onChange={(e) => {
+                  markDiscoveryStart(objective);
+                  setComplexity(e.target.value as FinderComplexity);
+                }}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
               >
                 <option value="STARTER">{locale === 'bn' ? 'স্টার্টার' : 'Starter'}</option>
@@ -136,12 +201,63 @@ export const SolutionFinder: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {/* Optional Skippable Diagnostic Context */}
+          <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-[var(--border-hairline)]">
+            <div>
+              <label htmlFor="finder-budget" className="block text-[var(--text-muted)] mb-1">
+                {locale === 'bn' ? '৪. বাজেট অগ্রাধিকার (ঐচ্ছিক)' : '4. Budget Fit (Optional)'}
+              </label>
+              <select
+                id="finder-budget"
+                value={budgetBand}
+                onChange={(e) => {
+                  markDiscoveryStart(objective);
+                  setBudgetBand(e.target.value as FinderBudgetBand);
+                }}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
+              >
+                <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
+                <option value="LEAN">{locale === 'bn' ? 'সাশ্রয়ী স্টার্টার স্কোপ' : 'Lean / Starter Focus'}</option>
+                <option value="GROWTH">{locale === 'bn' ? 'গ্রোথ বান্ডেল ও অ্যাড-অন' : 'Growth Bundle + Add-ons'}</option>
+                <option value="CUSTOM">{locale === 'bn' ? 'কাস্টম এন্টারপ্রাইজ কোট' : 'Custom Scoped Quote'}</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="finder-timeline" className="block text-[var(--text-muted)] mb-1">
+                {locale === 'bn' ? '৫. সময়সীমা (ঐচ্ছিক)' : '5. Timeline (Optional)'}
+              </label>
+              <select
+                id="finder-timeline"
+                value={timeline}
+                onChange={(e) => {
+                  markDiscoveryStart(objective);
+                  setTimeline(e.target.value as FinderTimeline);
+                }}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2.5 py-2"
+              >
+                <option value="ANY">{locale === 'bn' ? 'নিশ্চিত নই / এড়িয়ে যান' : 'Not sure / Skip'}</option>
+                <option value="URGENT_7D">{locale === 'bn' ? 'দ্রুত শুরু (৭ দিন)' : 'Fast Sprint (7 Days)'}</option>
+                <option value="STANDARD_30D">{locale === 'bn' ? 'আদর্শ বাস্তবায়ন (৩০ দিন)' : 'Standard Delivery (30 Days)'}</option>
+                <option value="FLEXIBLE">{locale === 'bn' ? 'ধাপভিত্তিক নমনীয় সময়' : 'Flexible Phased Rollout'}</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         <div ref={resultsRef} className="lg:col-span-7 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-5 space-y-4">
-          <div className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-            <Sparkles className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" />
-            <p role="status">{locale === 'bn' ? result.rationale_bn : result.rationale_en}</p>
+          <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+            <div className="flex items-start gap-2">
+              <Sparkles className="w-4 h-4 text-[#C6A66D] shrink-0 mt-0.5" />
+              <p role="status">{locale === 'bn' ? result.rationale_bn : result.rationale_en}</p>
+            </div>
+            {fitNotes.length > 0 && (
+              <ul className="pl-6 space-y-1 text-[11px] text-[var(--accent-gold)]">
+                {fitNotes.map((note) => (
+                  <li key={note}>• {note}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="space-y-2.5">

@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /admin
+Disallow: /checkout
+Disallow: /cart
+Disallow: /quotes
+Disallow: /login
+Disallow: /register
+Disallow: /reset
+Disallow: /auth
+
+Sitemap: https://app-meticulousaas.nonspot.shop/sitemap.xml

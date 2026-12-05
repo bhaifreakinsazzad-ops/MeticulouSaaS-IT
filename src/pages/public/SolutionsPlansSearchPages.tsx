@@ -2,6 +2,7 @@ import { useResultMotion } from '../../components/motion/useResultMotion';
 import React, { useEffect, useRef, useState } from 'react';
 import { Monitor, Plus, RotateCcw, Search, Smartphone, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import { validatePrivateUploadFile } from '../../domain/validation';
 import type { SearchResultsDTO } from '../../data/repository';
@@ -107,13 +108,18 @@ export const SolutionsPage: React.FC = () => {
               <p className="text-xs font-tabular text-[var(--text-muted)]">
                 {locale === 'bn' ? 'উপাদান' : 'Components'}: {sol.source_component_expression}
               </p>
+              <p className="text-[11px] text-[var(--accent-gold)]">
+                {locale === 'bn'
+                  ? 'Zero Double-Billing: বান্ডেলের অন্তর্ভুক্ত সেবাগুলো একসাথে হিসাব করা হয় — দ্বিগুণ চার্জ নেই।'
+                  : 'Zero Double-Billing: Constituent scopes are consolidated into one bundle without duplicate billing.'}
+              </p>
             </div>
 
             <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
               <span className="font-tabular text-sm font-semibold text-[var(--text-primary)]">
                 {formatBDTMinor(sol.price_minor, locale)}
               </span>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {addedId === sol.id && (
                   <AppLink
                     to="/cart"
@@ -122,6 +128,25 @@ export const SolutionsPage: React.FC = () => {
                     {t.nav.cart} →
                   </AppLink>
                 )}
+                {(() => {
+                  const firstRateId = sol.component_rate_ids[0] ?? '';
+                  const parentSvcId =
+                    catalog.core_rate_options.find((r) => r.id === firstRateId)?.parent_id ??
+                    catalog.services.find((s) => firstRateId === s.id || firstRateId.startsWith(`${s.id}-`))?.id ??
+                    '';
+                  const quoteHref = buildQuoteContextUrl({
+                    service: parentSvcId || undefined,
+                    solution: sol.id,
+                  });
+                  return (
+                    <AppLink
+                      to={quoteHref}
+                      className="text-xs font-medium text-[var(--accent-gold)] hover:underline whitespace-nowrap"
+                    >
+                      {locale === 'bn' ? 'স্কোপড কোট' : 'Scoped Quote'}
+                    </AppLink>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => addSolutionQuote(sol.id, sol.price_version, sol.price_minor, sol.scope_keys[0])}
@@ -216,6 +241,55 @@ export const PlansPage: React.FC = () => {
           ))}
         </div>
       )}
+
+      {/* Managed Plan Comparison Table across 9 Families / 10 Tiers */}
+      <section className="atelier-card rounded-xl p-5 space-y-3" aria-label="Managed Plans Comparison">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
+            {locale === 'bn' ? 'ম্যানেজড প্ল্যান তুলনামূলক তালিকা' : 'Managed Care Plan Comparison Matrix'}
+          </h2>
+          <span className="text-xs font-tabular text-[var(--text-muted)]">
+            {locale === 'bn' ? '৩০-দিনের ম্যানুয়াল নবায়ন চক্র' : 'FIXED_30_DAYS · Manual Renewal Only'}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-hairline)] text-[var(--text-muted)]">
+                <th className="py-2 pr-3 font-semibold">{locale === 'bn' ? 'কোড' : 'Code'}</th>
+                <th className="py-2 px-3 font-semibold">{locale === 'bn' ? 'প্ল্যান স্তর' : 'Plan Tier'}</th>
+                <th className="py-2 px-3 font-semibold">{locale === 'bn' ? 'অন্তর্ভুক্ত সীমা ও স্কোপ' : 'Included Allowance & Scope'}</th>
+                <th className="py-2 px-3 font-semibold">{locale === 'bn' ? 'মূল্য' : 'Price'}</th>
+                <th className="py-2 pl-3 font-semibold text-right">{locale === 'bn' ? 'কোটেশন' : 'Action'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-hairline)]">
+              {catalog.managed_plan_tiers.map((tier) => (
+                <tr key={`row-${tier.id}`}>
+                  <td className="py-2.5 pr-3 font-tabular font-semibold text-[var(--accent-gold)] whitespace-nowrap">{tier.id}</td>
+                  <td className="py-2.5 px-3 font-medium text-[var(--text-primary)]">
+                    {locale === 'bn' ? tier.name_bn : tier.name_en}
+                  </td>
+                  <td className="py-2.5 px-3 text-[var(--text-secondary)]">
+                    {locale === 'bn' ? tier.allowance_summary_bn : tier.allowance_summary_en}
+                  </td>
+                  <td className="py-2.5 px-3 font-tabular text-[var(--text-primary)] whitespace-nowrap">
+                    {formatBDTMinor(tier.price_minor, locale)}
+                  </td>
+                  <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                    <AppLink
+                      to={buildQuoteContextUrl({ plan: tier.id })}
+                      className="text-[var(--accent-primary)] font-semibold hover:underline"
+                    >
+                      {t.serviceDetail.requestQuote} →
+                    </AppLink>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {catalog.managed_plan_tiers.map((tier) => (

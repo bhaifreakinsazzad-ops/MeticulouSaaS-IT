@@ -1,6 +1,8 @@
 import React from 'react';
-import { AlertTriangle, ArrowRight, Minus, Plus, RefreshCw, ShoppingBag, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Minus, Plus, RefreshCw, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -190,6 +192,10 @@ export const CartPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       removeFromCart(item.item_id);
+                      trackConversionEvent('cart_updated', {
+                        locale,
+                        props: { action: 'remove', rate_id: item.rate_id },
+                      });
                       toast.success(
                         locale === 'bn'
                           ? `${item.rate_id} কার্ট থেকে সরানো হয়েছে।`
@@ -271,12 +277,28 @@ export const CartPage: React.FC = () => {
             </div>
           )}
 
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 text-[11px] text-[var(--text-secondary)] flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              {locale === 'bn'
+                ? 'Zero Double-Billing: বান্ডেল ও অ্যাড-অন সামঞ্জস্যতা সার্ভার প্রাইসিং ইঞ্জিনে যাচাইকৃত। কোনো গোপন বা দ্বিগুণ চার্জ নেই।'
+                : 'Zero Double-Billing Guard: Compatible add-ons and bundle exclusions are enforced before order confirmation.'}
+            </span>
+          </div>
+
           <div className="space-y-2.5 pt-2">
             {cartCalc?.can_instant_checkout && (
               <button
                 type="button"
                 disabled={!isOnline}
-                onClick={() => navigate('/checkout')}
+                onClick={() => {
+                  trackConversionEvent('checkout_started', {
+                    locale,
+                    flowKey: `cart:${cart.length}`,
+                    props: { items_count: cart.length },
+                  });
+                  navigate('/checkout');
+                }}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
               >
                 <span>{t.cart.proceedCheckout}</span>
@@ -287,7 +309,23 @@ export const CartPage: React.FC = () => {
             <button
               type="button"
               disabled={!isOnline}
-              onClick={() => navigate('/quotes/new')}
+              onClick={() => {
+                trackConversionEvent('quote_started', {
+                  locale,
+                  flowKey: `cart-quote:${cart.length}`,
+                  props: { items_count: cart.length },
+                });
+                const firstNonDemo = cart.find((item) => !item.is_demo_rate);
+                navigate(
+                  firstNonDemo
+                    ? buildQuoteContextUrl({
+                        service: firstNonDemo.parent_id,
+                        rate: firstNonDemo.rate_id,
+                        addons: firstNonDemo.addons.map((a) => a.addon_id),
+                      })
+                    : '/quotes/new',
+                );
+              }}
               className="w-full rounded-lg border border-[var(--border-hairline)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-gold)] disabled:opacity-50"
             >
               {t.cart.submitQuote}

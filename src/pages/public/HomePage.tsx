@@ -68,10 +68,10 @@ export const HomePage: React.FC = () => {
           </Suspense>
         </div>
 
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 py-10 sm:py-16 lg:py-20">
+        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 py-4 sm:py-16 lg:py-20">
           {/* Transparent Mode / Configuration Notice */}
           {(isDemoMode || configError) && (
-            <div className="mb-8 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-elevated)]/92 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="mb-3.5 sm:mb-8 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-elevated)]/92 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="text-xs leading-relaxed">
@@ -99,8 +99,8 @@ export const HomePage: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <HeroReveal className="lg:col-span-7 space-y-6 relative z-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
+            <HeroReveal className="lg:col-span-7 space-y-4 sm:space-y-6 relative z-10">
               <div className="inline-flex items-center gap-2 border-b border-[var(--border-gold)] pb-1.5">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rotate-45 bg-[var(--accent-gold)]" />
                 <p className="text-xs sm:text-sm font-semibold tracking-wide text-[var(--accent-gold)]">
@@ -444,6 +444,16 @@ export const HomePage: React.FC = () => {
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{pt.desc}</p>
               </div>
             ))}
+            <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-4 space-y-1.5">
+              <h3 className="text-sm font-semibold text-[var(--accent-gold)]">
+                {locale === 'bn' ? 'Zero Double-Billing সুরক্ষা কাঠামো' : 'Zero Double-Billing Architecture'}
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {locale === 'bn'
+                  ? 'সমাধান প্যাকেজ নিলে অন্তর্ভুক্ত একক সেবার জন্য আলাদা বিল হয় না, অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় এবং প্রতিটি অনুমোদিত পেমেন্টে একটিই রসিদ ইস্যু হয়।'
+                  : 'Solution bundles consolidate component scopes without double-charging standalone items, add-ons attach strictly to compatible parents, and each verified payment produces a single ledger receipt.'}
+              </p>
+            </div>
           </div>
         </div>
 

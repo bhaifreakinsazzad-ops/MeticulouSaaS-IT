@@ -14,6 +14,7 @@ import type {
   ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
+  EngagementRequirementRecord,
   ManagedPlanDTO,
   NotificationRecord,
   OrderPaymentInstructionDTO,
@@ -27,8 +28,11 @@ import type {
   RateOptionDTO,
   ReceiptRecord,
   ResultEnvelope,
+  ReviewEngagementRequirementInput,
   ServiceFamilyDTO,
   SolutionDTO,
+  StructuredCommercialContext,
+  SubmitEngagementRequirementInput,
   SubscriptionRecord,
   SupportThreadRecord,
   UserSession,
@@ -48,6 +52,7 @@ export interface CreateOrderInput {
   policy_accepted: boolean;
   policy_version: string;
   idempotency_key?: string;
+  commercial_context?: StructuredCommercialContext;
 }
 
 export interface SubmitPaymentInput {
@@ -102,7 +107,12 @@ export interface IRepository {
   getAuthCapabilities(): AuthCapabilities;
   getSession(): Promise<ResultEnvelope<UserSession | null>>;
   signIn(email: string, password: string): Promise<ResultEnvelope<UserSession>>;
-  register(email: string, password: string, displayName: string): Promise<ResultEnvelope<{ session: UserSession | null; emailConfirmationRequired: boolean }>>;
+  register(
+    email: string,
+    password: string,
+    displayName: string,
+    redirectTo?: string,
+  ): Promise<ResultEnvelope<{ session: UserSession | null; emailConfirmationRequired: boolean }>>;
   requestPasswordReset(email: string): Promise<ResultEnvelope<{ sent: boolean }>>;
   updatePassword(newPassword: string): Promise<ResultEnvelope<null>>;
   exchangeAuthCallback(url: string): Promise<ResultEnvelope<UserSession | null>>;
@@ -129,7 +139,11 @@ export interface IRepository {
   calculatePreview(items: CartItemInput[]): Promise<ResultEnvelope<CartCalculationResult>>;
   listPaymentMethods(): Promise<ResultEnvelope<PaymentMethodConfig[]>>;
   getOrderPaymentInstructions(orderId: string): Promise<ResultEnvelope<OrderPaymentInstructionDTO[]>>;
-  requestQuote(items: CartItemInput[], briefNotes: string): Promise<ResultEnvelope<QuoteRecord>>;
+  requestQuote(
+    items: CartItemInput[],
+    briefNotes: string,
+    commercialContext?: StructuredCommercialContext,
+  ): Promise<ResultEnvelope<QuoteRecord>>;
   listQuotes(): Promise<ResultEnvelope<QuoteRecord[]>>;
   acceptQuote(quoteId: string, input: AcceptQuoteInput): Promise<ResultEnvelope<OrderRecord>>;
   createOrder(input: CreateOrderInput): Promise<ResultEnvelope<OrderRecord>>;
@@ -139,6 +153,7 @@ export interface IRepository {
   getOrder(
     orderId: string,
   ): Promise<ResultEnvelope<{ order: OrderRecord; payments: PaymentSubmissionRecord[]; receipts: ReceiptRecord[] }>>;
+  submitEngagementRequirement(input: SubmitEngagementRequirementInput): Promise<ResultEnvelope<EngagementRequirementRecord>>;
 
   // Fulfillment, Subscriptions, Billing, Support, Notifications
   submitDeliveryFeedback(
@@ -208,6 +223,7 @@ export interface IRepository {
   /** @deprecated Compatibility alias — use adminListRateDrafts() */
   adminListCatalogDrafts(): Promise<ResultEnvelope<RateOptionDTO[]>>;
   adminUpdateServiceDraft(input: AdminServiceDraftInput): Promise<ResultEnvelope<ServiceFamilyDTO>>;
+  adminGetContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>>;
   adminListPaymentMethodConfigs(): Promise<ResultEnvelope<PaymentMethodAdminConfig[]>>;
   adminUploadPaymentQr(
@@ -225,6 +241,9 @@ export interface IRepository {
     offerNotes: string,
     expiryDays?: number,
   ): Promise<ResultEnvelope<QuoteRecord>>;
+  adminReviewEngagementRequirement(
+    input: ReviewEngagementRequirementInput,
+  ): Promise<ResultEnvelope<EngagementRequirementRecord>>;
 
   /** @deprecated Demo wrapper — calls adminApprovePayment in mock mode */
   adminApproveDemoPayment(

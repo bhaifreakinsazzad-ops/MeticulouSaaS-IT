@@ -1,5 +1,10 @@
 import { calculateAuthoritativePricing, type CatalogLookup } from '../domain/pricing';
-import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
+import {
+  sanitizeRedirectPath,
+  validatePrivateUploadFile,
+  validatePublicContactSettings,
+  validateQrImageMagicBytes,
+} from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -16,6 +21,7 @@ import type {
   ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
+  EngagementRequirementRecord,
   ErrorCode,
   ManagedPlanDTO,
   NotificationRecord,
@@ -29,8 +35,11 @@ import type {
   RateOptionDTO,
   ReceiptRecord,
   ResultEnvelope,
+  ReviewEngagementRequirementInput,
   ServiceFamilyDTO,
   SolutionDTO,
+  StructuredCommercialContext,
+  SubmitEngagementRequirementInput,
   SubscriptionRecord,
   SupportThreadRecord,
   UserSession,
@@ -420,11 +429,17 @@ export class RealRepository implements IRepository {
     return ok(sess.data);
   }
 
-  async register(email: string, password: string, displayName: string) {
+  async register(email: string, password: string, displayName: string, redirectToPath?: string) {
     if (!isOnline()) return fail<{ session: UserSession | null; emailConfirmationRequired: boolean }>('OFFLINE', 'Cannot register while offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ session: UserSession | null; emailConfirmationRequired: boolean }>();
-    const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined;
+    const safeReturnPath = redirectToPath ? sanitizeRedirectPath(redirectToPath, 'CUSTOMER') : '';
+    const redirectTo =
+      typeof window !== 'undefined'
+        ? safeReturnPath && safeReturnPath !== '/app'
+          ? `${window.location.origin}/auth/callback?redirect=${encodeURIComponent(safeReturnPath)}`
+          : `${window.location.origin}/auth/callback`
+        : undefined;
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
@@ -445,7 +460,10 @@ export class RealRepository implements IRepository {
     if (!isOnline()) return fail<{ sent: boolean }>('OFFLINE', 'Offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ sent: boolean }>();
-    const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined;
+    const redirectTo =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/auth/callback?redirect=${encodeURIComponent('/reset?type=recovery')}&type=recovery`
+        : undefined;
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
     if (error) return mapSupabaseError<{ sent: boolean }>(error, 'Password reset failed.');
     return ok({ sent: true });
@@ -462,7 +480,25 @@ export class RealRepository implements IRepository {
   async exchangeAuthCallback(url: string) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<UserSession | null>();
-    const parsed = new URL(url);
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return fail<UserSession | null>('VALIDATION', 'Malformed authentication callback URL.', 'অবৈধ অথেনটিকেশন কলব্যাক লিংক।');
+    }
+    const hashParams = new URLSearchParams(parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash);
+    const errDesc =
+      parsed.searchParams.get('error_description') ||
+      parsed.searchParams.get('error') ||
+      hashParams.get('error_description') ||
+      hashParams.get('error');
+    if (errDesc) {
+      return fail<UserSession | null>(
+        'UNAUTHENTICATED',
+        `Verification link error: ${errDesc}. Please request a new confirmation or reset link.`,
+        'যাচাইকরণ লিংকের মেয়াদ উত্তীর্ণ বা অকার্যকর হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।',
+      );
+    }
     const code = parsed.searchParams.get('code');
     if (code) {
       const { error } = await client.auth.exchangeCodeForSession(code);
@@ -649,13 +685,14 @@ export class RealRepository implements IRepository {
     return ok((Array.isArray(data) ? data : []) as OrderPaymentInstructionDTO[]);
   }
 
-  async requestQuote(items: CartItemInput[], briefNotes: string) {
+  async requestQuote(items: CartItemInput[], briefNotes: string, commercialContext?: StructuredCommercialContext) {
     if (!isOnline()) return fail<QuoteRecord>('OFFLINE', 'Quote request disabled offline.');
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<QuoteRecord>();
     const { data, error } = await client.rpc('rpc_request_quote', {
       p_items: items,
       p_brief_notes: briefNotes.trim(),
+      p_commercial_context: commercialContext ?? {},
     });
     if (error || !data) return mapSupabaseError<QuoteRecord>(error, 'Failed to submit quote.');
     return ok(data as QuoteRecord);
@@ -698,6 +735,7 @@ export class RealRepository implements IRepository {
       p_policy_accepted: input.policy_accepted,
       p_policy_version: input.policy_version,
       p_idempotency_key: input.idempotency_key ?? `ord-${Date.now().toString(36)}`,
+      p_commercial_context: input.commercial_context ?? {},
     });
     if (error || !data) return mapSupabaseError<OrderRecord>(error, 'Order creation failed.');
     return ok(data as OrderRecord);
@@ -744,7 +782,7 @@ export class RealRepository implements IRepository {
     if (!client) return failNotConfigured<OrderRecord[]>();
     const { data, error } = await client
       .from('orders')
-      .select('*, events:order_events(*), deliveries:delivery_versions(*)')
+      .select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)')
       .order('created_at_utc', { ascending: false });
     if (error) return mapSupabaseError<OrderRecord[]>(error, 'Failed to list orders.');
     return ok((data ?? []) as OrderRecord[]);
@@ -754,7 +792,11 @@ export class RealRepository implements IRepository {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<{ order: OrderRecord; payments: PaymentSubmissionRecord[]; receipts: ReceiptRecord[] }>();
     const [ordRes, payRes, rcptRes] = await Promise.all([
-      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*)').eq('id', orderId).single(),
+      client
+        .from('orders')
+        .select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)')
+        .eq('id', orderId)
+        .single(),
       client.from('payment_submissions').select('*').eq('order_id', orderId).order('submitted_at_utc', { ascending: false }),
       client.from('receipts').select('*').eq('order_id', orderId).order('issued_at_utc', { ascending: false }),
     ]);
@@ -766,6 +808,20 @@ export class RealRepository implements IRepository {
       payments: (payRes.data ?? []) as PaymentSubmissionRecord[],
       receipts: (rcptRes.data ?? []) as ReceiptRecord[],
     });
+  }
+
+  async submitEngagementRequirement(input: SubmitEngagementRequirementInput) {
+    if (!isOnline()) return fail<EngagementRequirementRecord>('OFFLINE', 'Requirement submission disabled offline.');
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<EngagementRequirementRecord>();
+    const { data, error } = await client.rpc('rpc_submit_engagement_requirement', {
+      p_requirement_id: input.requirement_id,
+      p_submission_note: input.submission_note.trim(),
+      p_linked_asset_id: input.linked_asset_id ?? null,
+      p_linked_product_ids: input.linked_product_ids ?? [],
+    });
+    if (error || !data) return mapSupabaseError<EngagementRequirementRecord>(error, 'Failed to submit onboarding requirement.');
+    return ok(data as EngagementRequirementRecord);
   }
 
   async submitDeliveryFeedback(orderId: string, deliveryId: string, decision: 'APPROVED' | 'REVISION_REQUESTED', feedback: string) {
@@ -924,7 +980,7 @@ export class RealRepository implements IRepository {
       return fail('FORBIDDEN', 'Founder admin privileges required.');
     }
     const [ordRes, payRes, rcptRes, qtRes, subRes, bizRes, audRes, supRes, ledgerRes] = await Promise.all([
-      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*)').order('created_at_utc', { ascending: false }),
+      client.from('orders').select('*, events:order_events(*), deliveries:delivery_versions(*), requirements:engagement_requirements(*)').order('created_at_utc', { ascending: false }),
       client.from('payment_submissions').select('*').order('submitted_at_utc', { ascending: false }),
       client.from('receipts').select('*').order('issued_at_utc', { ascending: false }),
       client.from('quotes').select('*').order('created_at_utc', { ascending: false }),
@@ -1184,10 +1240,33 @@ export class RealRepository implements IRepository {
     return ok(data as ServiceFamilyDTO);
   }
 
+  async adminGetContentSettings() {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<ContentSettingsRecord>();
+    const sess = await this.getSession();
+    if (!sess.data || sess.data.role !== 'FOUNDER_ADMIN') {
+      return fail<ContentSettingsRecord>('FORBIDDEN', 'Founder admin privileges required.');
+    }
+    const { data, error } = await client.rpc('rpc_admin_get_content');
+    if (error || !data) return mapSupabaseError<ContentSettingsRecord>(error, 'Failed to load admin content settings.');
+    return ok(data as ContentSettingsRecord);
+  }
+
   async adminSaveContent(settings: ContentSettingsRecord) {
     const client = getSupabaseClient();
     if (!client) return failNotConfigured<ContentSettingsRecord>();
-    const { data, error } = await client.rpc('rpc_admin_save_content', { p_settings: settings });
+    const check = validatePublicContactSettings(settings);
+    if (check.ok === false) {
+      return fail<ContentSettingsRecord>('VALIDATION', check.error, check.errorBn);
+    }
+    const sanitizedSettings: ContentSettingsRecord = {
+      ...settings,
+      public_contact_enabled: check.enabled,
+      public_contact_email: check.email,
+      public_contact_whatsapp_url: check.whatsappUrl,
+      public_contact_hours: check.hours,
+    };
+    const { data, error } = await client.rpc('rpc_admin_save_content', { p_settings: sanitizedSettings });
     if (error || !data) return mapSupabaseError<ContentSettingsRecord>(error, 'Failed to save content settings.');
     return ok(data as ContentSettingsRecord);
   }
@@ -1326,6 +1405,18 @@ export class RealRepository implements IRepository {
     });
     if (error || !data) return mapSupabaseError<QuoteRecord>(error, 'Failed to offer quote.');
     return ok(data as QuoteRecord);
+  }
+
+  async adminReviewEngagementRequirement(input: ReviewEngagementRequirementInput) {
+    const client = getSupabaseClient();
+    if (!client) return failNotConfigured<EngagementRequirementRecord>();
+    const { data, error } = await client.rpc('rpc_admin_review_engagement_requirement', {
+      p_requirement_id: input.requirement_id,
+      p_decision: input.decision,
+      p_review_note: (input.review_note ?? '').trim(),
+    });
+    if (error || !data) return mapSupabaseError<EngagementRequirementRecord>(error, 'Failed to review engagement requirement.');
+    return ok(data as EngagementRequirementRecord);
   }
 
   // Deprecated demo wrappers stay permanently disabled in production mode

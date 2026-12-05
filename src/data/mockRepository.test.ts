@@ -567,4 +567,159 @@ test('MockRepository enforces quote consent/versioning, paid subscription renewa
   const validQr = await repo.adminUploadPaymentQr('pathao_pay_qr', fakePng);
   assert.equal(validQr.error, null);
   assert.ok(validQr.data!.object_key.startsWith('payment-qr/pathao_pay_qr-'));
+
+  // Governed public contact metadata validation & fail-closed gating (WP-10)
+  const currentContent = await repo.getContentSettings();
+  assert.equal(currentContent.data?.public_contact_enabled, false);
+
+  const badWhatsapp = await repo.adminSaveContent({
+    ...currentContent.data!,
+    public_contact_enabled: true,
+    public_contact_whatsapp_url: 'http://evil.example.com/phish',
+  });
+  assert.equal(badWhatsapp.error?.code, 'VALIDATION');
+
+  const validContactSave = await repo.adminSaveContent({
+    ...currentContent.data!,
+    public_contact_enabled: false,
+    public_contact_email: 'desk@example.com',
+    public_contact_whatsapp_url: 'https://wa.me/8801000000000',
+    public_contact_hours: 'Sun-Thu 10:00-18:00 Asia/Dhaka',
+  });
+  assert.equal(validContactSave.error, null);
+  assert.equal(validContactSave.data?.public_contact_email, 'desk@example.com');
+  assert.equal(validContactSave.data?.public_contact_whatsapp_url, 'https://wa.me/8801000000000');
+
+  const founderDraftContent = await repo.adminGetContentSettings();
+  assert.equal(founderDraftContent.error, null);
+  assert.equal(founderDraftContent.data?.public_contact_enabled, false);
+  assert.equal(founderDraftContent.data?.public_contact_email, 'desk@example.com');
+  assert.equal(founderDraftContent.data?.public_contact_whatsapp_url, 'https://wa.me/8801000000000');
+
+  // Even when founder is signed in, public getContentSettings returns masked null draft channels
+  const founderPublicProjection = await repo.getContentSettings();
+  assert.equal(founderPublicProjection.data?.public_contact_enabled, false);
+  assert.equal(founderPublicProjection.data?.public_contact_email, null);
+  assert.equal(founderPublicProjection.data?.public_contact_whatsapp_url, null);
+  assert.equal(founderPublicProjection.data?.public_contact_hours, null);
+
+  await repo.demoSignIn('CUSTOMER');
+  const custAdminContentBlocked = await repo.adminGetContentSettings();
+  assert.equal(custAdminContentBlocked.error?.code, 'FORBIDDEN');
+  const guestViewDisabled = await repo.getContentSettings();
+  assert.equal(guestViewDisabled.data?.public_contact_enabled, false);
+  assert.equal(guestViewDisabled.data?.public_contact_email, null);
+  assert.equal(guestViewDisabled.data?.public_contact_whatsapp_url, null);
+  assert.equal(guestViewDisabled.data?.public_contact_hours, null);
 });
+
+test('MockRepository provisions persisted engagement requirements, blocks cross-tenant assets/SKUs, and preserves commercial_context across quote -> order', async () => {
+  const repo = new MockRepository(() => true);
+
+  // Customer 2 uploads a private asset
+  await repo.demoSignIn('CUSTOMER_SECOND');
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const secondUpload = await repo.uploadBusinessAsset(
+    new File([pngBytes], 'other-logo.png', { type: 'image/png' }),
+    'LOGO',
+  );
+  assert.equal(secondUpload.error, null);
+  const otherAssetId = secondUpload.data!.id;
+
+  // Customer 1 creates a W03 order with structured commercial_context
+  await repo.demoSignIn('CUSTOMER');
+  const quoteRes = await repo.requestQuote(
+    [
+      {
+        item_id: '1',
+        rate_id: 'W03-LAUNCHSITE',
+        parent_id: 'W03',
+        requested_qty: 1,
+        addons: [],
+        snapshot_price_version: 'source-v1',
+        snapshot_unit_price_minor: null,
+      },
+    ],
+    'Storefront custom launch brief with bilingual catalog.',
+    {
+      dept: 'W',
+      service_id: 'W03',
+      rate_id: 'W03-LAUNCHSITE',
+      objective: 'LAUNCH_PRESENCE',
+      complexity: 'STARTER',
+      source_route: '/quotes/new',
+    },
+  );
+  assert.equal(quoteRes.error, null);
+  assert.equal(quoteRes.data?.commercial_context?.service_id, 'W03');
+
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  await repo.adminOfferQuote(quoteRes.data!.id, 250000, 'Scoped storefront offer', 10);
+
+  await repo.demoSignIn('CUSTOMER');
+  const accepted = await repo.acceptQuote(quoteRes.data!.id, {
+    policy_accepted: true,
+    policy_version: 'MSIT-POLICY-DEMO-v1',
+  });
+  assert.equal(accepted.error, null);
+  const ordId = accepted.data!.id;
+  assert.equal(accepted.data?.commercial_context?.service_id, 'W03');
+  assert.ok((accepted.data?.requirements?.length ?? 0) >= 3);
+
+  const logoReq = accepted.data!.requirements!.find((r) => r.requirement_key === 'STOREFRONT_BRAND_LOGO')!;
+  assert.ok(logoReq);
+
+  // Cross-tenant asset binding MUST fail closed with FORBIDDEN
+  const crossBind = await repo.submitEngagementRequirement({
+    requirement_id: logoReq.id,
+    submission_note: 'Attempting to bind Customer 2 asset ID',
+    linked_asset_id: otherAssetId,
+  });
+  assert.equal(crossBind.error?.code, 'FORBIDDEN');
+
+  // Owner asset + valid note transitions requirement to REVIEW_PENDING
+  const ownAsset = await repo.uploadBusinessAsset(
+    new File([pngBytes], 'c1-logo.png', { type: 'image/png' }),
+    'LOGO',
+  );
+  assert.equal(ownAsset.error, null);
+
+  const submittedReq = await repo.submitEngagementRequirement({
+    requirement_id: logoReq.id,
+    submission_note: 'Uploaded primary dark+light brand emblem.',
+    linked_asset_id: ownAsset.data!.id,
+  });
+  assert.equal(submittedReq.error, null);
+  assert.equal(submittedReq.data?.status, 'REVIEW_PENDING');
+  assert.equal(submittedReq.data?.linked_asset_id, ownAsset.data!.id);
+
+  // Customer cannot self-approve requirement
+  const custReviewBlocked = await repo.adminReviewEngagementRequirement({
+    requirement_id: logoReq.id,
+    decision: 'APPROVED',
+    review_note: 'Self-approve attempt',
+  });
+  assert.equal(custReviewBlocked.error?.code, 'FORBIDDEN');
+
+  // Founder review rejects short rejection note and accepts detailed approval
+  await repo.demoSignIn('FOUNDER_ADMIN');
+  const shortReject = await repo.adminReviewEngagementRequirement({
+    requirement_id: logoReq.id,
+    decision: 'REJECTED',
+    review_note: 'no',
+  });
+  assert.equal(shortReject.error?.code, 'VALIDATION');
+
+  const approvedReq = await repo.adminReviewEngagementRequirement({
+    requirement_id: logoReq.id,
+    decision: 'APPROVED',
+    review_note: 'Brand emblem resolution and contrast verified.',
+  });
+  assert.equal(approvedReq.error, null);
+  assert.equal(approvedReq.data?.status, 'APPROVED');
+
+  await repo.demoSignIn('CUSTOMER');
+  const notifs = await repo.listNotifications();
+  assert.ok(notifs.data?.some((n) => n.target_route === `/app/orders/${ordId}`));
+});
+

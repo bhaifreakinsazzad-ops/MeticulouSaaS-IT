@@ -7,6 +7,7 @@ import type {
   CartCalculationResult,
   CartItemInput,
   CatalogSummary,
+  ContentSettingsRecord,
   Locale,
   ManagedPlanDTO,
   RateOptionDTO,
@@ -81,6 +82,8 @@ interface AppContextValue {
   signInDemo: (type: 'CUSTOMER' | 'CUSTOMER_SECOND' | 'FOUNDER_ADMIN') => Promise<void>;
   signOut: () => Promise<void>;
   catalog: CatalogSummary | null;
+  contentSettings: ContentSettingsRecord | null;
+  refreshContentSettings: () => Promise<void>;
   approvedRates: RateOptionDTO[];
   approvedAddons: AddonDTO[];
   approvedPlans: ManagedPlanDTO[];
@@ -143,6 +146,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [session, setSession] = useState<UserSession | null>(null);
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
+  const [contentSettings, setContentSettings] = useState<ContentSettingsRecord | null>(null);
   const [approvedRates, setApprovedRates] = useState<RateOptionDTO[]>([]);
   const [approvedAddons, setApprovedAddons] = useState<AddonDTO[]>([]);
   const [approvedPlans, setApprovedPlans] = useState<ManagedPlanDTO[]>([]);
@@ -297,10 +301,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthError(null);
 
     (async () => {
-      const [catRes, ratesRes, sessRes] = await Promise.all([
+      const [catRes, ratesRes, sessRes, contentRes] = await Promise.all([
         repo.listCatalog(),
         IS_DEMO_ENABLED ? repo.listDemoRates() : repo.getApprovedRates(),
         repo.getSession(),
+        repo.getContentSettings(),
       ]);
       if (!active) return;
 
@@ -309,6 +314,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (catRes.data) {
         setCatalog(catRes.data);
+      }
+      if (contentRes.data) {
+        setContentSettings(contentRes.data);
       }
       if (ratesRes.data) {
         setApprovedRates(ratesRes.data.rates);
@@ -328,6 +336,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
     };
   }, [repo, repoReady, reconcileCartForSession]);
+
+  const refreshContentSettings = useCallback(async () => {
+    const res = await repo.getContentSettings();
+    if (res.data) {
+      setContentSettings(res.data);
+    }
+  }, [repo]);
 
   // Subscribe to Supabase auth state changes in production real mode
   useEffect(() => {
@@ -638,6 +653,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     signInDemo,
     signOut,
     catalog,
+    contentSettings,
+    refreshContentSettings,
     approvedRates,
     approvedAddons,
     approvedPlans,

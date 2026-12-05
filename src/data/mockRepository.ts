@@ -1,4 +1,5 @@
 import { calculateAuthoritativePricing, calculateCartPricing, type CatalogLookup } from '../domain/pricing';
+import { provisionRequirementsForOrder } from '../domain/onboarding';
 import {
   canTransitionOrder,
   canTransitionPayment,
@@ -8,7 +9,11 @@ import {
   normalizePaymentReference,
   reconcileLedgerTotals,
 } from '../domain/stateMachines';
-import { validatePrivateUploadFile, validateQrImageMagicBytes } from '../domain/validation';
+import {
+  validatePrivateUploadFile,
+  validatePublicContactSettings,
+  validateQrImageMagicBytes,
+} from '../domain/validation';
 import type {
   AcceptQuoteInput,
   AddonDTO,
@@ -25,6 +30,7 @@ import type {
   ConfigurePaymentMethodInput,
   ContentSettingsRecord,
   DeliveryVersionRecord,
+  EngagementRequirementRecord,
   ErrorCode,
   LedgerEntryRecord,
   ManagedPlanDTO,
@@ -40,7 +46,10 @@ import type {
   RateOptionDTO,
   ReceiptRecord,
   ResultEnvelope,
+  ReviewEngagementRequirementInput,
   ServiceFamilyDTO,
+  StructuredCommercialContext,
+  SubmitEngagementRequirementInput,
   SubscriptionBillingCycleRecord,
   SubscriptionRecord,
   SupportThreadRecord,
@@ -494,8 +503,9 @@ export class MockRepository implements IRepository {
     return ok(deepClone(created));
   }
 
-  async register(email: string, password: string, displayName: string) {
-    if (!email.includes('@') || password.length < 8 || displayName.trim().length < 2) {
+  async register(email: string, password: string, displayName: string, _redirectTo?: string) {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || password.length < 8 || displayName.trim().length < 2) {
       return err<{ session: UserSession | null; emailConfirmationRequired: boolean }>(
         'VALIDATION',
         'Valid name, email, and 8+ char password required.',
@@ -503,8 +513,8 @@ export class MockRepository implements IRepository {
       );
     }
     const created: UserSession = {
-      user_id: `demo-user-${email.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
-      email: email.trim().toLowerCase(),
+      user_id: `demo-user-${trimmedEmail.replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
+      email: trimmedEmail,
       display_name: displayName.trim(),
       role: 'CUSTOMER',
       is_demo_account: true,
@@ -673,7 +683,11 @@ export class MockRepository implements IRepository {
     return ok(deepClone(this.paymentMethods.filter((m) => m.enabled)));
   }
 
-  async requestQuote(items: CartItemInput[], briefNotes: string): Promise<ResultEnvelope<QuoteRecord>> {
+  async requestQuote(
+    items: CartItemInput[],
+    briefNotes: string,
+    commercialContext?: StructuredCommercialContext,
+  ): Promise<ResultEnvelope<QuoteRecord>> {
     if (!this.checkOnline()) {
       return err('OFFLINE', 'Quote submission disabled while offline.', 'অফলাইন অবস্থায় কোটেশন পাঠানো যাবে না।');
     }
@@ -695,6 +709,7 @@ export class MockRepository implements IRepository {
       state: 'REQUESTED',
       items: deepClone(items),
       brief_notes: briefNotes.trim(),
+      commercial_context: commercialContext ? deepClone(commercialContext) : undefined,
       offered_amount_minor: null,
       expires_at_utc: new Date(Date.now() + 14 * 86400 * 1000).toISOString(),
       created_at_utc: new Date().toISOString(),
@@ -829,6 +844,7 @@ export class MockRepository implements IRepository {
       policy_version: input.policy_version.trim(),
       policy_accepted_at_utc: now,
       brief_summary: quote.brief_notes,
+      commercial_context: quote.commercial_context ? deepClone(quote.commercial_context) : undefined,
       is_demo: true,
       created_at_utc: now,
       updated_at_utc: now,
@@ -847,6 +863,9 @@ export class MockRepository implements IRepository {
       ],
       deliveries: [],
     };
+    const biz = this.businesses.get(user.user_id);
+    const profileDone = Boolean(biz && biz.business_name.trim().length >= 2 && biz.industry.trim().length > 0);
+    order.requirements = provisionRequirementsForOrder(order, profileDone, now);
     quote.state = 'ACCEPTED';
     quote.accepted_order_id = orderId;
     this.orders.unshift(order);
@@ -911,6 +930,7 @@ export class MockRepository implements IRepository {
       policy_version: input.policy_version,
       policy_accepted_at_utc: now,
       brief_summary: input.brief_summary.trim(),
+      commercial_context: input.commercial_context ? deepClone(input.commercial_context) : undefined,
       is_demo: true,
       created_at_utc: now,
       updated_at_utc: now,
@@ -929,6 +949,8 @@ export class MockRepository implements IRepository {
       ],
       deliveries: [],
     };
+    const profileDone = Boolean(biz && biz.business_name.trim().length >= 2 && biz.industry.trim().length > 0);
+    order.requirements = provisionRequirementsForOrder(order, profileDone, now);
     this.orders.unshift(order);
 
     const recurringLine = calc.lines.find((l) => l.is_recurring);
@@ -1123,6 +1145,87 @@ export class MockRepository implements IRepository {
       payments: deepClone(this.payments.filter((p) => p.order_id === order.id)),
       receipts: deepClone(this.receipts.filter((r) => r.order_id === order.id)),
     });
+  }
+
+  async submitEngagementRequirement(
+    input: SubmitEngagementRequirementInput,
+  ): Promise<ResultEnvelope<EngagementRequirementRecord>> {
+    if (!this.checkOnline()) {
+      return err('OFFLINE', 'Requirement submission disabled while offline.', 'অফলাইন অবস্থায় তথ্য জমা দেওয়া যাবে না।');
+    }
+    const user = this.requireAuth();
+    if (!user) return err('UNAUTHENTICATED', 'Sign in required.', 'লগইন প্রয়োজন।');
+
+    let targetOrder: OrderRecord | undefined;
+    let targetReq: EngagementRequirementRecord | undefined;
+    for (const ord of this.orders) {
+      const found = ord.requirements?.find((r) => r.id === input.requirement_id);
+      if (found) {
+        targetOrder = ord;
+        targetReq = found;
+        break;
+      }
+    }
+    if (!targetOrder || !targetReq) {
+      return err('NOT_FOUND', 'Engagement requirement not found.', 'অনবোর্ডিং চাহিদা পাওয়া যায়নি।');
+    }
+    if (targetOrder.owner_id !== user.user_id || targetReq.owner_id !== user.user_id) {
+      return err('FORBIDDEN', 'Cannot modify another tenant requirement.', 'অন্য গ্রাহকের অর্ডারের তথ্য পরিবর্তন করা যাবে না।');
+    }
+    if (targetOrder.state === 'CANCELLED' || targetOrder.state === 'COMPLETED') {
+      return err(
+        'INVALID_TRANSITION',
+        `Requirements for ${targetOrder.state} order cannot be edited.`,
+        `${targetOrder.state} অর্ডারের তথ্য পরিবর্তন করা যাবে না।`,
+      );
+    }
+
+    const assetId = input.linked_asset_id ?? null;
+    if (assetId) {
+      const asset = this.assets.find((a) => a.id === assetId && a.owner_id === user.user_id);
+      if (!asset) {
+        return err('FORBIDDEN', 'Linked asset does not belong to current account.', 'সংযুক্ত ফাইলটি আপনার অ্যাকাউন্টের নয়।');
+      }
+    }
+
+    const productIds = Array.isArray(input.linked_product_ids) ? input.linked_product_ids : [];
+    if (productIds.length > 25) {
+      return err('VALIDATION', 'Too many product SKUs linked (max 25).', 'সর্বোচ্চ ২৫টি পণ্য যুক্ত করা যাবে।');
+    }
+    for (const pid of productIds) {
+      const prod = this.products.find((p) => p.id === pid && p.owner_id === user.user_id);
+      if (!prod) {
+        return err('FORBIDDEN', 'Linked product SKU does not belong to current account.', 'সংযুক্ত পণ্যটি আপনার অ্যাকাউন্টের নয়।');
+      }
+    }
+
+    const cleanNote = (input.submission_note ?? '').trim();
+    if (cleanNote.length < 3 && !assetId && productIds.length === 0) {
+      return err(
+        'VALIDATION',
+        'Provide a submission note (min 3 chars) or attach an asset/SKU.',
+        'কমপক্ষে ৩ অক্ষরের নোট লিখুন অথবা একটি অ্যাসেট বা পণ্য যুক্ত করুন।',
+      );
+    }
+
+    const now = new Date().toISOString();
+    targetReq.status = targetReq.required ? 'REVIEW_PENDING' : 'SUBMITTED';
+    targetReq.linked_asset_id = assetId;
+    targetReq.linked_product_ids = [...productIds];
+    targetReq.submission_note = cleanNote;
+    targetReq.submitted_at_utc = now;
+    targetReq.updated_at_utc = now;
+    targetOrder.updated_at_utc = now;
+
+    this.appendAudit(
+      user,
+      'ENGAGEMENT_REQUIREMENT_SUBMITTED',
+      'ENGAGEMENT_REQUIREMENT',
+      targetReq.id,
+      `Submitted onboarding requirement ${targetReq.requirement_key} (${targetReq.status})`,
+    );
+
+    return ok(deepClone(targetReq));
   }
 
   async submitDeliveryFeedback(
@@ -1425,7 +1528,13 @@ export class MockRepository implements IRepository {
   }
 
   async getContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>> {
-    return ok(deepClone(this.contentSettings));
+    const raw = deepClone(this.contentSettings);
+    if (!raw.public_contact_enabled) {
+      raw.public_contact_email = null;
+      raw.public_contact_whatsapp_url = null;
+      raw.public_contact_hours = null;
+    }
+    return ok(raw);
   }
 
   // --- FOUNDER ADMIN ---
@@ -2202,11 +2311,33 @@ export class MockRepository implements IRepository {
     return ok(deepClone(svc));
   }
 
+  async adminGetContentSettings(): Promise<ResultEnvelope<ContentSettingsRecord>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    return ok(deepClone(this.contentSettings));
+  }
+
   async adminSaveContent(settings: ContentSettingsRecord): Promise<ResultEnvelope<ContentSettingsRecord>> {
     const admin = this.requireFounder();
     if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
-    this.contentSettings = deepClone(settings);
-    this.appendAudit(admin, 'CONTENT_UPDATED', 'CONTENT', 'global', 'Updated homepage content settings.');
+    const check = validatePublicContactSettings(settings);
+    if (check.ok === false) {
+      return err('VALIDATION', check.error, check.errorBn);
+    }
+    this.contentSettings = {
+      ...deepClone(settings),
+      public_contact_enabled: check.enabled,
+      public_contact_email: check.email,
+      public_contact_whatsapp_url: check.whatsappUrl,
+      public_contact_hours: check.hours,
+    };
+    this.appendAudit(
+      admin,
+      'CONTENT_UPDATED',
+      'CONTENT',
+      'global',
+      `Updated homepage content settings (public_contact_enabled=${String(check.enabled)}).`,
+    );
     return ok(deepClone(this.contentSettings));
   }
 
@@ -2464,6 +2595,71 @@ export class MockRepository implements IRepository {
     return ok(deepClone(quote));
   }
 
+  async adminReviewEngagementRequirement(
+    input: ReviewEngagementRequirementInput,
+  ): Promise<ResultEnvelope<EngagementRequirementRecord>> {
+    const admin = this.requireFounder();
+    if (!admin) return err('FORBIDDEN', 'Founder admin required.', 'অনুমতি নেই।');
+    if (!['APPROVED', 'COMPLETED', 'REJECTED', 'BLOCKED'].includes(input.decision)) {
+      return err('VALIDATION', 'Invalid requirement review decision.');
+    }
+    const cleanNote = (input.review_note ?? '').trim();
+    if ((input.decision === 'REJECTED' || input.decision === 'BLOCKED') && cleanNote.length < 5) {
+      return err(
+        'VALIDATION',
+        'Rejection/blocker note requires at least 5 characters.',
+        'প্রত্যাখ্যান বা ব্লকারের কারণ কমপক্ষে ৫ অক্ষরের হতে হবে।',
+      );
+    }
+
+    let targetOrder: OrderRecord | undefined;
+    let targetReq: EngagementRequirementRecord | undefined;
+    for (const ord of this.orders) {
+      const found = ord.requirements?.find((r) => r.id === input.requirement_id);
+      if (found) {
+        targetOrder = ord;
+        targetReq = found;
+        break;
+      }
+    }
+    if (!targetOrder || !targetReq) {
+      return err('NOT_FOUND', 'Engagement requirement not found.', 'অনবোর্ডিং চাহিদা পাওয়া যায়নি।');
+    }
+
+    const now = new Date().toISOString();
+    targetReq.status = input.decision;
+    targetReq.review_note = cleanNote;
+    targetReq.reviewed_at_utc = now;
+    targetReq.reviewed_by = admin.user_id;
+    targetReq.updated_at_utc = now;
+    targetOrder.updated_at_utc = now;
+
+    this.pushNotification(
+      targetReq.owner_id,
+      `${targetReq.id}-${input.decision}-${Date.now()}`,
+      'ORDER',
+      input.decision === 'APPROVED' || input.decision === 'COMPLETED'
+        ? `Onboarding Input Approved — ${targetReq.title_en}`
+        : `Action Needed on Onboarding Input — ${targetReq.title_en}`,
+      input.decision === 'APPROVED' || input.decision === 'COMPLETED'
+        ? `অনবোর্ডিং তথ্য অনুমোদিত — ${targetReq.title_bn}`
+        : `অনবোর্ডিং তথ্যে সংশোধন প্রয়োজন — ${targetReq.title_bn}`,
+      cleanNote || `Status updated to ${input.decision}.`,
+      cleanNote || `বর্তমান অবস্থা: ${input.decision}`,
+      `/app/orders/${targetOrder.id}`,
+    );
+
+    this.appendAudit(
+      admin,
+      `ENGAGEMENT_REQUIREMENT_${input.decision}`,
+      'ENGAGEMENT_REQUIREMENT',
+      targetReq.id,
+      `Reviewed ${targetReq.requirement_key} -> ${input.decision}${cleanNote ? ` (${cleanNote})` : ''}`,
+    );
+
+    return ok(deepClone(targetReq));
+  }
+
   // Deprecated demo wrappers forwarding to unified handlers
   async adminApproveDemoPayment(paymentId: string, note: string) {
     const payment = this.payments.find((p) => p.id === paymentId);
@@ -2495,7 +2691,8 @@ export const mockRepository: IRepository = new Proxy(rawMockRepository, {
       key.startsWith('get') ||
       key.startsWith('search') ||
       key === 'calculatePreview' ||
-      key === 'adminListQueues';
+      key === 'adminListQueues' ||
+      key === 'adminGetContentSettings';
     return async (...args: unknown[]) => {
       const res = await value.apply(target, args);
       if (!isReadOnly) {

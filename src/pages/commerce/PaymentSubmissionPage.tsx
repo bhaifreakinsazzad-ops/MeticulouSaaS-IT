@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Clock, Copy, FileText, QrCode, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import { formatBDTMinor } from '../../domain/pricing';
 import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import type {
@@ -210,6 +211,11 @@ export const PaymentSubmissionPage: React.FC<{ orderId: string }> = ({ orderId }
       toast.error(msg);
       return;
     }
+    trackConversionEvent('proof_submitted', {
+      locale,
+      flowKey: res.data.id,
+      props: { method_id: selectedMethod, has_proof_file: Boolean(finalProofFileName) },
+    });
     setSubmittedRecord(res.data);
     toast.success(
       locale === 'bn'
