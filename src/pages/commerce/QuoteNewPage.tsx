@@ -220,9 +220,17 @@ const QuoteDesk: React.FC = () => {
     initialDraft && (!session || initialDraft.ownerId === session.user_id) &&
       initialDraft.contextSignature === contextSignature,
   );
-  const hasDraftPayload = Boolean(
-    initialDraft && (initialDraft.briefNotes.trim().length > 0 || initialDraft.scopeFocus.trim().length > 0),
-  );
+  // A generated canonical focus is navigation context, not a customer's draft.
+  // Legacy v2 records created by passive visits are ignored unless they contain
+  // a meaningful user edit. Do not silently adopt a real anonymous brief.
+  const hasDraftPayload = Boolean(initialDraft && (
+    initialDraft.briefNotes.trim().length > 0 ||
+    (initialDraft.contextSignature === contextSignature &&
+      initialDraft.scopeFocus.trim() !== canonicalScopeFocus.trim()) ||
+    (initialDraft.contextSignature !== contextSignature &&
+      (!initialDraft.contextUrl ||
+        initialDraft.scopeFocus.trim() !== parseTrustedQuoteContext(initialDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates).canonicalScopeFocus.trim()))
+  ));
   const [conflictingDraft, setConflictingDraft] = useState<GuestQuoteDraft | null>(() =>
     initialDraft && hasDraftPayload && !draftMatchesContext ? initialDraft : null,
   );
@@ -234,20 +242,20 @@ const QuoteDesk: React.FC = () => {
   );
 
   const [departmentId, setDepartmentId] = useState<DeptBriefId>(() =>
-    draftMatchesContext && initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
+    draftMatchesContext && hasDraftPayload && initialDraft?.departmentId && initialDraft.departmentId in DEPT_BRIEF_TEMPLATES
       ? initialDraft.departmentId
       : derivedDept,
   );
   const [briefNotes, setBriefNotes] = useState(() =>
-    draftMatchesContext && typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
+    draftMatchesContext && hasDraftPayload && typeof initialDraft?.briefNotes === 'string' ? initialDraft.briefNotes : '',
   );
   const [scopeTrack, setScopeTrack] = useState<ScopeTrack>(() =>
-    draftMatchesContext && initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
+    draftMatchesContext && hasDraftPayload && initialDraft?.scopeTrack && VALID_SCOPE_TRACKS.has(initialDraft.scopeTrack)
       ? initialDraft.scopeTrack
       : initialTrack,
   );
   const [scopeFocus, setScopeFocus] = useState(() =>
-    draftMatchesContext && typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
+    draftMatchesContext && hasDraftPayload && typeof initialDraft?.scopeFocus === 'string' && initialDraft.scopeFocus.trim().length > 0
       ? initialDraft.scopeFocus
       : canonicalScopeFocus,
   );
@@ -306,8 +314,10 @@ const QuoteDesk: React.FC = () => {
 
   useEffect(() => {
     if (sessionLoading) return;
-    const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim().length > 0;
-    if (!hasContent || conflictingDraft || !catalog) return;
+    const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim() !== canonicalScopeFocus.trim()
+      || departmentId !== derivedDept || scopeTrack !== initialTrack;
+    if (conflictingDraft || !catalog) return;
+    if (!hasContent) { clearStoredDraft(); return; }
     try {
       sessionStorage.setItem(
         GUEST_QUOTE_DRAFT_KEY,
@@ -342,6 +352,10 @@ const QuoteDesk: React.FC = () => {
     scopeFocus,
     departmentId,
     conflictingDraft,
+    canonicalScopeFocus,
+    derivedDept,
+    initialTrack,
+    catalog,
   ]);
 
   const canSubmit = canSubmitQuoteRequest({
@@ -555,8 +569,8 @@ const QuoteDesk: React.FC = () => {
             <div className="space-y-1">
               <p className="font-semibold">
                 {locale === 'bn'
-                  ? 'পূর্ববর্তী ভিন্ন সেবার একটি সংরক্ষিত খসড়া পাওয়া গেছে'
-                  : 'Saved draft from a different service inquiry found'}
+                  ? 'একটি সংরক্ষিত খসড়া পাওয়া গেছে'
+                  : 'A saved draft needs your confirmation'}
               </p>
               <p className="text-[var(--text-secondary)]">
                 {locale === 'bn'
