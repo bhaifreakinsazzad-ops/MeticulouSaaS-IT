@@ -11,7 +11,7 @@ import {
   type ScopeTrack,
 } from '../../domain/commercialContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
-import { canSubmitQuoteRequest } from '../../domain/validation';
+import { canSubmitQuoteRequest, hasQuoteDraftEdits } from '../../domain/validation';
 import type { ContentSettingsRecord, QuoteRecord } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
@@ -221,15 +221,19 @@ const QuoteDesk: React.FC = () => {
       initialDraft.contextSignature === contextSignature,
   );
   // A generated canonical focus is navigation context, not a customer's draft.
-  // Legacy v2 records created by passive visits are ignored unless they contain
-  // a meaningful user edit. Do not silently adopt a real anonymous brief.
+  // Compare saved editable fields with their original validated defaults, not
+  // with the newly selected service. Preserve real edits, including scope-only.
+  const originalDraftContext = initialDraft?.contextUrl
+    ? parseTrustedQuoteContext(initialDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates)
+    : initialDraft?.contextSignature === contextSignature ? trustedCtx : null;
   const hasDraftPayload = Boolean(initialDraft && (
-    initialDraft.briefNotes.trim().length > 0 ||
-    (initialDraft.contextSignature === contextSignature &&
-      initialDraft.scopeFocus.trim() !== canonicalScopeFocus.trim()) ||
-    (initialDraft.contextSignature !== contextSignature &&
-      (!initialDraft.contextUrl ||
-        initialDraft.scopeFocus.trim() !== parseTrustedQuoteContext(initialDraft.contextUrl.split('?')[1] ?? '', catalog, demoRates).canonicalScopeFocus.trim()))
+    originalDraftContext
+      ? hasQuoteDraftEdits(initialDraft, {
+          scopeFocus: originalDraftContext.canonicalScopeFocus,
+          departmentId: originalDraftContext.departmentId,
+          scopeTrack: originalDraftContext.scopeTrack,
+        })
+      : true // unknown legacy context: never silently discard possible customer input
   ));
   const [conflictingDraft, setConflictingDraft] = useState<GuestQuoteDraft | null>(() =>
     initialDraft && hasDraftPayload && !draftMatchesContext ? initialDraft : null,
@@ -303,19 +307,12 @@ const QuoteDesk: React.FC = () => {
     return () => { loadSeqRef.current += 1; };
   }, [session?.user_id, sessionLoading]);
 
-  // Synchronize fresh route context when no user-typed brief is active
-  useEffect(() => {
-    if (!conflictingDraft && !restoredFromDraft && briefNotes.trim().length === 0) {
-      setDepartmentId(derivedDept);
-      setScopeTrack(initialTrack);
-      setScopeFocus(canonicalScopeFocus);
-    }
-  }, [derivedDept, initialTrack, canonicalScopeFocus, conflictingDraft, restoredFromDraft, briefNotes]);
-
   useEffect(() => {
     if (sessionLoading) return;
-    const hasContent = briefNotes.trim().length > 0 || scopeFocus.trim() !== canonicalScopeFocus.trim()
-      || departmentId !== derivedDept || scopeTrack !== initialTrack;
+    const hasContent = hasQuoteDraftEdits(
+      { briefNotes, scopeFocus, departmentId, scopeTrack },
+      { scopeFocus: canonicalScopeFocus, departmentId: derivedDept, scopeTrack: initialTrack },
+    );
     if (conflictingDraft || !catalog) return;
     if (!hasContent) { clearStoredDraft(); return; }
     try {
