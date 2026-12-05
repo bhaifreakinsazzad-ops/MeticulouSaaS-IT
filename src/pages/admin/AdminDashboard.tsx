@@ -33,6 +33,33 @@ export const AdminDashboardPage: React.FC = () => {
   const underfundedSubsCount =
     queues?.subscriptions.filter((s) => s.entitlement_status === 'UNDERFUNDED_REVIEW').length ?? 0;
   const openSupportCount = queues?.support_threads.filter((th) => th.status !== 'CLOSED').length ?? 0;
+  const ordersWithPendingReqs =
+    queues?.orders.filter((o) =>
+      (o.requirements ?? []).some((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED'),
+    ) ?? [];
+  const pendingReqsCount = ordersWithPendingReqs.reduce(
+    (sum, o) =>
+      sum + (o.requirements ?? []).filter((r) => r.status === 'REVIEW_PENDING' || r.status === 'SUBMITTED').length,
+    0,
+  );
+
+  const nowMs = Date.now();
+  const expiringQuotes =
+    queues?.quotes.filter((q) => {
+      if (q.state !== 'OFFERED') return false;
+      const diff = new Date(q.expires_at_utc).getTime() - nowMs;
+      return diff > 0 && diff <= 48 * 3600 * 1000;
+    }) ?? [];
+  const rejectedOrderIds = new Set(
+    queues?.payments.filter((p) => p.status === 'REJECTED').map((p) => p.order_id) ?? [],
+  );
+  const resubmissionOrders =
+    queues?.orders.filter((o) => o.state === 'AWAITING_PAYMENT' && rejectedOrderIds.has(o.id)) ?? [];
+  const prioritySubscriptions =
+    queues?.subscriptions.filter(
+      (s) => s.entitlement_status === 'UNDERFUNDED_REVIEW' || s.renewal_requested,
+    ) ?? [];
+  const urgentSupportThreads = queues?.support_threads.filter((th) => th.status === 'OPEN') ?? [];
 
   return (
     <AdminLayout>
@@ -48,11 +75,15 @@ export const AdminDashboardPage: React.FC = () => {
             </h1>
             <StatusLabel
               bordered
-              tone={pendingPaymentsCount > 0 || openQuotesCount > 0 ? 'gold' : 'emerald'}
+              tone={
+                pendingPaymentsCount > 0 || openQuotesCount > 0 || underfundedSubsCount > 0 || pendingReqsCount > 0
+                  ? 'gold'
+                  : 'emerald'
+              }
               label={
                 locale === 'bn'
-                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount}`
-                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount} pending`
+                  ? `অপেক্ষমাণ কাজ: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length + pendingReqsCount}`
+                  : `Action Queue: ${pendingPaymentsCount + openQuotesCount + underfundedSubsCount + urgentSupportThreads.length + pendingReqsCount} pending`
               }
             />
           </div>
@@ -218,6 +249,192 @@ export const AdminDashboardPage: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Priority Action Queue & Commercial Readiness Blockers */}
+          <section
+            aria-label={locale === 'bn' ? 'অগ্রাধিকার কর্মতালিকা' : 'Founder Priority Action Queue'}
+            data-testid="founder-priority-queue"
+            className="atelier-card rounded-xl p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                {locale === 'bn' ? 'ফাউন্ডার অগ্রাধিকার কর্মতালিকা' : 'Priority Action Queue & Launch Gates'}
+              </h2>
+              <span className="text-xs font-tabular text-[var(--text-muted)]">
+                {locale === 'bn' ? 'রিয়েল-টাইম কিউ পর্যালোচনা' : 'Live Operational Queue'}
+              </span>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {queues.payments
+                .filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW')
+                .slice(0, 3)
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                  >
+                    <div>
+                      <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">{p.reference_normalized}</span>
+                      <span className="text-[var(--text-primary)]">
+                        {p.method_id.toUpperCase()} · {formatBDTMinor(p.submitted_amount_minor, locale)}
+                        {p.amount_mismatch_warning ? ` (${p.mismatch_type ?? 'MISMATCH'})` : ''}
+                      </span>
+                    </div>
+                    <AppLink to="/admin/payments" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                      {locale === 'bn' ? 'পেমেন্ট যাচাই →' : 'Verify Payment →'}
+                    </AppLink>
+                  </div>
+                ))}
+
+              {resubmissionOrders.slice(0, 3).map((ord) => (
+                <div
+                  key={`resub-${ord.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--semantic-rose-border)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--semantic-rose)] mr-2">
+                      {locale === 'bn' ? 'পুনঃপেমেন্ট সতর্কতা' : 'RESUBMISSION WATCH'} · {ord.order_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {ord.business_name} · {formatBDTMinor(ord.balance_due_minor, locale)}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/payments" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'পেমেন্ট ইতিহাস দেখুন →' : 'Review Payments →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {queues.quotes
+                .filter((q) => q.state === 'REQUESTED')
+                .slice(0, 3)
+                .map((qt) => (
+                  <div
+                    key={qt.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">{qt.quote_code}</span>
+                      <span className="text-[var(--text-primary)] truncate">{qt.brief_notes}</span>
+                    </div>
+                    <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
+                      {locale === 'bn' ? 'দর প্রস্তাব দিন →' : 'Issue Offer →'}
+                    </AppLink>
+                  </div>
+                ))}
+
+              {expiringQuotes.slice(0, 3).map((qt) => (
+                <div
+                  key={`exp-${qt.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-tabular font-semibold text-[var(--semantic-amber)] mr-2">
+                      {locale === 'bn' ? 'মেয়াদ শেষ হচ্ছে' : 'EXPIRING OFFER'} · {qt.quote_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {formatBDTMinor(qt.offered_amount_minor, locale)} · {new Date(qt.expires_at_utc).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'কোটেশন দেখুন →' : 'Review Quote →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {queues.orders
+                .filter((o) => o.state === 'CONFIRMED' || o.state === 'IN_PROGRESS' || o.state === 'REVISION_REQUESTED')
+                .slice(0, 3)
+                .map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3"
+                  >
+                    <div>
+                      <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">{ord.order_code}</span>
+                      <span className="text-[var(--text-primary)]">
+                        {ord.business_name} · {t.orderStates[ord.state]}
+                      </span>
+                    </div>
+                    <AppLink to="/admin/deliveries" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                      {locale === 'bn' ? 'ডেলিভারি প্রকাশ →' : 'Publish Delivery →'}
+                    </AppLink>
+                  </div>
+                ))}
+
+              {prioritySubscriptions.slice(0, 3).map((sub) => (
+                <div
+                  key={`sub-${sub.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--semantic-amber)] mr-2">
+                      {sub.entitlement_status === 'UNDERFUNDED_REVIEW'
+                        ? 'UNDERFUNDED REVIEW'
+                        : 'RENEWAL REQUESTED'}
+                    </span>
+                    <span className="text-[var(--text-primary)]">
+                      {locale === 'bn' ? sub.plan_name_bn : sub.plan_name_en}
+                    </span>
+                  </div>
+                  <AppLink to="/admin/subscriptions" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'প্ল্যান পরিচালনা →' : 'Manage Plan →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {urgentSupportThreads.slice(0, 3).map((th) => (
+                <div
+                  key={`sup-${th.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--semantic-blue-border)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-tabular font-semibold text-[var(--semantic-blue)] mr-2">
+                      {locale === 'bn' ? 'খোলা সাপোর্ট' : 'OPEN SUPPORT'}
+                    </span>
+                    <span className="text-[var(--text-primary)] truncate">{th.subject}</span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap">
+                    {locale === 'bn' ? 'উত্তর দিন →' : 'Reply Thread →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              {ordersWithPendingReqs.slice(0, 3).map((ord) => (
+                <div
+                  key={`reqrev-${ord.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-gold)] bg-[var(--surface-canvas)] p-3"
+                >
+                  <div>
+                    <span className="font-tabular font-semibold text-[var(--accent-gold)] mr-2">
+                      {locale === 'bn' ? 'অনবোর্ডিং ইনপুট যাচাই' : 'ONBOARDING REVIEW'} · {ord.order_code}
+                    </span>
+                    <span className="text-[var(--text-primary)]">{ord.business_name}</span>
+                  </div>
+                  <AppLink to="/admin/orders" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {locale === 'bn' ? 'ইনপুট পর্যালোচনা →' : 'Review Inputs →'}
+                  </AppLink>
+                </div>
+              ))}
+
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]">
+                <span>
+                  {locale === 'bn'
+                    ? 'বাণিজ্যিক হোল্ড গেট: ১৪৫টি উৎস রেট অনুমোদনাধীন (Price = null) এবং প্রোডাকশন পেমেন্ট রিসিভার কনফিগারেশন অপেক্ষমাণ।'
+                    : 'Commercial Hold Gate: 145 canonical source rates remain inactive (price_minor = null) and manual receiver activation requires founder sign-off.'}
+                </span>
+                <div className="flex flex-wrap gap-3">
+                  <AppLink to="/admin/prices" className="font-semibold text-[var(--accent-gold)] hover:underline">
+                    {t.admin.prices} →
+                  </AppLink>
+                  <AppLink to="/admin/settings" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                    {t.admin.settings} →
+                  </AppLink>
+                </div>
+              </div>
+            </div>
+          </section>
         </PageTransition>
       )}
     </AdminLayout>

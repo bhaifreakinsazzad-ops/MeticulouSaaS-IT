@@ -21,7 +21,8 @@ export const ErrorView: React.FC<{
   message: string;
   code?: string;
   onRetry?: () => void;
-}> = ({ title, message, code, onRetry }) => {
+  action?: React.ReactNode;
+}> = ({ title, message, code, onRetry, action }) => {
   const { t, locale } = useApp();
   return (
     <div
@@ -42,15 +43,20 @@ export const ErrorView: React.FC<{
           <p className="text-sm text-[var(--text-secondary)]">{message}</p>
         </div>
       </div>
-      {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
-        >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{t.common.retry}</span>
-        </button>
+      {(onRetry || action) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-gold-strong)] whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.common.retry}</span>
+            </button>
+          )}
+          {action}
+        </div>
       )}
     </div>
   );

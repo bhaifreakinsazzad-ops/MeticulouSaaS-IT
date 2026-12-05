@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Bell, Send } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, RefreshCw, Send } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import type {
@@ -22,21 +22,32 @@ export const SubscriptionsPage: React.FC = () => {
   const [renewalConsent, setRenewalConsent] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
+    setErrorMsg(null);
     const [res, settingsRes] = await Promise.all([repo.listSubscriptions(), repo.getContentSettings()]);
-    if (res.data) setSubs(res.data);
-    if (res.error) setErrorMsg(res.error.message);
+    if (seqRef.current !== seq) return;
+    if (res.error) {
+      setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+    } else if (res.data) {
+      setSubs(res.data);
+    }
     if (settingsRes.data?.universal_policy_version) {
       setPolicyVersion(settingsRes.data.universal_policy_version);
     }
     setLoading(false);
-  };
+  }, [repo, session, locale]);
 
   useEffect(() => {
+    setSubs([]);
+    setErrorMsg(null);
     if (session) load();
-  }, [session]);
+    else setLoading(false);
+  }, [session?.user_id, load]);
 
   return (
     <WorkspaceLayout>
@@ -190,28 +201,60 @@ export const BillingPage: React.FC = () => {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
+
+  const loadBilling = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    const ordRes = await repo.listOrders();
+    if (seqRef.current !== seq) return;
+    if (ordRes.error) {
+      setErrorMsg(locale === 'bn' && ordRes.error.messageBn ? ordRes.error.messageBn : ordRes.error.message);
+      setLoading(false);
+      return;
+    }
+    const allOrders = ordRes.data ?? [];
+    setOrders(allOrders);
+    const details = await Promise.all(allOrders.map((o) => repo.getOrder(o.id)));
+    if (seqRef.current !== seq) return;
+    const allReceipts: ReceiptRecord[] = [];
+    for (const d of details) {
+      if (d.data) allReceipts.push(...d.data.receipts);
+    }
+    setReceipts(allReceipts);
+    setLoading(false);
+  }, [repo, session, locale]);
 
   useEffect(() => {
-    if (!session) return;
-    (async () => {
-      setLoading(true);
-      const ordRes = await repo.listOrders();
-      const allOrders = ordRes.data ?? [];
-      setOrders(allOrders);
-      const details = await Promise.all(allOrders.map((o) => repo.getOrder(o.id)));
-      const allReceipts: ReceiptRecord[] = [];
-      for (const d of details) {
-        if (d.data) allReceipts.push(...d.data.receipts);
-      }
-      setReceipts(allReceipts);
-      setLoading(false);
-    })();
-  }, [repo, session]);
+    setOrders([]);
+    setReceipts([]);
+    setErrorMsg(null);
+    if (session) loadBilling();
+    else setLoading(false);
+  }, [session?.user_id, loadBilling]);
 
   return (
     <WorkspaceLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.billing}</h1>
+        {errorMsg && (
+          <ErrorView
+            message={errorMsg}
+            action={
+              <button
+                type="button"
+                onClick={loadBilling}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'পুনরায় লোড' : 'Retry'}</span>
+              </button>
+            }
+          />
+        )}
         {loading ? (
           <ConsoleSkeleton variant="detail" />
         ) : (
@@ -278,14 +321,27 @@ export const FilesPage: React.FC = () => {
   const { repo, session, locale, t } = useApp();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
+
+  const loadFiles = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await repo.listOrders();
+    if (seqRef.current !== seq) return;
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+    else if (res.data) setOrders(res.data);
+    setLoading(false);
+  }, [repo, session, locale]);
 
   useEffect(() => {
-    if (!session) return;
-    repo.listOrders().then((res) => {
-      if (res.data) setOrders(res.data);
-      setLoading(false);
-    });
-  }, [repo, session]);
+    setOrders([]);
+    setErrorMsg(null);
+    if (session) loadFiles();
+    else setLoading(false);
+  }, [session?.user_id, loadFiles]);
 
   const publishedDeliveries = orders.flatMap((o) =>
     o.deliveries.filter((d) => d.published).map((d) => ({ order: o, delivery: d })),
@@ -297,6 +353,20 @@ export const FilesPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.files}</h1>
         {loading ? (
           <ConsoleSkeleton variant="list" rows={3} />
+        ) : errorMsg ? (
+          <ErrorView
+            message={errorMsg}
+            action={
+              <button
+                type="button"
+                onClick={loadFiles}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'পুনরায় লোড' : 'Retry'}</span>
+              </button>
+            }
+          />
         ) : publishedDeliveries.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো প্রকাশিত ফাইল নেই' : 'No published deliverables available'} />
         ) : (
@@ -333,22 +403,39 @@ export const SupportPage: React.FC = () => {
   const [body, setBody] = useState('');
   const [replyMap, setReplyMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
+    setErrorMsg(null);
     const res = await repo.listSupportThreads();
-    if (res.data) setThreads(res.data);
+    if (seqRef.current !== seq) return;
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+    else if (res.data) setThreads(res.data);
     setLoading(false);
-  };
+  }, [repo, session, locale]);
 
   useEffect(() => {
+    setThreads([]);
+    setErrorMsg(null);
     if (session) load();
-  }, [session]);
+    else setLoading(false);
+  }, [session?.user_id, load]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !body.trim()) return;
-    await repo.createSupportThread(subject.trim(), body.trim());
+    setErrorMsg(null);
+    const res = await repo.createSupportThread(subject.trim(), body.trim());
+    if (res.error) {
+      const msg = locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message;
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
     setSubject('');
     setBody('');
     toast.success(locale === 'bn' ? 'সাপোর্ট টিকিট পাঠানো হয়েছে।' : 'Support ticket created.');
@@ -359,6 +446,7 @@ export const SupportPage: React.FC = () => {
     <WorkspaceLayout>
       <PageTransition className="space-y-6">
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.support}</h1>
+        {errorMsg && <ErrorView message={errorMsg} />}
         <form
           onSubmit={handleCreate}
           data-testid="support-create-form"
@@ -450,17 +538,27 @@ export const NotificationsPage: React.FC = () => {
   const { navigate } = useRouter();
   const [items, setItems] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!session) return;
+    const seq = ++seqRef.current;
     setLoading(true);
+    setErrorMsg(null);
     const res = await repo.listNotifications();
-    if (res.data) setItems(res.data);
+    if (seqRef.current !== seq) return;
+    if (res.error) setErrorMsg(locale === 'bn' && res.error.messageBn ? res.error.messageBn : res.error.message);
+    else if (res.data) setItems(res.data);
     setLoading(false);
-  };
+  }, [repo, session, locale]);
 
   useEffect(() => {
+    setItems([]);
+    setErrorMsg(null);
     if (session) load();
-  }, [session]);
+    else setLoading(false);
+  }, [session?.user_id, load]);
 
   return (
     <WorkspaceLayout>
@@ -468,6 +566,20 @@ export const NotificationsPage: React.FC = () => {
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">{t.workspace.notifications}</h1>
         {loading ? (
           <ConsoleSkeleton variant="list" rows={4} />
+        ) : errorMsg ? (
+          <ErrorView
+            message={errorMsg}
+            action={
+              <button
+                type="button"
+                onClick={load}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2 text-xs font-medium text-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'পুনরায় লোড' : 'Retry'}</span>
+              </button>
+            }
+          />
         ) : items.length === 0 ? (
           <EmptyView title={locale === 'bn' ? 'কোনো বিজ্ঞপ্তি নেই' : 'No notifications'} />
         ) : (

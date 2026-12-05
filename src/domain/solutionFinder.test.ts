@@ -94,3 +94,85 @@ test('QuoteNewPage preserves guest briefNotes, scopeTrack, and scopeFocus across
   assert.ok(quoteSrc.includes('GUEST_DRAFT_TTL_MS'));
   assert.ok(quoteSrc.includes('data-testid="quote-brief-form"'));
 });
+
+
+test('growth objective recommends canonical G services before strategy fallbacks', () => {
+  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'GROWTH_MARKETING', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+  });
+  assert.deepEqual(res.services.map(s => s.id), ['G01', 'G02', 'G03']);
+  assert.ok(res.services.every(s => s.department_id === 'G'));
+});
+
+test('documentation objective recommends canonical D services before strategy fallbacks', () => {
+  const res = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'DOCS_PITCH', engagementMode: 'ONE_TIME', complexity: 'STANDARD',
+  });
+  assert.deepEqual(res.services.map(s => s.id), ['D01', 'D02', 'D03']);
+  assert.ok(res.services.every(s => s.department_id === 'D'));
+});
+
+
+test('checkout and auth forms expose a customer return path without removing authentication', () => {
+  const checkout = fs.readFileSync(path.resolve('src/pages/commerce/CheckoutPage.tsx'), 'utf8');
+  const auth = fs.readFileSync(path.resolve('src/pages/commerce/AuthPages.tsx'), 'utf8');
+  assert.ok(checkout.includes('if (!session)'));
+  assert.ok(checkout.includes('/register?redirect=%2Fcheckout'));
+  assert.ok(auth.includes("sanitizeRedirectPath(rawRedirect, 'CUSTOMER')"));
+  assert.ok(auth.includes('/register${customerReturnQuery}'));
+  assert.ok(auth.includes('/login${customerReturnQuery}'));
+});
+
+test('optional budgetBand and timeline inputs add bilingual fit notes without breaking canonical rankings', () => {
+  const baseline = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STANDARD',
+  });
+  const constrained = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STANDARD',
+    budgetBand: 'CUSTOM',
+    timeline: 'URGENT_7D',
+  });
+
+  assert.deepEqual(
+    constrained.services.map((s) => s.id),
+    baseline.services.map((s) => s.id),
+  );
+  assert.equal(constrained.recommendQuoteFallback, true);
+  assert.equal(constrained.fitNotes_en.length, 2);
+  assert.equal(constrained.fitNotes_bn.length, 2);
+  assert.equal(constrained.fitNotes_en.some((note) => note.includes('accelerate 7-day execution')), false);
+  assert.equal(constrained.fitNotes_en.some((note) => note.includes('founder review')), true);
+
+  const leanFlex = recommendCanonicalSolutions(PUBLIC_CATALOG, {
+    objective: 'LAUNCH_PRESENCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STARTER',
+    budgetBand: 'LEAN',
+    timeline: 'FLEXIBLE',
+  });
+  assert.equal(leanFlex.fitNotes_en.length, 2);
+  assert.equal(leanFlex.fitNotes_bn.length, 2);
+  assert.equal(/\b(?:5,000|10,000|25,000)\s*BDT/i.test(leanFlex.fitNotes_en.join(' ')), false);
+  assert.ok(leanFlex.fitNotes_en[0].includes('pending founder confirmation'));
+});
+
+test('recommendCanonicalSolutions excludes solutions referencing any ARCHIVED component service', () => {
+  const archivedW03Catalog = {
+    ...PUBLIC_CATALOG,
+    services: PUBLIC_CATALOG.services.map((s) =>
+      s.id === 'W03' ? { ...s, publication: 'ARCHIVED' as const } : s,
+    ),
+  };
+  const res = recommendCanonicalSolutions(archivedW03Catalog, {
+    objective: 'SCALE_COMMERCE',
+    engagementMode: 'ONE_TIME',
+    complexity: 'STARTER',
+  });
+  assert.equal(res.services.some((s) => s.id === 'W03'), false);
+  assert.equal(res.solutions.some((sol) => sol.id === 'K01'), false);
+});
+

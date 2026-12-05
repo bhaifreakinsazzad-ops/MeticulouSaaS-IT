@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
+import { buildOrderCommercialContext } from '../../domain/commercialContext';
 import { formatBDTMinor } from '../../domain/pricing';
 import type { ContentSettingsRecord, ErrorCode } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
@@ -9,7 +11,7 @@ import { ErrorView, LoadingView } from '../../components/ui/StateViews';
 import { CommerceStepper } from '../../components/ui/CommerceStepper';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartCalc, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
+  const { cart, cartCalc, catalog, session, repo, locale, t, clearCart, refreshCartSnapshots, isOnline, isDemoMode, toast } = useApp();
   const { navigate } = useRouter();
   const [briefSummary, setBriefSummary] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
@@ -79,6 +81,14 @@ export const CheckoutPage: React.FC = () => {
             <span>{t.checkout.goToLogin}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </AppLink>
+          <div className="flex flex-wrap items-center gap-4 text-sm">
+            <AppLink to="/register?redirect=%2Fcheckout" className="font-medium text-[var(--semantic-blue)] hover:underline">
+              {locale === 'bn' ? 'নতুন অ্যাকাউন্ট তৈরি করুন' : 'Create a customer account'}
+            </AppLink>
+            <AppLink to="/cart" className="text-[var(--text-secondary)] hover:underline">
+              {locale === 'bn' ? 'কার্টে ফিরে যান' : 'Return to cart'}
+            </AppLink>
+          </div>
         </div>
       </PageTransition>
     );
@@ -161,6 +171,7 @@ export const CheckoutPage: React.FC = () => {
       policy_accepted: policyAccepted,
       policy_version: activePolicyVersion,
       idempotency_key: getStableIdempotencyKey(),
+      commercial_context: buildOrderCommercialContext(cart, catalog, '/checkout'),
     });
     setSubmitting(false);
     if (res.error || !res.data) {
@@ -173,6 +184,11 @@ export const CheckoutPage: React.FC = () => {
       toast.error(msg);
       return;
     }
+    trackConversionEvent('order_created', {
+      locale,
+      flowKey: 'checkout-order',
+      props: { item_count: res.data.lines.length },
+    });
     toast.success(
       locale === 'bn'
         ? `অর্ডার ${res.data.order_code} তৈরি হয়েছে।`

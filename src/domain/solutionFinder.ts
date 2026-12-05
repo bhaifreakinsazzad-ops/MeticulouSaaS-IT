@@ -17,11 +17,15 @@ export type FinderObjective =
 
 export type FinderEngagementMode = 'ONE_TIME' | 'MANAGED' | 'EITHER';
 export type FinderComplexity = 'STARTER' | 'STANDARD' | 'ENTERPRISE';
+export type FinderBudgetBand = 'ANY' | 'LEAN' | 'GROWTH' | 'CUSTOM';
+export type FinderTimeline = 'ANY' | 'URGENT_7D' | 'STANDARD_30D' | 'FLEXIBLE';
 
 export interface SolutionFinderInput {
   objective: FinderObjective;
   engagementMode: FinderEngagementMode;
   complexity: FinderComplexity;
+  budgetBand?: FinderBudgetBand;
+  timeline?: FinderTimeline;
 }
 
 export interface SolutionFinderResult {
@@ -32,6 +36,8 @@ export interface SolutionFinderResult {
   rationale_en: string;
   rationale_bn: string;
   recommendQuoteFallback: boolean;
+  fitNotes_en: string[];
+  fitNotes_bn: string[];
 }
 
 const OBJECTIVE_DEPT_MAP: Record<
@@ -72,7 +78,7 @@ const OBJECTIVE_DEPT_MAP: Record<
       'ওয়ার্কফ্লো অটোমেশন, এআই অ্যাসিস্ট্যান্ট ও সিআরএম পাইপলাইনের জন্য সিন্থেটিক ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
   },
   BRAND_CREATIVE: {
-    primaryDepts: ['B', 'C'],
+    primaryDepts: ['B', 'D'],
     preferredServiceIds: ['B01', 'B02', 'B03', 'B04', 'B05'],
     planPrefixes: ['P06', 'P07'],
     rationale_en:
@@ -81,8 +87,8 @@ const OBJECTIVE_DEPT_MAP: Record<
       'সমন্বিত ব্র্যান্ড আইডেন্টিটি, ডিজাইন সিস্টেম ও ক্যাম্পেইন অ্যাসেটের জন্য ব্র্যান্ডিং ও ক্রিয়েটিভ সেবা নির্বাচন করা হয়েছে।',
   },
   GROWTH_MARKETING: {
-    primaryDepts: ['M', 'S'],
-    preferredServiceIds: ['M01', 'M02', 'M03', 'S01', 'S03'],
+    primaryDepts: ['G', 'S'],
+    preferredServiceIds: ['G01', 'G02', 'G03', 'G04', 'G05', 'G06', 'S01', 'S03'],
     planPrefixes: ['P07', 'P08'],
     rationale_en:
       'Matched to Marketing, Sales & Growth and Business Strategy families for measurable acquisition and conversion.',
@@ -90,7 +96,7 @@ const OBJECTIVE_DEPT_MAP: Record<
       'পরিমাপযোগ্য গ্রোথ, মার্কেটিং ও কৌশলগত পরিকল্পনার জন্য গ্রোথ ও স্ট্র্যাটেজি সেবা নির্বাচন করা হয়েছে।',
   },
   STRATEGY_INTEL: {
-    primaryDepts: ['S', 'M'],
+    primaryDepts: ['S', 'G'],
     preferredServiceIds: ['S01', 'S02', 'S03', 'S04'],
     planPrefixes: ['P08', 'P09'],
     rationale_en:
@@ -99,8 +105,8 @@ const OBJECTIVE_DEPT_MAP: Record<
       'বিজনেস অডিট, বাজার গবেষণা ও ৯০ দিনের রোডম্যাপের জন্য বিজনেস স্ট্র্যাটেজি ও ইন্টেলিজেন্স সেবা নির্বাচন করা হয়েছে।',
   },
   DOCS_PITCH: {
-    primaryDepts: ['C', 'S'],
-    preferredServiceIds: ['C01', 'C02', 'C03', 'C04', 'S02'],
+    primaryDepts: ['D', 'S'],
+    preferredServiceIds: ['D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'S02'],
     planPrefixes: ['P06', 'P08'],
     rationale_en:
       'Matched to Business Communication & Documentation families for executive pitch decks, proposals, and company profiles.',
@@ -126,6 +132,8 @@ export function recommendCanonicalSolutions(
       rationale_en: 'Catalog is loading. You may submit a custom quote request directly.',
       rationale_bn: 'ক্যাটালগ লোড হচ্ছে। আপনি সরাসরি কাস্টম কোটেশন অনুরোধ পাঠাতে পারেন।',
       recommendQuoteFallback: true,
+      fitNotes_en: [],
+      fitNotes_bn: [],
     };
   }
 
@@ -151,15 +159,26 @@ export function recommendCanonicalSolutions(
   const services = scored.slice(0, maxServices);
   const serviceIds = new Set(services.map((s) => s.id));
 
+  const visibleIds = new Set(visibleServices.map((s) => s.id));
+  const archivedServiceIds = new Set(
+    catalog.services.filter((s) => s.publication === 'ARCHIVED').map((s) => s.id),
+  );
+  const rateParentById = new Map(catalog.core_rate_options.map((r) => [r.id, r.parent_id]));
   const solutions =
     input.engagementMode === 'MANAGED'
       ? []
       : catalog.solutions
-          .filter((sol) =>
-            sol.component_rate_ids.some((rid) =>
-              services.some((svc) => rid === svc.id || rid.startsWith(`${svc.id}-`)),
-            ),
-          )
+          .filter((sol) => {
+            const referencesArchived = sol.component_rate_ids.some((rid) => {
+              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
+              return archivedServiceIds.has(parentId);
+            });
+            if (referencesArchived) return false;
+            return sol.component_rate_ids.some((rid) => {
+              const parentId = rateParentById.get(rid) ?? rid.split('-')[0] ?? rid;
+              return visibleIds.has(parentId) && services.some((svc) => svc.id === parentId);
+            });
+          })
           .slice(0, 2);
 
   const addons = catalog.addons
@@ -178,7 +197,41 @@ export function recommendCanonicalSolutions(
   const recommendQuoteFallback =
     services.length === 0 ||
     input.complexity === 'ENTERPRISE' ||
+    input.budgetBand === 'CUSTOM' ||
     services.every((s) => s.availability !== 'ACTIVE');
+
+  const fitNotes_en: string[] = [];
+  const fitNotes_bn: string[] = [];
+
+  if (input.budgetBand === 'LEAN') {
+    fitNotes_en.push(
+      'Prioritize essential fixed-scope starter tiers or a single bundled Solution to avoid duplicate add-ons (all canonical prices remain pending founder confirmation).',
+    );
+    fitNotes_bn.push(
+      'খরচ সাশ্রয়ী রাখতে প্রাথমিক একক স্কোপ বা সমন্বিত বান্ডেল প্যাকেজ দিয়ে শুরু করা শ্রেয় (সকল চূড়ান্ত দর ফাউন্ডার অনুমোদনের পর নির্ধারিত হয়)।',
+    );
+  } else if (input.budgetBand === 'GROWTH') {
+    fitNotes_en.push(
+      'Pair core execution with tracking/care add-ons under Zero Double-Billing rules; request a scoped founder quote for combined BDT confirmation.',
+    );
+    fitNotes_bn.push(
+      'মূল সেবার সাথে Zero Double-Billing নীতিতে ট্র্যাকিং বা কেয়ার অ্যাড-অন যুক্ত করুন এবং সম্মিলিত মূল্যের জন্য কোটেশন অনুরোধ করুন।',
+    );
+  } else if (input.budgetBand === 'CUSTOM') {
+    fitNotes_en.push('Scoped founder quotation recommended before kickoff to bound custom architecture and external APIs.');
+    fitNotes_bn.push('কাস্টম আর্কিটেকচার ও ইন্টিগ্রেশন নির্ধারণে কাজের আগে ফাউন্ডার কোটেশন নেওয়া জরুরি।');
+  }
+
+  if (input.timeline === 'URGENT_7D') {
+    fitNotes_en.push('Upload brand logo, copy, and product inputs early in Workspace to support fast-track kickoff readiness (final timeline confirmed on founder review).');
+    fitNotes_bn.push('দ্রুত কিকঅফ প্রস্তুতির জন্য ওয়ার্কস্পেসে লোগো, কপি ও পণ্যের তথ্য আগে থেকেই আপলোড করুন (চূড়ান্ত সময়সীমা ফাউন্ডার পর্যালোচনায় নির্ধারিত হবে)।');
+  } else if (input.timeline === 'STANDARD_30D') {
+    fitNotes_en.push('Structured for milestone delivery and bounded client review within a target 30-day sprint window.');
+    fitNotes_bn.push('৩০ দিনের লক্ষ্যমাত্রায় ধাপভিত্তিক বাস্তবায়ন ও ক্লায়েন্ট রিভিউ চক্রের জন্য উপযোগী।');
+  } else if (input.timeline === 'FLEXIBLE') {
+    fitNotes_en.push('Flexible phased rollout allows sequencing core foundation delivery before secondary add-ons.');
+    fitNotes_bn.push('নমনীয় ধাপভিত্তিক বাস্তবায়নের মাধ্যমে মূল কাঠামোর পর ধাপে ধাপে অ্যাড-অন যুক্ত করা যায়।');
+  }
 
   return {
     services,
@@ -188,5 +241,7 @@ export function recommendCanonicalSolutions(
     rationale_en: rule.rationale_en,
     rationale_bn: rule.rationale_bn,
     recommendQuoteFallback,
+    fitNotes_en,
+    fitNotes_bn,
   };
 }

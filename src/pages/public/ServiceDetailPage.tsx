@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, FlaskConical, Lock, Minus, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, FlaskConical, Layers, Lock, Minus, Plus, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
+import { buildQuoteContextUrl } from '../../domain/commercialContext';
 import { calculateCartPricing, formatBDTMinor } from '../../domain/pricing';
 import type { AddonDTO, CartItemInput, RateOptionDTO, ServiceFamilyDTO } from '../../domain/types';
 import { AppLink, useRouter } from '../../router';
@@ -24,11 +26,13 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const [incompatibleTestId, setIncompatibleTestId] = useState<string>('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [submittingQuote, setSubmittingQuote] = useState(false);
+  const [configTracked, setConfigTracked] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setNotFound(false);
+    setConfigTracked(false);
     repo.getServiceBySlug(slug).then((res) => {
       if (!active) return;
       if (res.error || !res.data) {
@@ -39,6 +43,16 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       setService(res.data.service);
       setSourceRates(res.data.rates);
       setCompatibleSourceAddons(res.data.compatibleAddons);
+
+      trackConversionEvent('service_viewed', {
+        locale,
+        flowKey: res.data.service.id,
+        props: {
+          service_id: res.data.service.id,
+          department_id: res.data.service.department_id,
+          availability: res.data.service.availability,
+        },
+      });
 
       const serviceDemoRates = demoRates.filter((r) => r.parent_id === res.data!.service.id);
       if (serviceDemoRates.length > 0 && isDemoMode) {
@@ -55,7 +69,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     return () => {
       active = false;
     };
-  }, [slug, repo, demoRates, isDemoMode]);
+  }, [slug, repo, demoRates, isDemoMode, locale]);
 
   const serviceApprovedRates = useMemo(
     () => (service ? demoRates.filter((r) => r.parent_id === service.id) : []),
@@ -93,6 +107,20 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     () => displayedRates.find((r) => r.id === selectedRateId) ?? displayedRates[0] ?? null,
     [displayedRates, selectedRateId],
   );
+
+  const containingSolutions = useMemo(() => {
+    if (!catalog || !service) return [];
+    return catalog.solutions.filter((sol) =>
+      sol.component_rate_ids.some((rid) => rid === service.id || rid.startsWith(`${service.id}-`)),
+    );
+  }, [catalog, service]);
+
+  const relatedServices = useMemo(() => {
+    if (!catalog || !service) return [];
+    return catalog.services
+      .filter((s) => s.department_id === service.department_id && s.id !== service.id && s.publication !== 'ARCHIVED')
+      .slice(0, 3);
+  }, [catalog, service]);
 
   const previewCalc = useMemo(() => {
     if (!catalog || !service || !selectedRate) return null;
@@ -147,12 +175,37 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     );
   }
 
+  const ensureConfigTracked = (rateId: string) => {
+    if (!configTracked) {
+      trackConversionEvent('configuration_started', {
+        locale,
+        flowKey: `${service.id}:${rateId}`,
+        props: { service_id: service.id, rate_id: rateId },
+      });
+      setConfigTracked(true);
+    }
+  };
+
   const toggleAddon = (id: string) => {
+    ensureConfigTracked(selectedRate?.id ?? service.id);
+    const willSelect = !selectedAddonIds.includes(id);
+    if (willSelect) {
+      trackConversionEvent('addon_selected', {
+        locale,
+        flowKey: `${service.id}:${id}`,
+        props: { service_id: service.id, addon_id: id },
+      });
+    }
     setSelectedAddonIds((prev) => (prev.includes(id) ? prev.filter((a) => a !== id) : [...prev, id]));
   };
 
   const handleAddToCart = () => {
     if (!selectedRate) return;
+    trackConversionEvent('configuration_completed', {
+      locale,
+      flowKey: `${service.id}:${selectedRate.id}:cart`,
+      props: { service_id: service.id, rate_id: selectedRate.id, addons_count: selectedAddonIds.length },
+    });
     addToCart({
       item_id: `ci-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       rate_id: selectedRate.id,
@@ -164,6 +217,10 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       is_demo_rate: Boolean(selectedRate.is_demo_synthetic),
       demo_label: selectedRate.is_demo_synthetic ? 'DEMO_SYNTHETIC' : undefined,
     });
+    trackConversionEvent('cart_updated', {
+      locale,
+      props: { action: 'add', rate_id: selectedRate.id, qty: requestedQty },
+    });
     const msg =
       locale === 'bn'
         ? `${selectedRate.id} কার্টে যোগ করা হয়েছে।`
@@ -174,6 +231,11 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
 
   const handleDirectQuoteRequest = async () => {
     if (!selectedRate) return;
+    trackConversionEvent('quote_started', {
+      locale,
+      flowKey: `${service.id}:${selectedRate.id}`,
+      props: { service_id: service.id, rate_id: selectedRate.id },
+    });
     setSubmittingQuote(true);
     const res = await repo.requestQuote(
       [
@@ -189,17 +251,36 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         },
       ],
       `Quote requested from ${service.id} (${selectedRate.id}) configurator.`,
+      {
+        dept: service.department_id,
+        service_id: service.id,
+        rate_id: selectedRate.id,
+        ...(selectedAddonIds.length > 0 ? { addon_ids: selectedAddonIds } : {}),
+        canonical_scope_focus: service.name_en,
+        source_route: `/services/${service.slug}`,
+      },
     );
     setSubmittingQuote(false);
     if (res.error) {
       if (res.error.code === 'UNAUTHENTICATED') {
-        navigate(`/login?redirect=${encodeURIComponent(`/services/${slug}`)}`);
+        navigate(
+          buildQuoteContextUrl({
+            service: service.id,
+            rate: selectedRate.id,
+            addons: selectedAddonIds,
+          }),
+        );
       } else {
         setActionMessage(res.error.message);
         toast.error(res.error.message);
       }
       return;
     }
+    trackConversionEvent('quote_submitted', {
+      locale,
+      flowKey: service.id,
+      props: { service_id: service.id, department_id: service.department_id },
+    });
     const msg =
       locale === 'bn'
         ? `কোটেশন ${res.data?.quote_code} তৈরি হয়েছে।`
@@ -211,7 +292,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const incompatibleBlocked = Boolean(previewCalc?.errors.some((e) => e.code === 'INCOMPATIBLE_ADDON'));
 
   return (
-    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-10 pb-24 lg:pb-12 space-y-8">
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 py-8 pb-24 lg:pb-10 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <AppLink
           to="/services"
@@ -232,7 +313,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       </div>
 
       {/* Header Scope Card */}
-      <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 sm:p-8 space-y-4">
+      <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">
             {service.id} · DEPT {service.department_id}
@@ -410,7 +491,7 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         </div>
 
         {/* Sticky Configurator Breakdown Panel */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-6 space-y-5">
+        <aside className="lg:col-span-5 lg:sticky lg:top-16 rounded-xl border border-[var(--border-gold)] bg-[var(--surface-elevated)] p-5 space-y-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="font-tabular text-xs font-semibold text-[var(--accent-gold)]">03</span>
@@ -568,6 +649,91 @@ export const ServiceDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           )}
         </aside>
       </div>
+
+      {/* Rich Structured Service Architecture Sections (Strictly Grounded in Catalog & Commercial Rules) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-hairline)]">
+        <div className="atelier-card rounded-xl p-5 space-y-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+            {locale === 'bn' ? 'অন্তর্ভুক্ত ডেলিভারেবল ও ক্লায়েন্ট ইনপুট' : 'Deliverables, Inputs & Exclusions'}
+          </p>
+          {selectedRate && (
+            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+              <span className="font-semibold">{selectedRate.id}:</span>{' '}
+              {locale === 'bn' ? selectedRate.scope_bn : selectedRate.scope_en}
+            </p>
+          )}
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            {locale === 'bn'
+              ? 'কাজ শুরুর পূর্বে ব্যবসার প্রোফাইল, ব্র্যান্ড লোগো/ফাইল ও লক্ষ্য ওয়ার্কস্পেসে জমা দিন। তৃতীয় পক্ষের ডোমেইন, ক্লাউড হোস্টিং বা বিজ্ঞাপনের বিল আলাদা। ব্রিফে কখনোই পাসওয়ার্ড বা ওটিপি দেবেন না।'
+              : 'Provide business profile, brand files, and goals in Workspace after ordering. Third-party domain, cloud hosting, and ad-spend bills stay separate unless noted. Never paste passwords or OTPs.'}
+          </p>
+          <AppLink
+            to={buildQuoteContextUrl({
+              service: service.id,
+              rate: selectedRate?.id,
+              addons: selectedAddonIds,
+            })}
+            className="inline-flex text-xs font-semibold text-[var(--accent-primary)] hover:underline"
+          >
+            {locale === 'bn' ? '৭-বিভাগ কোটেশন টেমপ্লেট খুলুন →' : 'Open Scoped Brief Template →'}
+          </AppLink>
+        </div>
+
+        <div className="atelier-card rounded-xl p-5 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{locale === 'bn' ? 'Zero Double-Billing ও রিভিশন নীতি' : 'Zero Double-Billing & Revisions'}</span>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            {service.id === 'W03'
+              ? locale === 'bn'
+                ? 'W03 LaunchSite ও K01 সমাধান প্যাকেজ একই মূল স্কোপ ব্যবহার করে — বান্ডেল নিলে একক সেবার জন্য দুবার বিল হয় না। অর্ডারের নির্ধারিত সীমার মধ্যে রিভিশন পরিচালিত হয়।'
+                : 'W03 LaunchSite links with K01 solution bundle under single-line accounting — selecting a bundle excludes duplicate standalone billing, with bounded revisions per order.'
+              : locale === 'bn'
+                ? 'অ্যাড-অন কেবল সামঞ্জস্যপূর্ণ মূল সেবার সাথেই যুক্ত হয় (Zero Double-Billing) এবং অর্ডার অনুযায়ী নির্ধারিত রিভিশন সীমার মধ্যে ডেলিভারি অনুমোদন পরিচালিত হয়।'
+                : 'Add-ons bind strictly to compatible parent services with zero overlapping charge, and deliverables follow bounded revision allowances per order.'}
+          </p>
+        </div>
+
+        <div className="atelier-card rounded-xl p-5 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {containingSolutions.length > 0
+                ? locale === 'bn'
+                  ? 'সংশ্লিষ্ট সমাধান প্যাকেজ'
+                  : 'Included in Signature Solutions'
+                : locale === 'bn'
+                  ? 'একই বিভাগের অন্যান্য সেবা'
+                  : 'Related Services'}
+            </span>
+          </div>
+          {containingSolutions.length > 0 && (
+            <div className="space-y-1.5 text-xs">
+              {containingSolutions.slice(0, 2).map((sol) => (
+                <AppLink key={sol.id} to="/solutions" className="block text-[var(--text-primary)] hover:text-[var(--accent-gold)]">
+                  <span className="font-tabular text-[var(--accent-gold)] mr-1">{sol.id}</span>
+                  {locale === 'bn' ? sol.name_bn : sol.name_en} →
+                </AppLink>
+              ))}
+            </div>
+          )}
+          {relatedServices.length > 0 && (
+            <div className="space-y-1.5 text-xs pt-1 border-t border-[var(--border-hairline)]">
+              {relatedServices.map((relSvc) => (
+                <AppLink
+                  key={relSvc.id}
+                  to={`/services/${relSvc.slug}`}
+                  className="block text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="font-tabular text-[var(--accent-gold)] mr-1">{relSvc.id}</span>
+                  {locale === 'bn' ? relSvc.name_bn : relSvc.name_en} →
+                </AppLink>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Mobile Compact Sticky Bottom Summary Bar (<= 68px = ~8% of 844px viewport) */}
       {selectedRate && (

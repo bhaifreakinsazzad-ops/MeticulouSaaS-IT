@@ -34,10 +34,12 @@ git commit -m "feat(ag04): restore acceptance traceability, harden payment QR, d
 git push origin feat/ag03-complete-mvp-release
 ```
 
-## 4. Database Schema (`0001–0011`), Seed, Upgrade Check & Smoke Verification (Staging)
-1. **Link Supabase Project & Apply Forward-Only Migrations (`0001`–`0011`)**:
+## 4. Database Schema (`0001–0018`), Seed & Environment Safety Boundaries
+
+### 4A. Hosted Staging / UAT Operations (Protected Environments)
+1. **Link Supabase Project & Apply Forward-Only Migrations (`0001`–`0018`)**:
    ```bash
-   supabase link --project-ref qovpnxibcdwfqltvbsgq
+   supabase link --project-ref <project-ref>
    supabase db push
    ```
 2. **Verify Canonical Catalog Dry-Run**:
@@ -54,10 +56,26 @@ git push origin feat/ag03-complete-mvp-release
    ```sql
    SELECT * FROM public.migration_conflict_reports WHERE resolved = false;
    ```
-5. **Run Non-Destructive RLS, Storage, Receiver, Ledger & Rate Privacy Smoke Suite (`BEGIN; ... ROLLBACK;`)** *(disposable staging/local DB only)*:
-   ```bash
-   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
-   ```
+5. **Confirm Public Security Boundaries on Hosted Staging**:
+   - Raw `public.rate_options` and raw `public.content_settings` reject anonymous/non-founder PostgREST reads (`0011` and `0018`).
+   - Public clients read exclusively from `public.rate_options_public_view` and `public.content_settings_public_view`.
+   - Founder edits load unmasked drafts strictly via `rpc_admin_get_content()` (`AAL2`) and persist via `rpc_admin_save_content(jsonb)`.
+
+### 4B. Strictly Forbidden on Protected Hosted Staging / Production Databases
+> **STOP — READ BEFORE RUNNING ANY DB SCRIPT:**
+> Never execute destructive resets, transactional smoke harnesses that insert synthetic test identities, multi-connection concurrency harnesses, or synthetic restore rehearsals against hosted staging or production databases:
+> - **FORBIDDEN on staging/prod:** `supabase db reset`
+> - **FORBIDDEN on staging/prod:** `supabase/tests/rls_and_ledger_smoke.sql` (`msit.allow_smoke_test = 'true'`)
+> - **FORBIDDEN on staging/prod:** `npm run test:db:concurrency` (`scripts/db-concurrency-test.ts`)
+> - **FORBIDDEN on staging/prod:** `scripts/recovery-rehearsal.ts` without an explicitly isolated disposable target DB
+
+### 4C. Disposable Local / Ephemeral CI Database Verification Only
+Run the commands below **only** against an ephemeral local Docker Postgres instance (`supabase start`) or an isolated CI runner PostgreSQL container:
+```bash
+# Disposable local / CI Postgres only:
+psql "$LOCAL_DISPOSABLE_DB_URL" -v ON_ERROR_STOP=1 -c "SET msit.allow_smoke_test = 'true';" -f supabase/tests/rls_and_ledger_smoke.sql
+DATABASE_URL="$LOCAL_DISPOSABLE_DB_URL" npm run test:db:concurrency
+```
 
 ## 5. Edge Function Deployment & Live Runtime Verification
 1. Confirm private bucket `msit-private` (`public = false`) exists with `0007` + `0009` policies applied.

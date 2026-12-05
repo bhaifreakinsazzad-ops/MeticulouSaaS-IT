@@ -582,14 +582,15 @@ export const AdminPlansPage: React.FC = () => {
 };
 
 export const AdminContentPage: React.FC = () => {
-  const { repo, session, t } = useApp();
+  const { repo, session, t, refreshContentSettings } = useApp();
   const [settings, setSettings] = useState<ContentSettingsRecord | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (session?.role === 'FOUNDER_ADMIN') {
-      repo.getContentSettings().then((r) => {
+      repo.adminGetContentSettings().then((r) => {
         if (r.data) setSettings(r.data);
         if (r.error) setErrorMsg(r.error.message);
       });
@@ -608,13 +609,21 @@ export const AdminContentPage: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               setErrorMsg(null);
+              setSaved(false);
+              setSaving(true);
               const res = await repo.adminSaveContent(settings);
-              if (res.error) setErrorMsg(res.error.message);
-              else setSaved(true);
+              setSaving(false);
+              if (res.error) {
+                setErrorMsg(res.error.message);
+              } else {
+                if (res.data) setSettings(res.data);
+                setSaved(true);
+                await refreshContentSettings();
+              }
             }}
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-4 text-sm"
+            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 space-y-5 text-sm"
           >
-            {saved && <p className="text-xs text-emerald-400">Saved homepage content settings.</p>}
+            {saved && <p className="text-xs text-emerald-400">Saved homepage content and public contact settings.</p>}
             <div>
               <label className="block text-xs text-[var(--text-secondary)] mb-1">Hero Headline (BN)</label>
               <input
@@ -641,8 +650,64 @@ export const AdminContentPage: React.FC = () => {
               />
               <span>Enable LaunchSite Interactive Preview</span>
             </label>
-            <button type="submit" className="rounded-lg bg-[#2459E0] px-5 py-2 text-xs font-medium text-white">
-              {t.common.save}
+
+            <div className="border-t border-[var(--border-hairline)] pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                  Governed Public Contact Channels (Fail-Closed Default)
+                </p>
+                <label className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.public_contact_enabled)}
+                    onChange={(e) => setSettings({ ...settings, public_contact_enabled: e.target.checked })}
+                  />
+                  <span>Publish Direct Contact Links in Footer</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-[var(--text-secondary)] mb-1">Public Email (Optional)</label>
+                  <input
+                    type="email"
+                    value={settings.public_contact_email ?? ''}
+                    onChange={(e) => setSettings({ ...settings, public_contact_email: e.target.value || null })}
+                    placeholder="meticulousaas@gmail.com"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] mb-1">
+                    HTTPS WhatsApp Link (https://wa.me/880... — Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={settings.public_contact_whatsapp_url ?? ''}
+                    onChange={(e) => setSettings({ ...settings, public_contact_whatsapp_url: e.target.value || null })}
+                    placeholder="https://wa.me/8801XXXXXXXXX"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 font-tabular"
+                  />
+                </div>
+              </div>
+              <div className="text-xs">
+                <label className="block text-[var(--text-secondary)] mb-1">Operating Hours Note (Optional, max 120 chars)</label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={settings.public_contact_hours ?? ''}
+                  onChange={(e) => setSettings({ ...settings, public_contact_hours: e.target.value || null })}
+                  placeholder="Sun–Thu, 10:00–19:00 Asia/Dhaka"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-[#2459E0] px-5 py-2 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : t.common.save}
             </button>
           </form>
         )}
@@ -724,7 +789,7 @@ export const AdminSettingsPage: React.FC = () => {
 
   const load = async () => {
     setLoading(true);
-    const [m, c] = await Promise.all([repo.adminListPaymentMethodConfigs(), repo.getContentSettings()]);
+    const [m, c] = await Promise.all([repo.adminListPaymentMethodConfigs(), repo.adminGetContentSettings()]);
     if (m.data) setMethods(m.data);
     if (c.data) setContent(c.data);
     if (m.error) setErrorMsg(m.error.message);

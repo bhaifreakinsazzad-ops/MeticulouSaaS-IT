@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { trackConversionEvent } from '../../domain/analytics';
 import type { AdminQueuesDTO } from '../../data/repository';
 import { formatBDTMinor, formatDhakaTime } from '../../domain/pricing';
 import { formatMinorToDecimalInput, parseDecimalBDTToMinor, validatePrivateUploadFile } from '../../domain/validation';
 import { getAllowedNextOrderStates } from '../../domain/stateMachines';
-import type { OrderState, SubscriptionReconcileAction } from '../../domain/types';
+import type {
+  EngagementRequirementStatus,
+  OrderState,
+  ReviewEngagementRequirementInput,
+  SubscriptionReconcileAction,
+} from '../../domain/types';
 import { PageTransition } from '../../components/ui/MotionPrimitives';
 import { ConsoleSkeleton } from '../../components/ui/Skeleton';
 import { EmptyView, ErrorView, StatusLabel } from '../../components/ui/StateViews';
@@ -17,6 +23,17 @@ import {
   FOUNDER_DELIVERY_QA_ITEMS,
   type FounderQaCheckState,
 } from '../../domain/qaChecklist';
+
+const ADMIN_REQ_STATUS_LABELS: Record<EngagementRequirementStatus, { en: string; bn: string }> = {
+  COMPLETED: { en: 'COMPLETED', bn: 'সম্পন্ন' },
+  APPROVED: { en: 'APPROVED', bn: 'অনুমোদিত' },
+  REVIEW_PENDING: { en: 'REVIEW PENDING', bn: 'পর্যালোচনাধীন' },
+  SUBMITTED: { en: 'SUBMITTED', bn: 'জমাকৃত' },
+  REQUIRED: { en: 'REQUIRED', bn: 'আবশ্যক' },
+  REJECTED: { en: 'REVISION NEEDED', bn: 'সংশোধন প্রয়োজন' },
+  BLOCKED: { en: 'BLOCKED', bn: 'ব্লকড' },
+  NOT_REQUIRED: { en: 'OPTIONAL', bn: 'ঐচ্ছিক' },
+};
 
 type PendingPaymentDialog =
   | { kind: 'APPROVE'; paymentId: string; amountMinor: number; note: string }
@@ -186,6 +203,11 @@ export const AdminPaymentsPage: React.FC = () => {
         toast.error(msg);
         return;
       }
+      trackConversionEvent('payment_verified', {
+        locale,
+        flowKey: 'founder-payment-verify',
+        props: { action: 'verified' },
+      });
       const okMsg = `Verified payment ${pendingDialog.paymentId} (${formatBDTMinor(pendingDialog.amountMinor, locale)}) and issued receipt ${res.data.receipt.receipt_number}.`;
       setFeedback(okMsg);
       toast.success(okMsg);
@@ -531,6 +553,8 @@ export const AdminOrdersPage: React.FC = () => {
   const [offerMajor, setOfferMajor] = useState<Record<string, string>>({});
   const [offerExpiryDays, setOfferExpiryDays] = useState<Record<string, string>>({});
   const [supportReplyMap, setSupportReplyMap] = useState<Record<string, string>>({});
+  const [reqReviewNoteMap, setReqReviewNoteMap] = useState<Record<string, string>>({});
+  const [reviewingReqId, setReviewingReqId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -556,6 +580,37 @@ export const AdminOrdersPage: React.FC = () => {
     await load();
   };
 
+  const handleReviewRequirement = async (
+    reqId: string,
+    decision: ReviewEngagementRequirementInput['decision'],
+  ) => {
+    setErrorMsg(null);
+    const note = (reqReviewNoteMap[reqId] ?? '').trim();
+    if ((decision === 'REJECTED' || decision === 'BLOCKED') && note.length < 5) {
+      const msg =
+        locale === 'bn'
+          ? 'প্রত্যাখ্যান বা ব্লকার নোট কমপক্ষে ৫ অক্ষরের হতে হবে।'
+          : 'Provide a review note (at least 5 characters) when rejecting or blocking.';
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+    setReviewingReqId(reqId);
+    const res = await repo.adminReviewEngagementRequirement({
+      requirement_id: reqId,
+      decision,
+      review_note: note,
+    });
+    setReviewingReqId(null);
+    if (res.error) {
+      setErrorMsg(res.error.message);
+      toast.error(res.error.message);
+      return;
+    }
+    toast.success(`Requirement updated to ${decision}.`);
+    await load();
+  };
+
   return (
     <AdminLayout>
       <PageTransition className="space-y-8">
@@ -568,6 +623,7 @@ export const AdminOrdersPage: React.FC = () => {
             <div className="space-y-4">
               {queues.orders.map((ord) => {
                 const nextStates = getAllowedNextOrderStates(ord.state);
+                const reqs = ord.requirements ?? [];
                 return (
                   <div
                     key={ord.id}
@@ -580,6 +636,21 @@ export const AdminOrdersPage: React.FC = () => {
                           {ord.order_code} · {ord.business_name}
                         </p>
                         <p className="text-sm font-semibold text-[var(--text-primary)]">{ord.brief_summary}</p>
+                        {ord.commercial_context && Object.keys(ord.commercial_context).length > 0 && (
+                          <p className="text-[11px] font-tabular text-[var(--text-muted)] mt-0.5">
+                            Context:{' '}
+                            {[
+                              ord.commercial_context.dept && `Dept=${ord.commercial_context.dept}`,
+                              ord.commercial_context.service_id && `Service=${ord.commercial_context.service_id}`,
+                              ord.commercial_context.rate_id && `Rate=${ord.commercial_context.rate_id}`,
+                              ord.commercial_context.objective && `Objective=${ord.commercial_context.objective}`,
+                              ord.commercial_context.complexity && `Complexity=${ord.commercial_context.complexity}`,
+                              ord.commercial_context.timeline && `Timeline=${ord.commercial_context.timeline}`,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                       </div>
                       <div className="text-right text-xs font-tabular space-y-1">
                         <StatusLabel
@@ -592,6 +663,108 @@ export const AdminOrdersPage: React.FC = () => {
                         </p>
                       </div>
                     </div>
+
+                    {reqs.length > 0 && (
+                      <div
+                        data-testid={`admin-order-reqs-${ord.id}`}
+                        className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5"
+                      >
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
+                          {locale === 'bn' ? 'এনগেজমেন্ট অনবোর্ডিং ইনপুট' : 'Engagement Onboarding Requirements'} ({reqs.length})
+                        </p>
+                        <div className="space-y-2">
+                          {reqs.map((req) => (
+                            <div
+                              key={req.id}
+                              data-testid={`admin-req-${req.id}`}
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] p-3 space-y-2 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-tabular font-semibold text-[var(--text-primary)] mr-2">
+                                    {req.requirement_key}
+                                  </span>
+                                  <span className="text-[var(--text-secondary)]">
+                                    {locale === 'bn' ? req.title_bn : req.title_en}
+                                  </span>
+                                </div>
+                                <StatusLabel
+                                  bordered
+                                  tone={
+                                    req.status === 'APPROVED' || req.status === 'COMPLETED'
+                                      ? 'emerald'
+                                      : req.status === 'REJECTED' || req.status === 'BLOCKED'
+                                        ? 'rose'
+                                        : req.status === 'REVIEW_PENDING' || req.status === 'SUBMITTED'
+                                          ? 'blue'
+                                          : 'gold'
+                                  }
+                                  label={ADMIN_REQ_STATUS_LABELS[req.status]?.[locale] ?? req.status}
+                                />
+                              </div>
+                              {(req.submission_note || req.linked_asset_id || req.linked_product_ids.length > 0) && (
+                                <p className="text-[11px] text-[var(--text-muted)]">
+                                  {locale === 'bn' ? 'নোট:' : 'Note:'} {req.submission_note || '—'}
+                                  {req.linked_asset_id ? ` · ${locale === 'bn' ? 'ফাইল:' : 'Asset:'} ${req.linked_asset_id}` : ''}
+                                  {req.linked_product_ids.length > 0
+                                    ? ` · ${locale === 'bn' ? 'সংযুক্ত পণ্য:' : 'SKUs linked:'} ${req.linked_product_ids.length}`
+                                    : ''}
+                                </p>
+                              )}
+                              {req.review_note && (
+                                <p className="text-[11px] text-[var(--accent-gold)]">
+                                  {locale === 'bn' ? 'রিভিউ:' : 'Review:'} {req.review_note}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  data-testid={`admin-req-note-${req.id}`}
+                                  value={reqReviewNoteMap[req.id] ?? ''}
+                                  onChange={(e) => setReqReviewNoteMap({ ...reqReviewNoteMap, [req.id]: e.target.value })}
+                                  placeholder={
+                                    locale === 'bn'
+                                      ? 'রিভিউ নোট লিখুন (প্রত্যাখ্যান/ব্লক করতে কমপক্ষে ৫ অক্ষর)...'
+                                      : 'Review note (required min 5 chars to reject/block)...'
+                                  }
+                                  className="min-w-[200px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                                />
+                                <button
+                                  type="button"
+                                  data-testid={`admin-req-approve-${req.id}`}
+                                  disabled={reviewingReqId === req.id}
+                                  onClick={() => handleReviewRequirement(req.id, 'APPROVED')}
+                                  style={{ borderColor: 'var(--semantic-emerald-border)', color: 'var(--semantic-emerald)' }}
+                                  className="rounded-lg border px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--semantic-emerald-bg)] disabled:opacity-40 whitespace-nowrap"
+                                >
+                                  {locale === 'bn' ? 'অনুমোদন' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`admin-req-reject-${req.id}`}
+                                  disabled={reviewingReqId === req.id}
+                                  onClick={() => handleReviewRequirement(req.id, 'REJECTED')}
+                                  style={{ borderColor: 'var(--semantic-rose-border)', color: 'var(--semantic-rose)' }}
+                                  className="rounded-lg border px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--semantic-rose-bg)] disabled:opacity-40 whitespace-nowrap"
+                                >
+                                  {locale === 'bn' ? 'সংশোধন' : 'Reject'}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`admin-req-block-${req.id}`}
+                                  disabled={reviewingReqId === req.id}
+                                  onClick={() => handleReviewRequirement(req.id, 'BLOCKED')}
+                                  style={{ borderColor: 'var(--semantic-amber-border)', color: 'var(--semantic-amber)' }}
+                                  className="rounded-lg border px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--semantic-amber-bg)] disabled:opacity-40 whitespace-nowrap"
+                                >
+                                  {locale === 'bn' ? 'ব্লক' : 'Block'}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {nextStates.length > 0 && (
                       <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border-hairline)]">
@@ -633,6 +806,21 @@ export const AdminOrdersPage: React.FC = () => {
                     />
                   </div>
                   <p className="text-sm text-[var(--text-primary)]">{qt.brief_notes}</p>
+                  {qt.commercial_context && Object.keys(qt.commercial_context).length > 0 && (
+                    <p className="text-[11px] font-tabular text-[var(--text-muted)]">
+                      Context:{' '}
+                      {[
+                        qt.commercial_context.dept && `Dept=${qt.commercial_context.dept}`,
+                        qt.commercial_context.service_id && `Service=${qt.commercial_context.service_id}`,
+                        qt.commercial_context.rate_id && `Rate=${qt.commercial_context.rate_id}`,
+                        qt.commercial_context.objective && `Objective=${qt.commercial_context.objective}`,
+                        qt.commercial_context.complexity && `Complexity=${qt.commercial_context.complexity}`,
+                        qt.commercial_context.timeline && `Timeline=${qt.commercial_context.timeline}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                   {qt.state === 'REQUESTED' && (
                     <div className="flex flex-wrap gap-2 items-center">
                       <input
